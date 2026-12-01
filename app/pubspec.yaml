@@ -1,0 +1,61 @@
+name: magicpassword
+description: MagicPassword — gestionnaire de mots de passe Flutter, 100 % PQC, offline-first.
+publish_to: none
+version: 0.4.0
+
+environment:
+  sdk: '>=3.9.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  intl: any
+  magicpassword_core:
+    path: ../core
+  provider: ^6.1.2
+  local_auth: ^3.0.2
+  path_provider: ^2.1.4
+  path: ^1.9.0
+  shared_preferences: ^2.3.2
+  flutter_secure_storage: ^11.2.0
+  http: ^1.2.0
+  crypto: '>=3.0.0 <4.0.0'
+  qr_flutter: ^4.1.0
+  mobile_scanner: ^7.5.0
+  file_selector: ^1.1.0
+  url_launcher: ^6.3.3
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  flutter_launcher_icons: ^0.14.3
+  url_launcher_platform_interface: ^2.3.2
+  plugin_platform_interface: ^2.1.8
+
+# Icônes de l'application (toutes plateformes) — `dart run flutter_launcher_icons`.
+# Source : racine du dépôt (design sur fond blanc). La variante « maskable »
+# recentre le design dans la zone sûre (cercle 80 %) pour les icônes
+# adaptatives Android et maskables web, où les bords seraient rognés.
+flutter_launcher_icons:
+  image_path: ../icon.png
+  android: true
+  # Icône adaptative (Android 8+) : fond blanc + design recentré dans la
+  # zone sûre (sinon le masque circulaire rognerait le haut/bas du design).
+  adaptive_icon_background: "#FFFFFF"
+  adaptive_icon_foreground: ../icon-maskable.png
+  web:
+    generate: true
+    # Variante maskable pour toutes les icônes web : le design reste entier
+    # même quand le navigateur applique un masque circulaire.
+    image_path: ../icon-maskable.png
+  windows:
+    generate: true
+  macos:
+    generate: true
+
+flutter:
+  uses-material-design: true
+  generate: true

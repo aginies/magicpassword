@@ -1,0 +1,122 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+import 'package:magicpassword/sync/sync_client.dart';
+
+/// Tests du client HTTP de sync (serveur simulé par [MockClient]).
+void main() {
+  late Map<String, dynamic> state; // état simulé du serveur
+  const goodToken = 'Bearer good-token';
+
+  http.Response json(dynamic body, [int status = 200]) =>
+      http.Response(jsonEncode(body), status,
+          headers: {'content-type': 'application/json'});
+
+  http.Client makeMock() => MockClient((request) async {
+        final path = request.url.path;
+        final authed = request.headers['authorization'] == goodToken;
+        if (path == '/api/register') return json({'token': 'good-token'});
+        if (path == '/api/login') return json({'token': 'good-token'});
+        if (path == '/api/vault' && request.method == 'GET') {
+          if (!authed) return json({'error': 'unauthorized'}, 401);
+          final v = state['vault'];
+          if (v == null) return json({'error': 'no vault'}, 404);
+          return json(v);
+        }
+        if (path == '/api/vault' && request.method == 'PUT') {
+          if (!authed) return json({'error': 'unauthorized'}, 401);
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          final current = state['vault'] as Map<String, dynamic>?;
+          if (current != null &&
+              (current['timestamp'] as int) > (body['timestamp'] as int)) {
+            return json({'stored': false, ...current}, 409);
+          }
+          state['vault'] = body;
+          return json({
+            'stored': true,
+            'version': body['version'],
+            'timestamp': body['timestamp'],
+            'checksum': body['checksum'],
+          });
+        }
+        return json({'error': 'not found'}, 404);
+      });
+
+  setUp(() => state = {});
+
+  test('register → token', () async {
+    final client = SyncClient('http://localhost:8888/', httpClient: makeMock());
+    expect(await client.register('a@b.com', 'pw'), 'good-token');
+  });
+
+  test('login → token', () async {
+    final client = SyncClient('http://x', httpClient: makeMock());
+    expect(await client.login('a@b.com', 'pw'), 'good-token');
+  });
+
+  test('pull sans coffre → null', () async {
+    final client = SyncClient('http://x', httpClient: makeMock());
+    expect(await client.pull('good-token'), isNull);
+  });
+
+  test('pull avec coffre → VaultMeta', () async {
+    state['vault'] = {
+      'blob': base64.encode([1, 2, 3]),
+      'version': 1,
+      'timestamp': 1000,
+      'checksum': 'abc'
+    };
+    final client = SyncClient('http://x', httpClient: makeMock());
+    final meta = await client.pull('good-token');
+    expect(meta, isNotNull);
+    expect(meta!.blob, [1, 2, 3]);
+    expect(meta.version, 1);
+    expect(meta.timestamp, 1000);
+    expect(meta.checksum, 'abc');
+  });
+
+  test('push stocké → PushResult(stored: true)', () async {
+    final client = SyncClient('http://x', httpClient: makeMock());
+    final meta = VaultMeta(
+        blob: Uint8List.fromList([1]), version: 1, timestamp: 1000, checksum: 'abc');
+    final result = await client.push('good-token', meta);
+    expect(result.stored, true);
+    expect(result.version, 1);
+  });
+
+  test('push conflit (serveur plus récent) → SyncConflictException + blob courant',
+      () async {
+    state['vault'] = {
+      'blob': base64.encode([9]),
+      'version': 2,
+      'timestamp': 2000,
+      'checksum': 'x'
+    };
+    final client = SyncClient('http://x', httpClient: makeMock());
+    final meta = VaultMeta(
+        blob: Uint8List.fromList([1]), version: 1, timestamp: 1000, checksum: 'abc');
+    await expectLater(
+      client.push('good-token', meta),
+      throwsA(isA<SyncConflictException>()
+          .having((e) => e.currentBlob, 'currentBlob', [9])),
+    );
+  });
+
+  test('pull jeton invalide → SyncAuthException', () async {
+    final client = SyncClient('http://x', httpClient: makeMock());
+    await expectLater(client.pull('bad-token'), throwsA(isA<SyncAuthException>()));
+  });
+
+  test('erreur réseau → SyncNetworkException', () async {
+    final client = SyncClient(
+      'http://x',
+      httpClient: MockClient((_) async => throw http.ClientException('no server')),
+    );
+    await expectLater(
+        client.pull('good-token'), throwsA(isA<SyncNetworkException>()));
+  });
+}

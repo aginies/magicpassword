@@ -1,0 +1,91 @@
+# MagicPassword — Flutter application
+
+The user interface of [MagicPassword](../README.md): a password manager
+**100% post-quantum at rest**, offline-first, whose internal format is standard
+KDBX4. The crypto core and the data model live in the pure Dart package
+[`../core`](../core); this app is a thin Flutter layer on top of it
+(`VaultController` is the app's source of truth).
+
+**English** · [Français](README.fr.md)
+
+## Features
+
+- **Unlock**: master password + biometrics (`local_auth`, the decryption key
+  lives in `flutter_secure_storage`, never the master password); vault creation
+  on first launch.
+- **List**: full-text search, *All / Favourites / Weak / Reused* tabs, pinned
+  favourites, alphabetical sorting, **clickable URLs** (open the browser,
+  http/https only), and a **type filter** to the right of the
+  search field (web, card, identity, bank account, server, database, API key,
+  other — *All types* by default).
+- **Detail / edit**: entry types (server, payment card, identity, web, API key),
+  password generator + live strength meter, **TOTP codes** (2FA, live
+  countdown), URL opened in the browser, passport / ID card fields.
+- **QR secret sharing** (serverless): `mobile_scanner` (camera) + `qr_flutter`,
+  with a "Paste" (base64) fallback on web / without a camera.
+- **E2E synchronisation**: the encrypted blob (MPQ1 envelope) is pushed/pulled
+  to the [`../server`](../server) — the server never sees the content
+  ("latest wins", offline-first). The local vault is uploaded whenever the
+  server has nothing newer (on connect and at startup). The top bar shows the last sync (date +
+  time) plus a **sync button**; a pull runs automatically when the app returns
+  to the foreground, and a modal veil blocks the UI while a pull/connect is in
+  progress (an unlocked vault is reloaded after a pull — no stale data).
+- **CSV import / export**: import browser password exports (Chrome/Edge/Brave,
+  Firefox, Safari, Bitwarden, KeePass) with a per-row merge plan (add /
+  duplicate / conflict); export back to the Chrome CSV format, re-importable
+  by the browsers (plain-text warning included).
+- **Settings**: biometrics, auto-lock (inactivity + background), light/dark
+  theme, language (EN / FR / DE), sync account, master password change,
+  import/export.
+- **i18n**: French (template), English, German.
+
+## Layout
+
+```
+app/
+├── lib/
+│   ├── main.dart              # bootstrap (vault path, zxcvbn warm-up)
+│   ├── app.dart               # MaterialApp, localisation, theme
+│   ├── l10n/                  # ARB + generated files (flutter gen-l10n)
+│   ├── lock/auto_lock.dart    # inactivity timer + background
+│   ├── state/
+│   │   ├── vault_controller.dart  # source of truth: vault, CRUD, filter
+│   │   └── settings.dart          # biometrics, auto-lock, theme, language
+│   ├── sync/
+│   │   ├── sync_client.dart       # REST client of the sync server
+│   │   ├── sync_service.dart      # push/pull orchestration (E2E blob)
+│   │   └── sync_format.dart       # timestamp formatting (i18n)
+│   └── ui/
+│       ├── unlock_screen.dart     # unlock / creation
+│       ├── vault_screen.dart      # list + tabs + search
+│       ├── entry_detail_screen.dart   # detail (TOTP, sharing, copy)
+│       ├── entry_edit_screen.dart     # create / edit + generator
+│       ├── share_screen.dart          # QR sharing (send / receive)
+│       ├── import_screen.dart         # browser CSV import (plan + selection)
+│       ├── csv_import.dart            # file picker + CSV decoding
+│       ├── csv_export.dart            # CSV writing (Save As…)
+│       ├── settings_screen.dart       # settings
+│       ├── about_screen.dart          # about
+│       ├── theme.dart                 # light / dark themes
+│       └── widgets/                   # EntryTile, EntryTypeFilterButton, …
+└── test/                          # widget / unit tests (vault, sync, import…)
+```
+
+## Build and test
+
+```sh
+flutter pub get
+flutter analyze          # 0 diagnostics
+flutter test             # widget / unit tests
+flutter build web --release
+flutter build linux --release
+```
+
+The multi-platform build (web / linux / android) and the phone deployment
+(`deploy`: release APK + `adb install`) are centralised in
+[`../build.sh`](../build.sh). CI (`.github/workflows/dart.yml`) runs
+`flutter analyze` + `flutter test` + `flutter build` (web + linux) on every push.
+
+> **Version**: the version shown in the app (*About* screen) is pinned in
+> [`lib/app_version.dart`](lib/app_version.dart); a test
+> (`test/app_version_test.dart`) checks it matches `pubspec.yaml`.

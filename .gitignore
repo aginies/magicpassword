@@ -1,0 +1,44 @@
+# Dart / Flutter
+.dart_tool/
+.packages
+.pub/
+doc/api/
+coverage/
+.flutter-plugins
+.flutter-plugins-dependencies
+
+# Sorties de build Flutter/Dart (par package). Le build/ racine (build.sh)
+# n'est PAS ignoré : on l'écrit explicitement pour ne pas le couvrir.
+app/build/
+core/build/
+core/kdbx/build/
+
+# Lock des bibliothèques (reproductibilité gérée par pub). Le lock de l'app
+# (app/pubspec.lock) est commité : builds applicatifs reproductibles.
+core/pubspec.lock
+core/kdbx/pubspec.lock
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# OS
+.DS_Store
+
+# Artefacts de test kdbx (régénérés à chaque `dart test`)
+/core/kdbx/*.kdbx
+
+# Binaire compilé du serveur de sync (build.sh server / all)
+/server/bin/magicpassword-sync-server
+
+# Extension Chrome + Firefox (Node)
+extension/node_modules/
+extension/dist/
+extension/dist-artifacts/
+# WASM d'argon2-browser embarqué (régénéré par scripts/generate-wasm-b64.mjs)
+extension/src/argon2-wasm-b64.ts
+
+# Données sensibles locales (mots de passe réels, ne jamais committer)
+mot
+import_mot.csv

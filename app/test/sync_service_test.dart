@@ -1,0 +1,344 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'package:magicpassword/sync/sync_client.dart';
+import 'package:magicpassword/sync/sync_service.dart';
+
+/// Tests du service de sync (serveur simulé, SharedPreferences mock, fichier
+/// temporaire).
+void main() {
+  late Map<String, dynamic> state; // état simulé du serveur
+  late Directory tempDir;
+  late String vaultPath;
+  late SharedPreferences prefs;
+
+  http.Response json(dynamic body, [int status = 200]) => http.Response(
+      jsonEncode(body), status, headers: {'content-type': 'application/json'});
+
+  http.Client makeMock() => MockClient((request) async {
+        // `state['unreachable']` simule un serveur injoignable (refus de
+        // connexion) — pour tester l'indicateur rouge/vert.
+        if (state['unreachable'] as bool? ?? false) {
+          throw http.ClientException('connection refused');
+        }
+        final path = request.url.path;
+        if (path == '/api/register' || path == '/api/login') {
+          // `state['authFails']` simule un serveur injoignable/refusant.
+          if (state['authFails'] as bool? ?? false) {
+            return json({'error': 'invalid credentials'}, 401);
+          }
+          return json({'token': 'tok'});
+        }
+        // Les requêtes authentifiées exigent un jeton valide : le flag
+        // `state['tokenValid']` (défaut true) simule l'expiration du jeton.
+        final authed = request.headers['authorization'] == 'Bearer tok' &&
+            (state['tokenValid'] as bool? ?? true);
+        if (path == '/api/vault' && request.method == 'GET') {
+          if (!authed) return json({'error': 'unauthorized'}, 401);
+          final v = state['vault'];
+          if (v == null) return json({'error': 'no vault'}, 404);
+          return json(v);
+        }
+        if (path == '/api/vault' && request.method == 'PUT') {
+          if (!authed) return json({'error': 'unauthorized'}, 401);
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          final current = state['vault'] as Map<String, dynamic>?;
+          if (current != null &&
+              (current['timestamp'] as int) > (body['timestamp'] as int)) {
+            return json({'stored': false, ...current}, 409);
+          }
+          state['vault'] = body;
+          return json({
+            'stored': true,
+            'version': body['version'],
+            'timestamp': body['timestamp'],
+            'checksum': body['checksum'],
+          });
+        }
+        if (path == '/api/account' && request.method == 'DELETE') {
+          if (!authed) return json({'error': 'unauthorized'}, 401);
+          state['deleted'] = true;
+          return http.Response('', 204);
+        }
+        return json({'error': 'not found'}, 404);
+      });
+
+  SyncService makeService() => SyncService(
+        vaultPath: vaultPath,
+        prefs: prefs,
+        clientFactory: (url) => SyncClient(url, httpClient: makeMock()),
+      );
+
+  setUp(() async {
+    state = {};
+    tempDir = await Directory.systemTemp.createTemp('sync_test');
+    vaultPath = '${tempDir.path}/vault.mpvault';
+    SharedPreferences.setMockInitialValues({});
+    prefs = await SharedPreferences.getInstance();
+  });
+
+  tearDown(() async => tempDir.delete(recursive: true));
+
+  test('connect (register) → état configuré', () async {
+    final s = makeService();
+    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    expect(s.isConfigured, true);
+    expect(s.serverUrl, 'http://x');
+    expect(s.email, 'a@b.com');
+  });
+
+  test('connect (login) → état configuré', () async {
+    final s = makeService();
+    await s.connect('http://x', 'a@b.com', 'pw');
+    expect(s.isConfigured, true);
+  });
+
+  test('disconnect → état effacé', () async {
+    final s = makeService();
+    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    await s.disconnect();
+    expect(s.isConfigured, false);
+    expect(s.serverUrl, isNull);
+    expect(s.email, isNull);
+  });
+
+  test('disconnect → dernière adresse/email mémorisées (pré-remplissage)',
+      () async {
+    final s = makeService();
+    await s.connect('http://srv', 'a@b.com', 'pw', register: true);
+    await s.disconnect();
+    // La config active est effacée…
+    expect(s.isConfigured, false);
+    expect(s.serverUrl, isNull);
+    // …mais la dernière adresse/email sont conservées pour pré-remplir le
+    // dialogue de connexion (on ne re-saisit que le mot de passe).
+    expect(s.lastUrl, 'http://srv');
+    expect(s.lastEmail, 'a@b.com');
+  });
+
+  test('checkUrlReachable → true si joignable, false sinon', () async {
+    final s = makeService();
+    expect(await s.checkUrlReachable('http://srv'), true);
+    state['unreachable'] = true;
+    expect(await s.checkUrlReachable('http://srv'), false);
+    // URL malformée (pas http/https) → false sans requête.
+    expect(await s.checkUrlReachable('srv'), false);
+    expect(await s.checkUrlReachable(''), false);
+  });
+
+  test('restoreSession → session restaurée', () async {
+    final s = makeService();
+    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    final s2 = makeService();
+    expect(await s2.restoreSession(), true);
+    expect(s2.isConfigured, true);
+  });
+
+  test('pullIfNeeded (serveur plus récent) → remplace le fichier local',
+      () async {
+    final s = makeService();
+    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    File(vaultPath).writeAsBytesSync([1]);
+    await prefs.setInt('sync.timestamp', 1000);
+    state['vault'] = {
+      'blob': base64.encode([9]),
+      'version': 5,
+      'timestamp': 2000,
+      'checksum': 'x'
+    };
+    await s.pullIfNeeded();
+    expect(File(vaultPath).readAsBytesSync(), [9]);
+    expect(s.timestamp, 2000);
+    expect(s.version, 5);
+  });
+
+  test('pullIfNeeded (serveur plus ancien) → pas de changement', () async {
+    final s = makeService();
+    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    File(vaultPath).writeAsBytesSync([1]);
+    await prefs.setInt('sync.timestamp', 2000);
+    state['vault'] = {
+      'blob': base64.encode([9]),
+      'version': 5,
+      'timestamp': 1000,
+      'checksum': 'x'
+    };
+    await s.pullIfNeeded();
+    expect(File(vaultPath).readAsBytesSync(), [1]); // inchangé
+    expect(s.timestamp, 2000);
+  });
+
+  test('pushAfterSave → pousse le blob + met à jour version/timestamp',
+      () async {
+    final s = makeService();
+    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    await s.pushAfterSave(Uint8List.fromList([1, 2, 3]));
+    expect(state['vault'], isNotNull);
+    expect(base64Decode((state['vault'] as Map)['blob'] as String), [1, 2, 3]);
+    expect(s.version, 1);
+    expect(s.timestamp, greaterThan(0));
+  });
+
+  test('pushAfterSave conflit (serveur plus récent) → serverHasNewer', () async {
+    final s = makeService();
+    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    final futureTs = DateTime.now().millisecondsSinceEpoch + 100000;
+    state['vault'] = {
+      'blob': base64.encode([9]),
+      'version': 5,
+      'timestamp': futureTs,
+      'checksum': 'x'
+    };
+    await s.pushAfterSave(Uint8List.fromList([1]));
+    expect(s.serverHasNewer, true);
+  });
+
+  test('pushAfterSave sans connexion → aucun effet', () async {
+    final s = makeService();
+    await s.pushAfterSave(Uint8List.fromList([1]));
+    expect(state['vault'], isNull);
+  });
+
+  test('pullIfNeeded (jeton expiré 401) → garde la config, perd la session',
+      () async {
+    final s = makeService();
+    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    expect(s.isConfigured, true);
+    expect(s.isAuthenticated, true);
+    // Le jeton expire côté serveur.
+    state['tokenValid'] = false;
+    await s.pullIfNeeded();
+    // La config (serveur + email) est GARDEE, la session (jeton) est perdue.
+    expect(s.isConfigured, true);
+    expect(s.serverUrl, 'http://x');
+    expect(s.email, 'a@b.com');
+    expect(s.isAuthenticated, false);
+    expect(s.error, isNotNull);
+  });
+
+  test('redémarrage (jeton expiré) → l’app se souvient du serveur', () async {
+    final s = makeService();
+    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    // Le jeton expire (serveur redémarré / TTL dépassé).
+    state['tokenValid'] = false;
+    // Redémarrage : nouveau service, restauration de la session.
+    final s2 = makeService();
+    expect(await s2.restoreSession(), true);
+    await s2.pullIfNeeded();
+    // L’app se souvient du serveur + email (config), mais la session est perdue.
+    expect(s2.isConfigured, true);
+    expect(s2.serverUrl, 'http://x');
+    expect(s2.email, 'a@b.com');
+    expect(s2.isAuthenticated, false);
+  });
+
+  test('reconnect (après expiration) → session restaurée', () async {
+    final s = makeService();
+    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    state['tokenValid'] = false;
+    await s.pullIfNeeded();
+    expect(s.isAuthenticated, false);
+    // Le jeton redevient valide (re-login).
+    state['tokenValid'] = true;
+    await s.reconnect('pw');
+    expect(s.isAuthenticated, true);
+    expect(s.isConfigured, true);
+    expect(s.error, isNull);
+  });
+
+  test('deleteAccount → supprime le compte serveur + efface l’état local',
+      () async {
+    final s = makeService();
+    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    await s.deleteAccount();
+    expect(state['deleted'], true); // le serveur a bien reçu le DELETE
+    expect(s.isConfigured, false);
+    expect(s.isAuthenticated, false);
+    expect(s.lastUrl, isNull);
+    expect(s.lastEmail, isNull);
+  });
+
+  test('lastSyncAt → mis à jour après un sync effectif (push)', () async {
+    final s = makeService();
+    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    expect(s.lastSyncAt, 0); // pas encore de sync effectif
+    await s.pushAfterSave(Uint8List.fromList([1, 2, 3]));
+    expect(s.lastSyncAt, greaterThan(0));
+  });
+
+  test('pull qui remplace le fichier local → onLocalReplaced appelé', () async {
+    await File(vaultPath).writeAsBytes([1]);
+    state['vault'] = {
+      'blob': base64.encode([9, 9]),
+      'version': 3,
+      'timestamp': DateTime.now().millisecondsSinceEpoch + 60000,
+      'checksum': 'x',
+    };
+    final s = makeService();
+    var replaced = 0;
+    s.onLocalReplaced = () async => replaced++;
+    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    // connect() tire le coffre serveur plus récent : fichier remplacé,
+    // callback appelé (l'app recharge le coffre déverrouillé).
+    expect(replaced, 1);
+    expect(await File(vaultPath).readAsBytes(), [9, 9]);
+    expect(s.version, 3);
+    expect(s.lastSyncAt, greaterThan(0));
+  });
+
+  test('connexion échouée → adresse + email mémorisés, pas de session',
+      () async {
+    state['authFails'] = true;
+    final s = makeService();
+    await expectLater(
+      s.connect('http://srv', 'a@b.com', 'pw'),
+      throwsA(isA<SyncException>()),
+    );
+    // Les valeurs saisies sont mémorisées pour pré-remplir le dialogue…
+    expect(s.lastUrl, 'http://srv');
+    expect(s.lastEmail, 'a@b.com');
+    // …mais aucune session n'est établie (et aucun mot de passe stocké).
+    expect(s.isConfigured, false);
+    expect(s.isAuthenticated, false);
+    expect(prefs.getString('sync.token'), isNull);
+  });
+
+  test('connect → le coffre local est poussé si le serveur n\'en a pas',
+      () async {
+    // Cas réel du « PULL 404 no vault » : un appareil avec un coffre rempli
+    // se connecte à un serveur neuf — il doit téléverser son coffre tout de
+    // suite, pas à la première modification.
+    await File(vaultPath).writeAsBytes([7, 7, 7]);
+    final s = makeService();
+    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    expect(state['vault'], isNotNull);
+    final v = state['vault'] as Map<String, dynamic>;
+    expect(v['version'], 1);
+    expect(base64.decode(v['blob'] as String), [7, 7, 7]);
+    expect(s.version, 1);
+    expect(s.lastSyncAt, greaterThan(0));
+  });
+
+  test('connect → un coffre tiré du serveur n\'est pas repoussé', () async {
+    await File(vaultPath).writeAsBytes([1]);
+    state['vault'] = {
+      'blob': base64.encode([9, 9]),
+      'version': 3,
+      'timestamp': DateTime.now().millisecondsSinceEpoch + 60000,
+      'checksum': 'x',
+    };
+    final s = makeService();
+    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    // Le pull a remplacé le local : pas de push redondant (version inchangée).
+    final v = state['vault'] as Map<String, dynamic>;
+    expect(v['version'], 3);
+    expect(await File(vaultPath).readAsBytes(), [9, 9]);
+    expect(s.version, 3);
+  });
+}

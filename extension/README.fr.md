@@ -1,0 +1,246 @@
+# MagicPassword — Extension web (Chrome + Firefox, MV3)
+
+[English](README.md) · **Français**
+
+Extension de gestionnaire de mots de passe qui **lit les coffres MagicPassword**
+(fichiers `.mpvault` produits par l'app Flutter) et permet de les **remplir
+automatiquement** sur les pages web.
+
+Le code est **multi-navigateurs** grâce au `webextension-polyfill` (API
+`browser.*` basée sur les Promesses) : le même bundle JS fonctionne dans
+Chrome et Firefox, et le manifeste déclare à la fois `background.scripts`
+(Firefox) et `background.service_worker` (Chrome), comme recommandé par MDN.
+
+## Architecture
+
+```
+┌─────────────┐   OPEN_VAULT (fichier + mdp)   ┌──────────────────────┐
+│   Popup     │ ─────────────────────────────▶ │  Background (SW)     │
+│ popup.html  │ ◀───────────────────────────── │  background.ts       │
+│ popup.ts    │   GET_STATE / GET_ENTRIES      │  · ouvre l'enveloppe │
+└─────────────┘                                │  · KDBX4 → entrées   │
+                                               │  · chrome.storage.   │
+┌─────────────┐   GET_ENTRIES                  │      session         │
+│  Content    │ ─────────────────────────────▶ │  · auto-lock 5 min   │
+│  content.ts │ ◀───────────────────────────── └──────────────────────┘
+└─────────────┘   entrées (remplissage local)
+```
+
+- **Background** (service worker) : seul à ouvrir le coffre et à détenir les
+  entrées déchiffrées. Elles vivent dans `chrome.storage.session` (mémoire,
+  purgée à la fermeture du navigateur) avec un **auto-lock après 5 min**
+  d'inactivité. Le mot de passe maître n'est **jamais persisté**.
+- **Popup** : le popup de la barre d'outils ne peut PAS ouvrir de sélecteur de
+  fichiers (le navigateur le referme dès que la boîte de dialogue native prend
+  le focus → le fichier choisi est perdu). Il ne fait donc que : déverrouiller
+  en un clic un coffre mémorisé, ouvrir la fenêtre ci-dessous, puis
+  naviguer/rechercher les entrées et copier utilisateur/mot de passe.
+- **Fenêtre d'ouverture** (`popup.html?view=window`, même document, ouverte par
+  `windows.create({type: 'popup'})`) : le formulaire fichier + mot de passe.
+  Le choix du `.mpvault` s'y fait, là où rien ne se referme sous les doigts.
+- **Content script** : détecte les formulaires de connexion, affiche un badge
+  flottant (Shadow DOM, isolé du CSS de la page) et remplit le formulaire.
+
+Firefox **≥ 142** requis (`browser_specific_settings.gecko.strict_min_version`).
+
+### Chaîne crypto (identique à l'app Flutter — voir `core/`)
+
+```
+mot de passe → SHA-256² → Argon2d (WASM) → clé KDF
+   ├─ vérification : clé publique KEM dérivée == clé stockée
+   └─ KEM hybride (ML-KEM-768 + X25519) → session key
+        └─ AES-256-GCM → KDBX4 interne → (parser) entrées
+```
+
+L'interop est vérifiée par `test/interop.test.ts` (un fichier `.mpvault`
+généré en Dart est ouvert et parsé en JS).
+
+## Remplissage sur les pages web
+
+La logique pure est dans `src/autofill.ts` (sans DOM, testée sous Node), le
+widget dans `src/content.ts`. Rien n'est rempli sans un clic — ou sans l'option
+ci-dessous.
+
+- **Badge** : affiché seulement si la page contient un `input[type="password"]`,
+  en bas à droite, dans un **Shadow DOM fermé** (le CSS de la page ne peut ni le
+  restyler ni le masquer). Revérifié à chaque mutation du DOM, au plus toutes les
+  150 ms : les connexions de SPA sont couvertes.
+- **Panneau** : d'abord les entrées dont l'URL correspond à la page
+  (`matchesUrl()` : même hôte, plus le préfixe de chemin si l'entrée a un
+  chemin), le reste derrière un bouton *« Afficher toutes les entrées (n) »*.
+  Sans correspondance, le panneau affiche *« Aucune entrée pour ce site »* — la
+  liste ne cache jamais silencieusement le contenu du coffre.
+- **Remplissage** : setter natif + événements `input`/`change`, donc les champs
+  contrôlés par React/Vue/Angular acceptent la valeur. Un champ déjà saisi n'est
+  jamais écrasé.
+- **Remplissage automatique au chargement** (case dans le popup →
+  `autofillOnLoad` dans `storage.local`) : si l'entrée correspondante existe et
+  que les deux champs sont vides, le formulaire est rempli une fois et le badge
+  affiche *« Rempli »*. Une tentative par URL : une SPA qui passe de « / » à
+  « /login » retente, mais la même page n'est jamais remplie deux fois.
+- **Raccourci clavier** `Ctrl+Shift+L` / `Cmd+Shift+L`
+  (`commands.fill-last-used`) : remplit avec la dernière entrée utilisée
+  (`lastUsed` dans `storage.local`). Il ne se déclenche que si l'URL de l'onglet
+  actif correspond à cette entrée — jamais les identifiants de la banque sur la
+  page d'à côté.
+- **iframes** : `all_frames: true`, mais une seule frame remplit (« principale » :
+  la seule à contenir un formulaire, sinon celle du haut) : une connexion dans une
+  iframe fonctionne et n'est jamais remplie deux fois.
+- **Coffre verrouillé** : le badge indique *« Déverrouillez le coffre »*, le
+  remplissage automatique retente au plus toutes les 5 s — inutile de recharger
+  après un déverrouillage depuis le popup.
+
+## Développement
+
+```bash
+npm install
+npm run build        # → dist/ (manifest + scripts + _locales + icons)
+npm run watch        # build en continu
+npm run icons        # redimensionne l'icône de l'app (../icon.png) → icon-{16,32,48,128}.png
+npm test             # tests url_match + autofill + content DOM + i18n + interop
+npm run typecheck    # tsc (src + tests)
+```
+
+`test/autofill.test.ts` couvre les décisions pures (`pickAutofill`,
+`shouldAutofill`) et le câblage lu dans les sources ;
+`test/content_dom.test.ts` exécute le **vrai bundle esbuild** de `content.ts`
+dans un DOM (`linkedom`) avec des stubs de `browser.*` — badge, filtrage du
+panneau, remplissage, protection de la saisie en cours, `FILL_ENTRY`.
+`linkedom` est une dépendance de développement, jamais livrée dans `dist/`.
+
+### Traductions
+
+La langue de l'interface suit le navigateur (`browser.i18n.getUILanguage()`),
+pas le coffre : le français est la langue par défaut, l'anglais et l'allemand
+sont des traductions complètes.
+
+```
+_locales/fr/messages.json   # default_locale (manifeste)
+_locales/en/messages.json
+_locales/de/messages.json
+```
+
+- `manifest.json` utilise les substitutions `__MSG_…__` pour `description` et
+  `action.default_title` ;
+- `popup.html` est du HTML statique : il porte des attributs `data-i18n` /
+  `data-i18n-placeholder` appliqués au démarrage par `applyI18n()`
+  (`src/i18n.ts`), le texte français servant de repli dans le markup ;
+- `popup.ts` et `content.ts` appellent `t('clé', 'repli')` ;
+- `test/i18n.test.ts` échoue si une clé manque dans une langue, est utilisée
+  sans être définie, ou est vide.
+
+### Icônes
+
+L'icône de l'app `icon.png` (racine du repo) est la source unique ;
+`npm run icons` (ImageMagick ou Pillow) la redimensionne en
+`icons/icon-{16,32,48,128}.png`, référencés par `icons` et
+`action.default_icon` du manifeste et copiés dans `dist/icons/`.
+
+### Épinglage de l'icône (`action.default_area` + page d'accueil)
+
+Aucun navigateur ne permet à une extension de s'épingler elle-même :
+`chrome.action` n'expose ni propriété ni méthode d'épinglage. Deux mécanismes
+couvrent le besoin :
+
+- **Firefox** — déclaratif : `action.default_area: "navbar"` dans le manifeste
+  place l'icône dans la barre d'outils dès l'installation (le défaut,
+  `"menupanel"`, la range dans le panneau des extensions). À savoir : Firefox
+  mémorise `default_area` par identifiant d'add-on, il faut donc changer l'id
+  pour qu'une installation *existante* adopte une nouvelle valeur ; en
+  chargement temporaire (`about:debugging`) la valeur est relue à chaque fois.
+- **Chrome / Edge / Brave / Opera** — `default_area` est ignoré (comme
+  `browser_specific_settings` ; Chrome se contente d'un warning de manifeste).
+  L'icône arrive dans le menu « pièce de puzzle » et l'utilisateur doit
+  l'épingler. `welcome.html` (ouvert une fois par `runtime.onInstalled` quand
+  `reason === "install"`) lui montre les deux clics ; sa branche Firefox se
+  contente d'indiquer que l'icône y est déjà. Sur un parc géré, la politique
+  d'entreprise `ExtensionSettings` → `toolbar_pin: "force_pinned"` l'impose.
+
+`test/manifest_action.test.ts` verrouille les deux moitiés : `default_area`
+présent, `welcome.html` bundlé (`welcome.js`) et copié dans `dist/`, ouvert à
+l'installation seulement, et toutes ses clés `data-i18n` traduites dans toutes
+les langues.
+
+### Warning de lint connu
+
+`npm run lint:firefox` rapporte un warning, `BACKGROUND_SERVICE_WORKER_IGNORED` :
+`background.service_worker` est une clé Chrome que **Firefox ignore** — c'est
+volontaire, et `background.scripts` fournit le comportement Firefox. Erreurs : 0.
+
+### Empaquetage pour les stores
+
+```bash
+npm run package:chrome   # → dist-artifacts/magicpassword-<ver>-chrome.zip
+npm run package:firefox  # → dist-artifacts/magicpassword-<ver>-firefox.xpi (web-ext build)
+npm run package          # les deux
+npm run lint:firefox     # web-ext lint dist (validation du manifeste AMO)
+```
+
+Les packages sont générés en mode production (sans sourcemaps) et versionnés
+depuis le `manifest.json`. `dist-artifacts/` est ignoré par git.
+
+## Charger l'extension (mode développeur)
+
+1. `npm run build` (génère `dist/`)
+
+**Chrome**
+2. Ouvrir `chrome://extensions` → activer le **Mode développeur**.
+3. **Charger l'extension non empaquetée** → sélectionner le dossier `dist/`.
+
+**Firefox**
+2. Ouvrir `about:debugging#/runtime/this-firefox`.
+3. **Charger un module temporaire…** → sélectionner le `manifest.json` de `dist/`.
+   (Le mode temporaire se désactive à la fermeture de Firefox ; pour une
+   installation permanente, empaqueter en `.xpi` via `web-ext build`.)
+
+4. Cliquer sur l'icône de l'extension → **« Ouvrir un coffre… »** ouvre une
+   petite fenêtre où choisir le `.mpvault` et saisir le mot de passe (cocher
+   « Mémoriser ce coffre » pour un déverrouillage en un clic ensuite).
+
+## Sécurité
+
+- Le mot de passe maître est utilisé une fois pour ouvrir l'enveloppe, puis
+  jeté (non stocké, non loggué).
+- Les entrées déchiffrées sont en `chrome.storage.session` (mémoire seule) et
+  verrouillées après 5 min d'inactivité ou via le bouton « Verrouiller ».
+- Le remplissage s'effectue localement dans la page ; les entrées transitent
+  uniquement entre l'extension et elle-même (`chrome.runtime`), jamais sur le
+  réseau.
+
+## Notes de build
+
+`argon2-browser` (WASM) est bundlé avec esbuild. Son point d'entrée référence
+des builtins Node (`path`, `fs`) et le fichier `.wasm` — du code mort côté
+navigateur, stubé via un plugin esbuild (`scripts/esbuild-shared.mjs`, partagé
+avec le test). Le binaire WASM lui-même est **embarqué dans le bundle** en
+base64 (`src/argon2-wasm-b64.ts`, régénéré à chaque build) et fourni au module
+par son hook `self.loadArgon2WasmBinary()` — aucun fetch, aucune URL à
+résoudre. `test/argon2_loader.test.ts` exécute le bundle dans
+un contexte sans `process` et avec `fetch` interdit : une régression (le crash
+`BufferSource argument is empty`) casse la CI plutôt que le navigateur de
+l'utilisateur.
+
+> Poser `self.Module.wasmBinary` NE fonctionne PAS : `initWasm()` remplace
+> `self.Module` par un objet neuf bâti sur `loadWasmBinary()`.
+
+### CSP : WebAssembly doit être autorisé explicitement
+
+Embarquer les octets ne suffit pas. En MV3 la politique par défaut est
+`script-src 'self'`, qui bloque aussi l'**appel** à
+`WebAssembly.instantiate()` (`CompileError: … violates the following Content
+Security policy directive … "script-src 'self'"`). Le manifeste déclare donc :
+
+```json
+"content_security_policy": {
+  "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+}
+```
+
+- `'wasm-unsafe-eval'` est la permission **étroite** (WebAssembly seulement) ;
+  `'unsafe-eval'` est refusé en MV3 et ferait rejeter l'extension.
+- En MV3 les sources de script admises sont uniquement `'none'`, `'self'` et
+  `'wasm-unsafe-eval'` ; `object-src` est exigé par Chrome.
+- La même politique couvre le popup et le service worker.
+
+`test/manifest_csp.test.ts` verrouille tout ça : retirez la clé ou mettez
+`'unsafe-eval'` dans `script-src`, le test échoue.

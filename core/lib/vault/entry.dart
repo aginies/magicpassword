@@ -1,0 +1,491 @@
+import 'package:kdbx/kdbx.dart';
+
+import 'group.dart';
+
+/// Entrée typée d'un coffre.
+///
+/// Wrapper léger autour de [KdbxEntry] qui expose les champs standard du
+/// format KDBX4 (titre, URL, utilisateur, mot de passe, notes, tags, OTP,
+/// carte bancaire, identité), les champs personnalisés et le flag favori.
+///
+/// Le mot de passe est stocké en [ProtectedValue] (chiffrement au repos du
+/// format KDBX4) ; les autres champs en [PlainValue]. Les setters sont
+/// idempotents : reposer la même valeur ne marque pas l'entrée comme modifiée.
+///
+/// ## Convention « vide == absent »
+///
+/// Une seule règle pour tous les champs, quel que soit leur type Dart :
+///
+/// - écrire la valeur vide (`''` pour les champs texte non nullables, `null`
+///   pour [password] et [otpAuth]) **supprime** le champ s'il existe et ne fait
+///   rien s'il est déjà absent — un champ vide n'est jamais écrit dans le
+///   fichier ;
+/// - lire un champ absent renvoie sa valeur d'absence : `''` pour les getters
+///   non nullables, `null` pour [password] et [otpAuth] ;
+/// - `null` et `''` sont donc synonymes à l'écriture : `entry.title = ''` ne
+///   crée pas un champ `Title` vide, elle l'enlève.
+///
+/// Un champ écrit **vide par un autre logiciel** se lit `''` (nos setters ne le
+/// suppriment pas tant qu'on n'y touche pas) : [password] peut donc renvoyer
+/// `''` sur un fichier tiers, jamais sur un champ posé par MagicPassword.
+///
+/// ## Wrapper jetable
+///
+/// Comme [Group] : chaque accès à une liste (`Group.entries`,
+/// `UnlockedVault.entries`…) alloue de nouveaux [Entry]. [==] et [hashCode]
+/// passent par l'objet [KdbxEntry] sous-jacent (donc par son uuid) — les
+/// comparaisons et les `Set`/`Map` fonctionnent, l'identité Dart (`identical`)
+/// n'est pas stable.
+
+/// Type d'entrée (serveur, carte, identité, …).
+///
+/// Source de vérité partagée entre le cœur et l'app. Stocké dans le coffre
+/// comme une chaîne (champ KDBX `EntryType`) : les valeurs stockées sont les
+/// [name] de cet enum. [EntryType.parse] mappe une chaîne stockée vers l'enum
+/// avec un repli sûr ([EntryType.other]) pour une valeur inconnue — renommer
+/// une valeur ne casse donc pas les entrées existantes (elles basculent sur le
+/// repli), au lieu de planter silencieusement.
+enum EntryType {
+  web,
+  card,
+  identity,
+  bankAccount,
+  server,
+  database,
+
+  /// Clé API / jeton d'accès (secret autonome, souvent sans mot de passe).
+  /// Type de plein droit comme [web] ou [server] : une clé API n'est pas un
+  /// « champ personnalisé », elle a sa propre catégorie, son icône et son
+  /// formulaire (voir `Entry.apiKey`).
+  apiKey,
+  other;
+
+  /// Mappe une valeur stockée vers l'enum.
+  ///
+  /// `null`/vide → [web] (type par défaut d'une nouvelle entrée) ; inconnue →
+  /// [other].
+  static EntryType parse(String? value) {
+    final t = tryParse(value);
+    if (t != null) return t;
+    return (value == null || value.isEmpty) ? web : other;
+  }
+
+  /// Mappe une valeur stockée vers l'enum, ou `null` si elle est vide ou
+  /// inconnue (permet un repli sur la détection par champs côté app).
+  static EntryType? tryParse(String? value) {
+    if (value == null || value.isEmpty) return null;
+    for (final t in values) {
+      if (t.name == value) return t;
+    }
+    return null;
+  }
+
+  /// Valeur à stocker dans le coffre (le [name] de l'enum).
+  String toStorage() => name;
+}
+
+class Entry {
+  Entry(this._entry);
+
+  final KdbxEntry _entry;
+
+  /// Accès sous-jacent (échapement vers l'API brute du package kdbx).
+  KdbxEntry get kdbxEntry => _entry;
+
+  /// Groupe parent, null si l'entrée a été retirée du coffre.
+  Group? get group {
+    final p = _entry.parent;
+    return p == null ? null : Group(p);
+  }
+
+  // -----------------------------------------------------------------
+  // Champs standard
+  // -----------------------------------------------------------------
+
+  String get title => _string(KdbxKeyCommon.TITLE) ?? '';
+  set title(String value) => _setString(KdbxKeyCommon.TITLE, value);
+
+  String get url => _string(KdbxKeyCommon.URL) ?? '';
+  set url(String value) => _setString(KdbxKeyCommon.URL, value);
+
+  String get username => _string(KdbxKeyCommon.USER_NAME) ?? '';
+  set username(String value) => _setString(KdbxKeyCommon.USER_NAME, value);
+
+  /// Mot de passe : `null` s'il n'existe pas ; stocké en [ProtectedValue].
+  ///
+  /// Poser `null` **ou** `''` supprime le champ (voir la convention
+  /// « vide == absent ») : un mot de passe vide n'a pas de sens ici.
+  String? get password => _string(KdbxKeyCommon.PASSWORD);
+  set password(String? value) =>
+      _setString(KdbxKeyCommon.PASSWORD, value, protect: true);
+
+  /// Clé API (secret, stocké en [ProtectedValue] comme le mot de passe).
+  ///
+  /// `''` si absent. Poser `''` supprime le champ (convention « vide ==
+  /// absent »). Sert aux entrées dont le secret d'accès est une clé API
+  /// plutôt qu'un mot de passe (API, tokens, …).
+  String get apiKey => _string(_apiKeyKey) ?? '';
+  set apiKey(String value) => _setString(_apiKeyKey, value, protect: true);
+
+  String get notes => _string(_notesKey) ?? '';
+  set notes(String value) => _setString(_notesKey, value);
+
+  String get tags => _string(_tagsKey) ?? '';
+  set tags(String value) => _setString(_tagsKey, value);
+
+  /// Chaîne d'authentification TOTP, au format `otpauth://...` (si présente).
+  String? get otpAuth => _string(KdbxKeyCommon.OTP);
+  set otpAuth(String? value) => _setString(KdbxKeyCommon.OTP, value);
+
+  /// Catégorie d'entrée MagicPassword : `web`, `card`, `identity`,
+  /// `bankAccount`, `server`, `database`, `apiKey`, `other`.
+  ///
+  /// Persistance de la catégorie choisie dans le formulaire (indispensable
+  /// pour les types sans champ distinctif, ex. serveur / base de données).
+  /// `''` si absent (entrée créée avant ce champ) : [resolvedType] re-détecte
+  /// alors le type à partir des champs remplis.
+  String get entryType => _string(_entryTypeKey) ?? '';
+  set entryType(String value) => _setString(_entryTypeKey, value);
+
+  /// Type effectif de l'entrée : la valeur persistée de [entryType] lorsqu'elle
+  /// est connue, sinon une détection à partir des champs remplis (carte,
+  /// identité, web, clé API), avec repli sur [EntryType.other].
+  ///
+  /// Le type persisté est prioritaire : c'est le seul moyen de distinguer les
+  /// types sans champ distinctif (serveur, base de données, compte bancaire).
+  /// La détection ne sert donc qu'aux entrées écrites avant l'introduction du
+  /// champ `EntryType` (ou dont la valeur est inconnue).
+  EntryType get resolvedType {
+    final stored = EntryType.tryParse(entryType);
+    if (stored != null) return stored;
+    if (cardNumber.isNotEmpty || cardName.isNotEmpty) return EntryType.card;
+    if (fullName.isNotEmpty || email.isNotEmpty) return EntryType.identity;
+    if (url.isNotEmpty) return EntryType.web;
+    // Dernier repli avant [EntryType.other] : une entrée qui ne porte qu'une
+    // clé API est une clé API. (Placé après `url` pour ne pas reclasser les
+    // entrées web qui ont une clé API dans la note.)
+    if (apiKey.isNotEmpty) return EntryType.apiKey;
+    return EntryType.other;
+  }
+
+  // --- Carte bancaire ---
+  String get cardName => _string(_cardNameKey) ?? '';
+  set cardName(String value) => _setString(_cardNameKey, value);
+
+  String get cardNumber => _string(_cardNumberKey) ?? '';
+  set cardNumber(String value) => _setString(_cardNumberKey, value);
+
+  String get cardExpirationDate => _string(_cardExpirationDateKey) ?? '';
+  set cardExpirationDate(String value) =>
+      _setString(_cardExpirationDateKey, value);
+
+  String get cardCVV => _string(_cardCVVKey) ?? '';
+  set cardCVV(String value) => _setString(_cardCVVKey, value);
+
+  String get cardBank => _string(_cardBankKey) ?? '';
+  set cardBank(String value) => _setString(_cardBankKey, value);
+
+  String get cardType => _string(_cardTypeKey) ?? '';
+  set cardType(String value) => _setString(_cardTypeKey, value);
+
+  String get cardCompany => _string(_cardCompanyKey) ?? '';
+  set cardCompany(String value) => _setString(_cardCompanyKey, value);
+
+  // --- Identité ---
+  String get fullName => _string(_fullNameKey) ?? '';
+  set fullName(String value) => _setString(_fullNameKey, value);
+
+  String get firstName => _string(_firstNameKey) ?? '';
+  set firstName(String value) => _setString(_firstNameKey, value);
+
+  String get lastName => _string(_lastNameKey) ?? '';
+  set lastName(String value) => _setString(_lastNameKey, value);
+
+  String get jobTitle => _string(_jobTitleKey) ?? '';
+  set jobTitle(String value) => _setString(_jobTitleKey, value);
+
+  String get job => _string(_jobKey) ?? '';
+  set job(String value) => _setString(_jobKey, value);
+
+  String get organization => _string(_organizationKey) ?? '';
+  set organization(String value) => _setString(_organizationKey, value);
+
+  String get email => _string(_emailKey) ?? '';
+  set email(String value) => _setString(_emailKey, value);
+
+  String get cellPhone => _string(_cellPhoneKey) ?? '';
+  set cellPhone(String value) => _setString(_cellPhoneKey, value);
+
+  String get street => _string(_streetKey) ?? '';
+  set street(String value) => _setString(_streetKey, value);
+
+  String get city => _string(_cityKey) ?? '';
+  set city(String value) => _setString(_cityKey, value);
+
+  String get state => _string(_stateKey) ?? '';
+  set state(String value) => _setString(_stateKey, value);
+
+  String get zipCode => _string(_zipCodeKey) ?? '';
+  set zipCode(String value) => _setString(_zipCodeKey, value);
+
+  String get country => _string(_countryKey) ?? '';
+  set country(String value) => _setString(_countryKey, value);
+
+  /// Numéro de passeport.
+  String get passportNumber => _string(_passportNumberKey) ?? '';
+  set passportNumber(String value) =>
+      _setString(_passportNumberKey, value);
+
+  /// Numéro de pièce d'identité nationale (CNI, carte d'identité, …).
+  String get nationalIdNumber => _string(_nationalIdNumberKey) ?? '';
+  set nationalIdNumber(String value) =>
+      _setString(_nationalIdNumberKey, value);
+
+  // -----------------------------------------------------------------
+  // Passkey (attributs KPEX_PASSKEY_*, convention KeePassXC)
+  // -----------------------------------------------------------------
+
+  /// `true` si l'entrée porte un passkey complet : identifiant de credential
+  /// **et** clé privée. C'est le critère affiché (badge dans la liste et
+  /// section du détail) ; des attributs partiels restent conservés dans le
+  /// coffre mais ne sont pas signalés.
+  bool get hasPasskey =>
+      passkeyCredentialId.isNotEmpty && passkeyPrivateKeyPem.isNotEmpty;
+
+  /// Identifiant du site (relying party), ex. `example.com`.
+  String get passkeyRelyingParty => _string(_passkeyRelyingPartyKey) ?? '';
+  set passkeyRelyingParty(String value) =>
+      _setString(_passkeyRelyingPartyKey, value);
+
+  /// Identifiant de l'utilisateur pour le passkey (souvent un e-mail).
+  String get passkeyUsername => _string(_passkeyUsernameKey) ?? '';
+  set passkeyUsername(String value) =>
+      _setString(_passkeyUsernameKey, value);
+
+  /// Identifiant de credential (base64), stocké protégé comme chez
+  /// KeePassXC.
+  String get passkeyCredentialId => _string(_passkeyCredentialIdKey) ?? '';
+  set passkeyCredentialId(String value) =>
+      _setString(_passkeyCredentialIdKey, value, protect: true);
+
+  /// Clé privée du passkey au format PEM, stockée protégée.
+  String get passkeyPrivateKeyPem => _string(_passkeyPrivateKeyPemKey) ?? '';
+  set passkeyPrivateKeyPem(String value) =>
+      _setString(_passkeyPrivateKeyPemKey, value, protect: true);
+
+  /// User handle (base64), stocké protégé.
+  String get passkeyUserHandle => _string(_passkeyUserHandleKey) ?? '';
+  set passkeyUserHandle(String value) =>
+      _setString(_passkeyUserHandleKey, value, protect: true);
+
+  // -----------------------------------------------------------------
+  // Champs personnalisés + favori
+  // -----------------------------------------------------------------
+
+  /// Tous les champs personnalisés (sauf les champs standard et le flag
+  /// favori). Valeurs en clair.
+  Map<String, String> get customFields {
+    final result = <String, String>{};
+    for (final entry in _entry.stringEntries) {
+      final key = entry.key;
+      if (_standardKeys.contains(key)) continue;
+      if (key == _favoriteKey) continue;
+      final text = entry.value?.getText();
+      if (text != null) result[key.key] = text;
+    }
+    return result;
+  }
+
+  /// Définit un champ personnalisé.
+  ///
+  /// [value] `null` **ou vide** supprime le champ (convention
+  /// « vide == absent »). Le champ est écrit en [PlainValue] : voir
+  /// `README.fr.md`, « Limites connues ».
+  void setCustomField(String name, String? value) =>
+      _setString(KdbxKey(name), value);
+
+  /// Supprime un champ personnalisé.
+  void removeCustomField(String name) => setCustomField(name, null);
+
+  /// Flag favori. Stocké en champ personnalisé `Favorite` (= `true`).
+  ///
+  /// Clé et valeur viennent de [_favoriteKey] / [_favoriteValue] : pas de
+  /// chaîne en dur ici, un renommage ne peut pas désynchroniser le getter et
+  /// le setter.
+  bool get isFavorite => _string(_favoriteKey) == _favoriteValue;
+  set isFavorite(bool value) =>
+      setCustomField(_favoriteKey.key, value ? _favoriteValue : null);
+
+  // -----------------------------------------------------------------
+  // Helpers internes
+  // -----------------------------------------------------------------
+
+  String? _string(KdbxKey key) => _entry.getString(key)?.getText();
+
+  /// Pose [value] sur [key], en [ProtectedValue] si [protect], sans écrire
+  /// quoi que ce soit quand la valeur ne change pas.
+  ///
+  /// Implémentation de la convention « vide == absent » : `null` et `''`
+  /// valent absence, et suppriment donc le champ. Passer par ce helper pour
+  /// tout champ texte garantit une sémantique unique — l'ancien code avait
+  /// deux règles (les champs nullables supprimaient sur `null`, les autres
+  /// créaient un champ vide sur `''`).
+  void _setString(KdbxKey key, String? value, {bool protect = false}) {
+    final target = (value == null || value.isEmpty) ? null : value;
+    final current = _string(key);
+    if (current == target) return;
+    if (target == null && (current == null || current.isEmpty)) return;
+    _entry.setString(
+      key,
+      target == null
+          ? null
+          : protect
+              ? ProtectedValue.fromString(target)
+              : PlainValue(target),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is Entry && other.kdbxEntry == kdbxEntry;
+
+  @override
+  int get hashCode => kdbxEntry.hashCode;
+
+  @override
+  String toString() => 'Entry{title=$title, url=$url, group=${group?.name}}';
+}
+
+// -------------------------------------------------------------------
+// Clés des champs (comparaison insensible à la casse via [KdbxKey]).
+//
+// ## Provenance — ce qui est standard et ce qui ne l'est pas
+//
+// **Standard KDBX4 / KeePass** (tout lecteur KDBX4 les comprend) :
+// `Title`, `UserName`, `Password`, `URL`, `Notes` — les cinq champs de base du
+// format, dont quatre viennent de [KdbxKeyCommon] du package kdbx.
+//
+// **Convention MagicPassword, NON vérifiée contre une implémentation de
+// référence** : les blocs carte bancaire (`CardName`, `CardNumber`,
+// `ExpirationDate`, `CardCVV`, `CardBank`, `CardType`, `CardCompany`),
+// identité (`FullName` … `Country`), `Tags`, `Favorite` et `ApiKey`.
+//
+// **Convention KeePassXC** : les attributs passkey `KPEX_PASSKEY_*` — lu et
+// écrit par KeePassXC, Strongbox, KeePassium et KeePassDX (testé dans
+// `core/kdbx/test/kpex_custom_strings_test.dart`).
+//
+// Le format KDBX4 ne normalise que les cinq champs de base : tout le reste est
+// un champ personnalisé libre (`String` de l'entrée). Ces noms sont donc lus
+// comme du texte brut par KeePassXC/KeeWeb — le contenu est visible et
+// interopérable, mais **rien ne garantit qu'un autre gestionnaire range les
+// mêmes données sous les mêmes clés**, ni qu'il les présente comme une carte ou
+// une identité. Plusieurs recherches (nov. 2026) n'ont pas permis d'établir un
+// template de référence faisant autorité pour ces deux blocs.
+//
+// À trancher avant de publier l'app :
+//
+// 1. Vérifier ces noms contre KeePass 2.x (templates d'entrée), KeePassXC et
+//    KeeWeb/kdbxweb, et contre les formats d'import visés (1Password, Dashlane,
+//    Bitwarden, Chrome) — l'import/export CSV+KDBX est prévu au plan.
+// 2. Corriger si besoin **avant** que des coffres utilisateurs existent :
+//    un renommage de clé exige ensuite une migration (les anciens fichiers
+//    garderaient les anciennes clés, visibles en champs personnalisés).
+// 3. Le champ `otpAuth` suit [KdbxKeyCommon.OTP] (`OTPAuth`) — convention du
+//    package kdbx, alors que KeePassXC stocke le TOTP dans `TOTP Seed` +
+//    `TOTP Settings`. À aligner en phase 3 (TOTP), même sujet.
+//
+// Incohérence connue, volontaire pour l'instant : le getter `cardExpirationDate`
+// mappe sur la clé `ExpirationDate` (sans préfixe `Card`), contrairement aux
+// autres champs du bloc carte. Si le point 1 impose un autre nom, c'est ici
+// qu'il change.
+//
+// Les noms eux-mêmes sont épinglés par un test aller-retour qui relit le KDBX4
+// interne via le chemin standard d'un tiers
+// (`core/test/interop_test.dart`, « les champs carte/identité survivent… »).
+// -------------------------------------------------------------------
+
+final KdbxKey _notesKey = KdbxKey('Notes');
+final KdbxKey _tagsKey = KdbxKey('Tags');
+final KdbxKey _entryTypeKey = KdbxKey('EntryType');
+final KdbxKey _apiKeyKey = KdbxKey('ApiKey');
+
+// Attributs passkey, convention KeePassXC (`KPEX_PASSKEY_*`) : c'est le
+// format lu/écrit par KeePassXC, Strongbox, KeePassium et KeePassDX.
+// MagicPassword les stocke tels quels pour l'interopérabilité (voir
+// `core/kdbx/test/kpex_custom_strings_test.dart`) ; il ne les lit pas encore
+// pour créer ou utiliser des passkeys.
+final KdbxKey _passkeyRelyingPartyKey = KdbxKey('KPEX_PASSKEY_RELYING_PARTY');
+final KdbxKey _passkeyUsernameKey = KdbxKey('KPEX_PASSKEY_USERNAME');
+final KdbxKey _passkeyCredentialIdKey = KdbxKey('KPEX_PASSKEY_CREDENTIAL_ID');
+final KdbxKey _passkeyPrivateKeyPemKey =
+    KdbxKey('KPEX_PASSKEY_PRIVATE_KEY_PEM');
+final KdbxKey _passkeyUserHandleKey = KdbxKey('KPEX_PASSKEY_USER_HANDLE');
+
+final KdbxKey _cardNameKey = KdbxKey('CardName');
+final KdbxKey _cardNumberKey = KdbxKey('CardNumber');
+final KdbxKey _cardExpirationDateKey = KdbxKey('ExpirationDate');
+final KdbxKey _cardCVVKey = KdbxKey('CardCVV');
+final KdbxKey _cardBankKey = KdbxKey('CardBank');
+final KdbxKey _cardTypeKey = KdbxKey('CardType');
+final KdbxKey _cardCompanyKey = KdbxKey('CardCompany');
+
+final KdbxKey _fullNameKey = KdbxKey('FullName');
+final KdbxKey _firstNameKey = KdbxKey('FirstName');
+final KdbxKey _lastNameKey = KdbxKey('LastName');
+final KdbxKey _jobTitleKey = KdbxKey('JobTitle');
+final KdbxKey _jobKey = KdbxKey('Job');
+final KdbxKey _organizationKey = KdbxKey('Organization');
+final KdbxKey _emailKey = KdbxKey('Email');
+final KdbxKey _cellPhoneKey = KdbxKey('CellPhone');
+final KdbxKey _streetKey = KdbxKey('Street');
+final KdbxKey _cityKey = KdbxKey('City');
+final KdbxKey _stateKey = KdbxKey('State');
+final KdbxKey _zipCodeKey = KdbxKey('ZipCode');
+final KdbxKey _countryKey = KdbxKey('Country');
+final KdbxKey _passportNumberKey = KdbxKey('PassportNumber');
+final KdbxKey _nationalIdNumberKey = KdbxKey('NationalIdNumber');
+
+final KdbxKey _favoriteKey = KdbxKey('Favorite');
+
+/// Valeur du champ [_favoriteKey] quand l'entrée est favorite. Toute autre
+/// valeur (y compris l'absence du champ) vaut « non favorite ».
+const String _favoriteValue = 'true';
+
+final Set<KdbxKey> _standardKeys = {
+  KdbxKeyCommon.TITLE,
+  KdbxKeyCommon.URL,
+  KdbxKeyCommon.USER_NAME,
+  KdbxKeyCommon.PASSWORD,
+  KdbxKeyCommon.OTP,
+  _apiKeyKey,
+  _notesKey,
+  _tagsKey,
+  _entryTypeKey,
+  _cardNameKey,
+  _cardNumberKey,
+  _cardExpirationDateKey,
+  _cardCVVKey,
+  _cardBankKey,
+  _cardTypeKey,
+  _cardCompanyKey,
+  _fullNameKey,
+  _firstNameKey,
+  _lastNameKey,
+  _jobTitleKey,
+  _jobKey,
+  _organizationKey,
+  _emailKey,
+  _cellPhoneKey,
+  _streetKey,
+  _cityKey,
+  _stateKey,
+  _zipCodeKey,
+  _countryKey,
+  _passportNumberKey,
+  _nationalIdNumberKey,
+  _passkeyRelyingPartyKey,
+  _passkeyUsernameKey,
+  _passkeyCredentialIdKey,
+  _passkeyPrivateKeyPemKey,
+  _passkeyUserHandleKey,
+};

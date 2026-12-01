@@ -1,0 +1,1602 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:intl/intl.dart' as intl;
+
+import 'app_localizations_de.dart';
+import 'app_localizations_en.dart';
+import 'app_localizations_fr.dart';
+
+// ignore_for_file: type=lint
+
+/// Callers can lookup localized strings with an instance of AppLocalizations
+/// returned by `AppLocalizations.of(context)`.
+///
+/// Applications need to include `AppLocalizations.delegate()` in their app's
+/// `localizationDelegates` list, and the locales they support in the app's
+/// `supportedLocales` list. For example:
+///
+/// ```dart
+/// import 'l10n/app_localizations.dart';
+///
+/// return MaterialApp(
+///   localizationsDelegates: AppLocalizations.localizationsDelegates,
+///   supportedLocales: AppLocalizations.supportedLocales,
+///   home: MyApplicationHome(),
+/// );
+/// ```
+///
+/// ## Update pubspec.yaml
+///
+/// Please make sure to update your pubspec.yaml to include the following
+/// packages:
+///
+/// ```yaml
+/// dependencies:
+///   # Internationalization support.
+///   flutter_localizations:
+///     sdk: flutter
+///   intl: any # Use the pinned version from flutter_localizations
+///
+///   # Rest of dependencies
+/// ```
+///
+/// ## iOS Applications
+///
+/// iOS applications define key application metadata, including supported
+/// locales, in an Info.plist file that is built into the application bundle.
+/// To configure the locales supported by your app, you’ll need to edit this
+/// file.
+///
+/// First, open your project’s ios/Runner.xcworkspace Xcode workspace file.
+/// Then, in the Project Navigator, open the Info.plist file under the Runner
+/// project’s Runner folder.
+///
+/// Next, select the Information Property List item, select Add Item from the
+/// Editor menu, then select Localizations from the pop-up menu.
+///
+/// Select and expand the newly-created Localizations item then, for each
+/// locale your application supports, add a new item and select the locale
+/// you wish to add from the pop-up menu in the Value field. This list should
+/// be consistent with the languages listed in the AppLocalizations.supportedLocales
+/// property.
+abstract class AppLocalizations {
+  AppLocalizations(String locale)
+    : localeName = intl.Intl.canonicalizedLocale(locale.toString());
+
+  final String localeName;
+
+  static AppLocalizations of(BuildContext context) {
+    return Localizations.of<AppLocalizations>(context, AppLocalizations)!;
+  }
+
+  static const LocalizationsDelegate<AppLocalizations> delegate =
+      _AppLocalizationsDelegate();
+
+  /// A list of this localizations delegate along with the default localizations
+  /// delegates.
+  ///
+  /// Returns a list of localizations delegates containing this delegate along with
+  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
+  /// and GlobalWidgetsLocalizations.delegate.
+  ///
+  /// Additional delegates can be added by appending to this list in
+  /// MaterialApp. This list does not have to be used at all if a custom list
+  /// of delegates is preferred or required.
+  static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
+      <LocalizationsDelegate<dynamic>>[
+        delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+      ];
+
+  /// A list of this localizations delegate's supported locales.
+  static const List<Locale> supportedLocales = <Locale>[
+    Locale('fr'),
+    Locale('en'),
+    Locale('de'),
+  ];
+
+  /// No description provided for @appName.
+  ///
+  /// In fr, this message translates to:
+  /// **'MagicPassword'**
+  String get appName;
+
+  /// No description provided for @vault.
+  ///
+  /// In fr, this message translates to:
+  /// **'Coffre'**
+  String get vault;
+
+  /// No description provided for @newEntry.
+  ///
+  /// In fr, this message translates to:
+  /// **'Nouvelle entrée'**
+  String get newEntry;
+
+  /// No description provided for @searchHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Rechercher…'**
+  String get searchHint;
+
+  /// No description provided for @filterAll.
+  ///
+  /// In fr, this message translates to:
+  /// **'Tous'**
+  String get filterAll;
+
+  /// No description provided for @filterAllCount.
+  ///
+  /// In fr, this message translates to:
+  /// **'Tous ({count})'**
+  String filterAllCount(int count);
+
+  /// No description provided for @filterFilteredCount.
+  ///
+  /// In fr, this message translates to:
+  /// **'Filtrés ({count})'**
+  String filterFilteredCount(int count);
+
+  /// No description provided for @filterFavorites.
+  ///
+  /// In fr, this message translates to:
+  /// **'Favoris'**
+  String get filterFavorites;
+
+  /// No description provided for @filterWeak.
+  ///
+  /// In fr, this message translates to:
+  /// **'Faibles'**
+  String get filterWeak;
+
+  /// No description provided for @filterReused.
+  ///
+  /// In fr, this message translates to:
+  /// **'Réutilisés'**
+  String get filterReused;
+
+  /// No description provided for @filterReusedCount.
+  ///
+  /// In fr, this message translates to:
+  /// **'Réutilisés ({count})'**
+  String filterReusedCount(int count);
+
+  /// No description provided for @filterTag.
+  ///
+  /// In fr, this message translates to:
+  /// **'Tag'**
+  String get filterTag;
+
+  /// No description provided for @filterType.
+  ///
+  /// In fr, this message translates to:
+  /// **'Filtrer par type'**
+  String get filterType;
+
+  /// No description provided for @filterTypeAll.
+  ///
+  /// In fr, this message translates to:
+  /// **'Tous les types'**
+  String get filterTypeAll;
+
+  /// No description provided for @emptyNoResults.
+  ///
+  /// In fr, this message translates to:
+  /// **'Aucun résultat'**
+  String get emptyNoResults;
+
+  /// No description provided for @emptyNoResultsHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Essayez un autre terme ou filtre.'**
+  String get emptyNoResultsHint;
+
+  /// No description provided for @emptyVault.
+  ///
+  /// In fr, this message translates to:
+  /// **'Coffre vide'**
+  String get emptyVault;
+
+  /// No description provided for @emptyVaultHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Appuyez sur « Nouvelle entrée » pour commencer.'**
+  String get emptyVaultHint;
+
+  /// No description provided for @lock.
+  ///
+  /// In fr, this message translates to:
+  /// **'Verrouiller'**
+  String get lock;
+
+  /// No description provided for @unlock.
+  ///
+  /// In fr, this message translates to:
+  /// **'Déverrouiller'**
+  String get unlock;
+
+  /// No description provided for @favorite.
+  ///
+  /// In fr, this message translates to:
+  /// **'Favori'**
+  String get favorite;
+
+  /// No description provided for @addFavorite.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ajouter aux favoris'**
+  String get addFavorite;
+
+  /// No description provided for @removeFavorite.
+  ///
+  /// In fr, this message translates to:
+  /// **'Retirer des favoris'**
+  String get removeFavorite;
+
+  /// No description provided for @noTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'(sans titre)'**
+  String get noTitle;
+
+  /// No description provided for @required.
+  ///
+  /// In fr, this message translates to:
+  /// **'Requis'**
+  String get required;
+
+  /// No description provided for @cancel.
+  ///
+  /// In fr, this message translates to:
+  /// **'Annuler'**
+  String get cancel;
+
+  /// No description provided for @delete.
+  ///
+  /// In fr, this message translates to:
+  /// **'Supprimer'**
+  String get delete;
+
+  /// No description provided for @edit.
+  ///
+  /// In fr, this message translates to:
+  /// **'Modifier'**
+  String get edit;
+
+  /// No description provided for @copy.
+  ///
+  /// In fr, this message translates to:
+  /// **'Copier'**
+  String get copy;
+
+  /// No description provided for @copied.
+  ///
+  /// In fr, this message translates to:
+  /// **'{label} copié'**
+  String copied(Object label);
+
+  /// No description provided for @openInBrowser.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ouvrir dans le navigateur'**
+  String get openInBrowser;
+
+  /// No description provided for @openInBrowserFailed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Impossible d\'ouvrir le navigateur.'**
+  String get openInBrowserFailed;
+
+  /// No description provided for @show.
+  ///
+  /// In fr, this message translates to:
+  /// **'Afficher'**
+  String get show;
+
+  /// No description provided for @hide.
+  ///
+  /// In fr, this message translates to:
+  /// **'Masquer'**
+  String get hide;
+
+  /// No description provided for @about.
+  ///
+  /// In fr, this message translates to:
+  /// **'À propos'**
+  String get about;
+
+  /// No description provided for @settings.
+  ///
+  /// In fr, this message translates to:
+  /// **'Réglages'**
+  String get settings;
+
+  /// No description provided for @appearance.
+  ///
+  /// In fr, this message translates to:
+  /// **'Apparence'**
+  String get appearance;
+
+  /// No description provided for @theme.
+  ///
+  /// In fr, this message translates to:
+  /// **'Thème'**
+  String get theme;
+
+  /// No description provided for @themeSystem.
+  ///
+  /// In fr, this message translates to:
+  /// **'Système'**
+  String get themeSystem;
+
+  /// No description provided for @themeLight.
+  ///
+  /// In fr, this message translates to:
+  /// **'Clair'**
+  String get themeLight;
+
+  /// No description provided for @themeDark.
+  ///
+  /// In fr, this message translates to:
+  /// **'Sombre'**
+  String get themeDark;
+
+  /// No description provided for @language.
+  ///
+  /// In fr, this message translates to:
+  /// **'Langue'**
+  String get language;
+
+  /// No description provided for @languageSystem.
+  ///
+  /// In fr, this message translates to:
+  /// **'Système'**
+  String get languageSystem;
+
+  /// No description provided for @languageFrench.
+  ///
+  /// In fr, this message translates to:
+  /// **'Français'**
+  String get languageFrench;
+
+  /// No description provided for @languageEnglish.
+  ///
+  /// In fr, this message translates to:
+  /// **'English'**
+  String get languageEnglish;
+
+  /// No description provided for @languageGerman.
+  ///
+  /// In fr, this message translates to:
+  /// **'Deutsch'**
+  String get languageGerman;
+
+  /// No description provided for @security.
+  ///
+  /// In fr, this message translates to:
+  /// **'Sécurité'**
+  String get security;
+
+  /// No description provided for @biometric.
+  ///
+  /// In fr, this message translates to:
+  /// **'Biométrie'**
+  String get biometric;
+
+  /// No description provided for @biometricHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Déverrouiller par empreinte / Face ID'**
+  String get biometricHint;
+
+  /// No description provided for @biometricUnavailable.
+  ///
+  /// In fr, this message translates to:
+  /// **'Non disponible sur cet appareil'**
+  String get biometricUnavailable;
+
+  /// No description provided for @autoLock.
+  ///
+  /// In fr, this message translates to:
+  /// **'Auto-verrouillage'**
+  String get autoLock;
+
+  /// No description provided for @never.
+  ///
+  /// In fr, this message translates to:
+  /// **'Jamais'**
+  String get never;
+
+  /// No description provided for @minutes.
+  ///
+  /// In fr, this message translates to:
+  /// **'{m} min'**
+  String minutes(int m);
+
+  /// No description provided for @encryptionPqc.
+  ///
+  /// In fr, this message translates to:
+  /// **'Chiffrement (PQC)'**
+  String get encryptionPqc;
+
+  /// No description provided for @kemHybrid.
+  ///
+  /// In fr, this message translates to:
+  /// **'KEM hybride'**
+  String get kemHybrid;
+
+  /// No description provided for @kemValue.
+  ///
+  /// In fr, this message translates to:
+  /// **'ML-KEM-768 + X25519'**
+  String get kemValue;
+
+  /// No description provided for @atRest.
+  ///
+  /// In fr, this message translates to:
+  /// **'Chiffrement au repos'**
+  String get atRest;
+
+  /// No description provided for @atRestValue.
+  ///
+  /// In fr, this message translates to:
+  /// **'AES-256-GCM'**
+  String get atRestValue;
+
+  /// No description provided for @kdf.
+  ///
+  /// In fr, this message translates to:
+  /// **'KDF'**
+  String get kdf;
+
+  /// No description provided for @kdfValue.
+  ///
+  /// In fr, this message translates to:
+  /// **'Argon2d'**
+  String get kdfValue;
+
+  /// No description provided for @format.
+  ///
+  /// In fr, this message translates to:
+  /// **'Format'**
+  String get format;
+
+  /// No description provided for @formatValue.
+  ///
+  /// In fr, this message translates to:
+  /// **'KDBX4 (enveloppe MPQ1)'**
+  String get formatValue;
+
+  /// No description provided for @data.
+  ///
+  /// In fr, this message translates to:
+  /// **'Données'**
+  String get data;
+
+  /// No description provided for @exportData.
+  ///
+  /// In fr, this message translates to:
+  /// **'Exporter vers un navigateur (CSV)'**
+  String get exportData;
+
+  /// No description provided for @exportDataHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Format Chrome, importable par Chrome, Edge, Brave, Firefox et Safari.'**
+  String get exportDataHint;
+
+  /// No description provided for @exportTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Exporter vers un navigateur'**
+  String get exportTitle;
+
+  /// No description provided for @exportWarning.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le CSV contient les mots de passe en clair. Importe-le dans le navigateur, puis supprime-le.'**
+  String get exportWarning;
+
+  /// No description provided for @exportAction.
+  ///
+  /// In fr, this message translates to:
+  /// **'Exporter'**
+  String get exportAction;
+
+  /// No description provided for @exportDone.
+  ///
+  /// In fr, this message translates to:
+  /// **'CSV écrit dans {path}'**
+  String exportDone(Object path);
+
+  /// No description provided for @exportCancelled.
+  ///
+  /// In fr, this message translates to:
+  /// **'Export annulé'**
+  String get exportCancelled;
+
+  /// No description provided for @exportError.
+  ///
+  /// In fr, this message translates to:
+  /// **'Export impossible : {detail}'**
+  String exportError(Object detail);
+
+  /// No description provided for @exportNothing.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le coffre est vide : rien à exporter.'**
+  String get exportNothing;
+
+  /// No description provided for @importData.
+  ///
+  /// In fr, this message translates to:
+  /// **'Importer depuis un navigateur'**
+  String get importData;
+
+  /// No description provided for @importDataHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Chrome, Edge, Brave, Firefox, Safari, KeePass (CSV).'**
+  String get importDataHint;
+
+  /// No description provided for @importTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Importer des mots de passe'**
+  String get importTitle;
+
+  /// No description provided for @importIntro.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le CSV du navigateur est lu sur l\'appareil, puis fusionné avec le coffre. Rien n\'est envoyé sur le réseau.'**
+  String get importIntro;
+
+  /// No description provided for @importHowTo.
+  ///
+  /// In fr, this message translates to:
+  /// **'Navigateur : Paramètres → Mots de passe → Exporter en CSV. Supprime le fichier ensuite : il est en clair.'**
+  String get importHowTo;
+
+  /// No description provided for @importChooseFile.
+  ///
+  /// In fr, this message translates to:
+  /// **'Choisir un fichier CSV…'**
+  String get importChooseFile;
+
+  /// No description provided for @importChangeFile.
+  ///
+  /// In fr, this message translates to:
+  /// **'Changer de fichier'**
+  String get importChangeFile;
+
+  /// No description provided for @importFileSummary.
+  ///
+  /// In fr, this message translates to:
+  /// **'{name} · {count, plural, =0{0 lignes} =1{1 ligne} other{{count} lignes}}'**
+  String importFileSummary(Object name, int count);
+
+  /// No description provided for @importFormatGeneric.
+  ///
+  /// In fr, this message translates to:
+  /// **'Autre (colonnes url / utilisateur / mot de passe)'**
+  String get importFormatGeneric;
+
+  /// No description provided for @importAdd.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count} à ajouter'**
+  String importAdd(int count);
+
+  /// No description provided for @importDuplicate.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count, plural, =0{0 doublons} =1{1 doublon} other{{count} doublons}}'**
+  String importDuplicate(int count);
+
+  /// No description provided for @importConflict.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count, plural, =0{0 conflits} =1{1 conflit} other{{count} conflits}}'**
+  String importConflict(int count);
+
+  /// No description provided for @importSkipped.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count, plural, =0{0 ignorées} =1{1 ignorée} other{{count} ignorées}}'**
+  String importSkipped(int count);
+
+  /// No description provided for @importSkippedHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Lignes vides ou sans aucun contenu exploitable.'**
+  String get importSkippedHint;
+
+  /// No description provided for @importConflictHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Même compte, autre mot de passe : cochée, la ligne devient une entrée séparée — le coffre n\'écrase rien.'**
+  String get importConflictHint;
+
+  /// No description provided for @importTargetGroup.
+  ///
+  /// In fr, this message translates to:
+  /// **'Groupe de destination'**
+  String get importTargetGroup;
+
+  /// No description provided for @importGroupDefault.
+  ///
+  /// In fr, this message translates to:
+  /// **'Import navigateur {date}'**
+  String importGroupDefault(Object date);
+
+  /// No description provided for @importSelectAll.
+  ///
+  /// In fr, this message translates to:
+  /// **'Tout sélectionner'**
+  String get importSelectAll;
+
+  /// No description provided for @importSelected.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count, plural, =0{0 sélectionnées} =1{1 sélectionnée} other{{count} sélectionnées}}'**
+  String importSelected(int count);
+
+  /// No description provided for @importAction.
+  ///
+  /// In fr, this message translates to:
+  /// **'Importer {count}'**
+  String importAction(int count);
+
+  /// No description provided for @importDone.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count, plural, =0{0 entrées importées} =1{1 entrée importée} other{{count} entrées importées}}'**
+  String importDone(int count);
+
+  /// No description provided for @importError.
+  ///
+  /// In fr, this message translates to:
+  /// **'Fichier illisible : {detail}'**
+  String importError(Object detail);
+
+  /// No description provided for @author.
+  ///
+  /// In fr, this message translates to:
+  /// **'Auteur'**
+  String get author;
+
+  /// No description provided for @footer.
+  ///
+  /// In fr, this message translates to:
+  /// **'100 % PQC · offline-first · GPL-3.0'**
+  String get footer;
+
+  /// No description provided for @typeWeb.
+  ///
+  /// In fr, this message translates to:
+  /// **'Web'**
+  String get typeWeb;
+
+  /// No description provided for @typeCard.
+  ///
+  /// In fr, this message translates to:
+  /// **'Carte'**
+  String get typeCard;
+
+  /// No description provided for @typeIdentity.
+  ///
+  /// In fr, this message translates to:
+  /// **'Identité'**
+  String get typeIdentity;
+
+  /// No description provided for @typeBankAccount.
+  ///
+  /// In fr, this message translates to:
+  /// **'Compte bancaire'**
+  String get typeBankAccount;
+
+  /// No description provided for @typeServer.
+  ///
+  /// In fr, this message translates to:
+  /// **'Serveur'**
+  String get typeServer;
+
+  /// No description provided for @typeDatabase.
+  ///
+  /// In fr, this message translates to:
+  /// **'Base de données'**
+  String get typeDatabase;
+
+  /// No description provided for @typeApiKey.
+  ///
+  /// In fr, this message translates to:
+  /// **'Clé API'**
+  String get typeApiKey;
+
+  /// No description provided for @typeOther.
+  ///
+  /// In fr, this message translates to:
+  /// **'Autre'**
+  String get typeOther;
+
+  /// No description provided for @typeField.
+  ///
+  /// In fr, this message translates to:
+  /// **'Type'**
+  String get typeField;
+
+  /// No description provided for @shareTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Partage'**
+  String get shareTitle;
+
+  /// No description provided for @shareSend.
+  ///
+  /// In fr, this message translates to:
+  /// **'Envoyer'**
+  String get shareSend;
+
+  /// No description provided for @shareReceive.
+  ///
+  /// In fr, this message translates to:
+  /// **'Recevoir'**
+  String get shareReceive;
+
+  /// No description provided for @shareSecretChoice.
+  ///
+  /// In fr, this message translates to:
+  /// **'Secret à partager'**
+  String get shareSecretChoice;
+
+  /// No description provided for @shareSecretPassword.
+  ///
+  /// In fr, this message translates to:
+  /// **'Mot de passe'**
+  String get shareSecretPassword;
+
+  /// No description provided for @shareSecretOtp.
+  ///
+  /// In fr, this message translates to:
+  /// **'URI TOTP'**
+  String get shareSecretOtp;
+
+  /// No description provided for @shareSecretApiKey.
+  ///
+  /// In fr, this message translates to:
+  /// **'Clé API'**
+  String get shareSecretApiKey;
+
+  /// No description provided for @shareScanRecipientKey.
+  ///
+  /// In fr, this message translates to:
+  /// **'Scannez la clé du destinataire'**
+  String get shareScanRecipientKey;
+
+  /// No description provided for @shareRecipientKeyHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le destinataire affiche d’abord sa clé publique (mode « Recevoir »).'**
+  String get shareRecipientKeyHint;
+
+  /// No description provided for @shareSealedQr.
+  ///
+  /// In fr, this message translates to:
+  /// **'QR à faire scanner au destinataire'**
+  String get shareSealedQr;
+
+  /// No description provided for @shareSealedHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le destinataire scanne ce QR (mode « Recevoir ») pour récupérer le secret.'**
+  String get shareSealedHint;
+
+  /// No description provided for @shareMyKeyQr.
+  ///
+  /// In fr, this message translates to:
+  /// **'Votre clé publique'**
+  String get shareMyKeyQr;
+
+  /// No description provided for @shareMyKeyHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'L’émetteur scanne ce QR, puis vous envoie le QR chiffré.'**
+  String get shareMyKeyHint;
+
+  /// No description provided for @shareScanSenderQr.
+  ///
+  /// In fr, this message translates to:
+  /// **'Scannez le QR chiffré de l’émetteur'**
+  String get shareScanSenderQr;
+
+  /// No description provided for @shareReceivedSecret.
+  ///
+  /// In fr, this message translates to:
+  /// **'Secret reçu'**
+  String get shareReceivedSecret;
+
+  /// No description provided for @shareScan.
+  ///
+  /// In fr, this message translates to:
+  /// **'Scanner'**
+  String get shareScan;
+
+  /// No description provided for @sharePaste.
+  ///
+  /// In fr, this message translates to:
+  /// **'Coller'**
+  String get sharePaste;
+
+  /// No description provided for @sharePasteHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Contenu du QR (base64)'**
+  String get sharePasteHint;
+
+  /// No description provided for @shareErrorInvalid.
+  ///
+  /// In fr, this message translates to:
+  /// **'QR invalide'**
+  String get shareErrorInvalid;
+
+  /// No description provided for @shareErrorDecrypt.
+  ///
+  /// In fr, this message translates to:
+  /// **'Déchiffrement impossible (mauvaise clé ?)'**
+  String get shareErrorDecrypt;
+
+  /// No description provided for @shareNothing.
+  ///
+  /// In fr, this message translates to:
+  /// **'Rien à partager (ni mot de passe ni TOTP).'**
+  String get shareNothing;
+
+  /// No description provided for @titleField.
+  ///
+  /// In fr, this message translates to:
+  /// **'Titre *'**
+  String get titleField;
+
+  /// No description provided for @urlField.
+  ///
+  /// In fr, this message translates to:
+  /// **'URL'**
+  String get urlField;
+
+  /// No description provided for @usernameField.
+  ///
+  /// In fr, this message translates to:
+  /// **'Utilisateur'**
+  String get usernameField;
+
+  /// No description provided for @passwordField.
+  ///
+  /// In fr, this message translates to:
+  /// **'Mot de passe'**
+  String get passwordField;
+
+  /// No description provided for @apiKey.
+  ///
+  /// In fr, this message translates to:
+  /// **'Clé API'**
+  String get apiKey;
+
+  /// No description provided for @passkeySection.
+  ///
+  /// In fr, this message translates to:
+  /// **'Passkey'**
+  String get passkeySection;
+
+  /// No description provided for @passkeyBadge.
+  ///
+  /// In fr, this message translates to:
+  /// **'Entrée avec passkey'**
+  String get passkeyBadge;
+
+  /// No description provided for @passkeyRelyingParty.
+  ///
+  /// In fr, this message translates to:
+  /// **'Site (relying party)'**
+  String get passkeyRelyingParty;
+
+  /// No description provided for @passkeyUsername.
+  ///
+  /// In fr, this message translates to:
+  /// **'Utilisateur passkey'**
+  String get passkeyUsername;
+
+  /// No description provided for @passkeyCredentialId.
+  ///
+  /// In fr, this message translates to:
+  /// **'Identifiant de credential'**
+  String get passkeyCredentialId;
+
+  /// No description provided for @passkeyUserHandle.
+  ///
+  /// In fr, this message translates to:
+  /// **'User handle'**
+  String get passkeyUserHandle;
+
+  /// No description provided for @passkeyPrivateKey.
+  ///
+  /// In fr, this message translates to:
+  /// **'Clé privée'**
+  String get passkeyPrivateKey;
+
+  /// No description provided for @passkeyPrivateKeyStored.
+  ///
+  /// In fr, this message translates to:
+  /// **'stockée dans le coffre (chiffrée)'**
+  String get passkeyPrivateKeyStored;
+
+  /// No description provided for @generate.
+  ///
+  /// In fr, this message translates to:
+  /// **'Générer'**
+  String get generate;
+
+  /// No description provided for @chars.
+  ///
+  /// In fr, this message translates to:
+  /// **'{length} car.'**
+  String chars(int length);
+
+  /// No description provided for @genLower.
+  ///
+  /// In fr, this message translates to:
+  /// **'minuscules'**
+  String get genLower;
+
+  /// No description provided for @genUpper.
+  ///
+  /// In fr, this message translates to:
+  /// **'majuscules'**
+  String get genUpper;
+
+  /// No description provided for @genDigits.
+  ///
+  /// In fr, this message translates to:
+  /// **'chiffres'**
+  String get genDigits;
+
+  /// No description provided for @genSymbols.
+  ///
+  /// In fr, this message translates to:
+  /// **'symboles'**
+  String get genSymbols;
+
+  /// No description provided for @cardSection.
+  ///
+  /// In fr, this message translates to:
+  /// **'Carte bancaire'**
+  String get cardSection;
+
+  /// No description provided for @cardName.
+  ///
+  /// In fr, this message translates to:
+  /// **'Titulaire'**
+  String get cardName;
+
+  /// No description provided for @cardNumber.
+  ///
+  /// In fr, this message translates to:
+  /// **'Numéro'**
+  String get cardNumber;
+
+  /// No description provided for @cardExpiry.
+  ///
+  /// In fr, this message translates to:
+  /// **'Expiration'**
+  String get cardExpiry;
+
+  /// No description provided for @cardCvv.
+  ///
+  /// In fr, this message translates to:
+  /// **'CVV'**
+  String get cardCvv;
+
+  /// No description provided for @cardBank.
+  ///
+  /// In fr, this message translates to:
+  /// **'Banque'**
+  String get cardBank;
+
+  /// No description provided for @cardType.
+  ///
+  /// In fr, this message translates to:
+  /// **'Type'**
+  String get cardType;
+
+  /// No description provided for @identitySection.
+  ///
+  /// In fr, this message translates to:
+  /// **'Identité'**
+  String get identitySection;
+
+  /// No description provided for @fullName.
+  ///
+  /// In fr, this message translates to:
+  /// **'Nom complet'**
+  String get fullName;
+
+  /// No description provided for @firstName.
+  ///
+  /// In fr, this message translates to:
+  /// **'Prénom'**
+  String get firstName;
+
+  /// No description provided for @lastName.
+  ///
+  /// In fr, this message translates to:
+  /// **'Nom'**
+  String get lastName;
+
+  /// No description provided for @jobTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Poste'**
+  String get jobTitle;
+
+  /// No description provided for @organization.
+  ///
+  /// In fr, this message translates to:
+  /// **'Organisation'**
+  String get organization;
+
+  /// No description provided for @email.
+  ///
+  /// In fr, this message translates to:
+  /// **'E-mail'**
+  String get email;
+
+  /// No description provided for @phone.
+  ///
+  /// In fr, this message translates to:
+  /// **'Téléphone'**
+  String get phone;
+
+  /// No description provided for @street.
+  ///
+  /// In fr, this message translates to:
+  /// **'Rue'**
+  String get street;
+
+  /// No description provided for @city.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ville'**
+  String get city;
+
+  /// No description provided for @zip.
+  ///
+  /// In fr, this message translates to:
+  /// **'Code postal'**
+  String get zip;
+
+  /// No description provided for @country.
+  ///
+  /// In fr, this message translates to:
+  /// **'Pays'**
+  String get country;
+
+  /// No description provided for @passportNumber.
+  ///
+  /// In fr, this message translates to:
+  /// **'Numéro passeport'**
+  String get passportNumber;
+
+  /// No description provided for @nationalIdNumber.
+  ///
+  /// In fr, this message translates to:
+  /// **'Numéro CNI'**
+  String get nationalIdNumber;
+
+  /// No description provided for @totpSection.
+  ///
+  /// In fr, this message translates to:
+  /// **'Code 2FA (TOTP)'**
+  String get totpSection;
+
+  /// No description provided for @totpUriField.
+  ///
+  /// In fr, this message translates to:
+  /// **'URI otpauth://'**
+  String get totpUriField;
+
+  /// No description provided for @totpUriHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Collez l\'URI otpauth:// (ou scannez le QR)'**
+  String get totpUriHint;
+
+  /// No description provided for @totpUriInvalid.
+  ///
+  /// In fr, this message translates to:
+  /// **'URI otpauth:// invalide'**
+  String get totpUriInvalid;
+
+  /// No description provided for @totpCode.
+  ///
+  /// In fr, this message translates to:
+  /// **'Code 2FA'**
+  String get totpCode;
+
+  /// No description provided for @customFields.
+  ///
+  /// In fr, this message translates to:
+  /// **'Champs personnalisés'**
+  String get customFields;
+
+  /// No description provided for @addField.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ajouter un champ'**
+  String get addField;
+
+  /// No description provided for @fieldName.
+  ///
+  /// In fr, this message translates to:
+  /// **'Nom'**
+  String get fieldName;
+
+  /// No description provided for @fieldValue.
+  ///
+  /// In fr, this message translates to:
+  /// **'Valeur'**
+  String get fieldValue;
+
+  /// No description provided for @tagsField.
+  ///
+  /// In fr, this message translates to:
+  /// **'Tags (séparés par des espaces)'**
+  String get tagsField;
+
+  /// No description provided for @notesField.
+  ///
+  /// In fr, this message translates to:
+  /// **'Notes'**
+  String get notesField;
+
+  /// No description provided for @save.
+  ///
+  /// In fr, this message translates to:
+  /// **'Enregistrer'**
+  String get save;
+
+  /// No description provided for @create.
+  ///
+  /// In fr, this message translates to:
+  /// **'Créer'**
+  String get create;
+
+  /// No description provided for @vaultLocked.
+  ///
+  /// In fr, this message translates to:
+  /// **'Coffre verrouillé.'**
+  String get vaultLocked;
+
+  /// No description provided for @entry.
+  ///
+  /// In fr, this message translates to:
+  /// **'Entrée'**
+  String get entry;
+
+  /// No description provided for @deleteEntryTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Supprimer cette entrée ?'**
+  String get deleteEntryTitle;
+
+  /// No description provided for @deleteEntryMsg.
+  ///
+  /// In fr, this message translates to:
+  /// **'« {title} » sera déplacée vers la corbeille.'**
+  String deleteEntryMsg(Object title);
+
+  /// No description provided for @selectCount.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count, plural, =1{1 sélectionnée} other{{count} sélectionnées}}'**
+  String selectCount(int count);
+
+  /// No description provided for @selectAll.
+  ///
+  /// In fr, this message translates to:
+  /// **'Tout sélectionner'**
+  String get selectAll;
+
+  /// No description provided for @deselectAll.
+  ///
+  /// In fr, this message translates to:
+  /// **'Tout désélectionner'**
+  String get deselectAll;
+
+  /// No description provided for @done.
+  ///
+  /// In fr, this message translates to:
+  /// **'Terminé'**
+  String get done;
+
+  /// No description provided for @deleteSelectedTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Supprimer les entrées sélectionnées ?'**
+  String get deleteSelectedTitle;
+
+  /// No description provided for @deleteSelectedMsg.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count, plural, =1{1 entrée sera déplacée vers la corbeille.} other{{count} entrées seront déplacées vers la corbeille.}}'**
+  String deleteSelectedMsg(int count);
+
+  /// No description provided for @address.
+  ///
+  /// In fr, this message translates to:
+  /// **'Adresse'**
+  String get address;
+
+  /// No description provided for @createVault.
+  ///
+  /// In fr, this message translates to:
+  /// **'Créer un nouveau coffre'**
+  String get createVault;
+
+  /// No description provided for @enterMaster.
+  ///
+  /// In fr, this message translates to:
+  /// **'Saisir le mot de passe maître'**
+  String get enterMaster;
+
+  /// No description provided for @unlockLoading.
+  ///
+  /// In fr, this message translates to:
+  /// **'Chargement du coffre…'**
+  String get unlockLoading;
+
+  /// No description provided for @unlockDecrypting.
+  ///
+  /// In fr, this message translates to:
+  /// **'Déchiffrement…'**
+  String get unlockDecrypting;
+
+  /// No description provided for @unlockCreating.
+  ///
+  /// In fr, this message translates to:
+  /// **'Création du coffre…'**
+  String get unlockCreating;
+
+  /// No description provided for @unlockEncrypting.
+  ///
+  /// In fr, this message translates to:
+  /// **'Chiffrement…'**
+  String get unlockEncrypting;
+
+  /// No description provided for @masterPassword.
+  ///
+  /// In fr, this message translates to:
+  /// **'Mot de passe maître'**
+  String get masterPassword;
+
+  /// No description provided for @confirmPassword.
+  ///
+  /// In fr, this message translates to:
+  /// **'Confirmer le mot de passe'**
+  String get confirmPassword;
+
+  /// No description provided for @passwordMismatch.
+  ///
+  /// In fr, this message translates to:
+  /// **'Les mots de passe ne correspondent pas'**
+  String get passwordMismatch;
+
+  /// No description provided for @createVaultBtn.
+  ///
+  /// In fr, this message translates to:
+  /// **'Créer le coffre'**
+  String get createVaultBtn;
+
+  /// No description provided for @biometricUnlock.
+  ///
+  /// In fr, this message translates to:
+  /// **'Déverrouiller par biométrie'**
+  String get biometricUnlock;
+
+  /// No description provided for @biometricReason.
+  ///
+  /// In fr, this message translates to:
+  /// **'Déverrouiller MagicPassword'**
+  String get biometricReason;
+
+  /// No description provided for @biometricDenied.
+  ///
+  /// In fr, this message translates to:
+  /// **'Biométrie refusée.'**
+  String get biometricDenied;
+
+  /// No description provided for @biometricNoPassword.
+  ///
+  /// In fr, this message translates to:
+  /// **'Aucun mot de passe stocké pour la biométrie.'**
+  String get biometricNoPassword;
+
+  /// No description provided for @strengthVeryWeak.
+  ///
+  /// In fr, this message translates to:
+  /// **'Très faible'**
+  String get strengthVeryWeak;
+
+  /// No description provided for @strengthWeak.
+  ///
+  /// In fr, this message translates to:
+  /// **'Faible'**
+  String get strengthWeak;
+
+  /// No description provided for @strengthOkay.
+  ///
+  /// In fr, this message translates to:
+  /// **'Correct'**
+  String get strengthOkay;
+
+  /// No description provided for @strengthStrong.
+  ///
+  /// In fr, this message translates to:
+  /// **'Fort'**
+  String get strengthStrong;
+
+  /// No description provided for @strengthVeryStrong.
+  ///
+  /// In fr, this message translates to:
+  /// **'Très fort'**
+  String get strengthVeryStrong;
+
+  /// No description provided for @aboutTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'À propos de MagicPassword'**
+  String get aboutTitle;
+
+  /// No description provided for @aboutPqc.
+  ///
+  /// In fr, this message translates to:
+  /// **'Chiffrement post-quantique (PQC)'**
+  String get aboutPqc;
+
+  /// No description provided for @aboutLicense.
+  ///
+  /// In fr, this message translates to:
+  /// **'Licence'**
+  String get aboutLicense;
+
+  /// No description provided for @licenseValue.
+  ///
+  /// In fr, this message translates to:
+  /// **'GPL-3.0'**
+  String get licenseValue;
+
+  /// No description provided for @syncConnect.
+  ///
+  /// In fr, this message translates to:
+  /// **'Se connecter'**
+  String get syncConnect;
+
+  /// No description provided for @syncDisconnect.
+  ///
+  /// In fr, this message translates to:
+  /// **'Se déconnecter'**
+  String get syncDisconnect;
+
+  /// No description provided for @syncPassword.
+  ///
+  /// In fr, this message translates to:
+  /// **'Mot de passe'**
+  String get syncPassword;
+
+  /// No description provided for @syncStatusOff.
+  ///
+  /// In fr, this message translates to:
+  /// **'Désactivée'**
+  String get syncStatusOff;
+
+  /// No description provided for @syncLastSync.
+  ///
+  /// In fr, this message translates to:
+  /// **'Dernière synchro'**
+  String get syncLastSync;
+
+  /// No description provided for @sync.
+  ///
+  /// In fr, this message translates to:
+  /// **'Synchronisation'**
+  String get sync;
+
+  /// No description provided for @syncConnectHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Synchronisez votre coffre sur un serveur (chiffré de bout en bout).'**
+  String get syncConnectHint;
+
+  /// No description provided for @syncConnected.
+  ///
+  /// In fr, this message translates to:
+  /// **'Connecté au serveur'**
+  String get syncConnected;
+
+  /// No description provided for @syncServerNewer.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le serveur a des données plus récentes'**
+  String get syncServerNewer;
+
+  /// No description provided for @syncNow.
+  ///
+  /// In fr, this message translates to:
+  /// **'Synchroniser maintenant'**
+  String get syncNow;
+
+  /// No description provided for @syncInProgress.
+  ///
+  /// In fr, this message translates to:
+  /// **'Synchronisation en cours…'**
+  String get syncInProgress;
+
+  /// No description provided for @syncPulledNewer.
+  ///
+  /// In fr, this message translates to:
+  /// **'Coffre mis à jour depuis le serveur'**
+  String get syncPulledNewer;
+
+  /// No description provided for @syncUpToDate.
+  ///
+  /// In fr, this message translates to:
+  /// **'Coffre déjà à jour'**
+  String get syncUpToDate;
+
+  /// No description provided for @syncEmail.
+  ///
+  /// In fr, this message translates to:
+  /// **'E-mail'**
+  String get syncEmail;
+
+  /// No description provided for @syncCreateAccount.
+  ///
+  /// In fr, this message translates to:
+  /// **'Créer un compte'**
+  String get syncCreateAccount;
+
+  /// No description provided for @syncCheckingServer.
+  ///
+  /// In fr, this message translates to:
+  /// **'Vérification du serveur…'**
+  String get syncCheckingServer;
+
+  /// No description provided for @syncServerOk.
+  ///
+  /// In fr, this message translates to:
+  /// **'Serveur joignable'**
+  String get syncServerOk;
+
+  /// No description provided for @syncServerUnreachable.
+  ///
+  /// In fr, this message translates to:
+  /// **'Serveur injoignable'**
+  String get syncServerUnreachable;
+
+  /// No description provided for @syncOffline.
+  ///
+  /// In fr, this message translates to:
+  /// **'Hors ligne'**
+  String get syncOffline;
+
+  /// No description provided for @syncSessionExpired.
+  ///
+  /// In fr, this message translates to:
+  /// **'Session expirée — reconnectez-vous depuis les réglages.'**
+  String get syncSessionExpired;
+
+  /// No description provided for @syncReconnect.
+  ///
+  /// In fr, this message translates to:
+  /// **'Se reconnecter'**
+  String get syncReconnect;
+
+  /// No description provided for @syncReconnectHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'La session a expiré. Saisissez votre mot de passe pour vous reconnecter.'**
+  String get syncReconnectHint;
+
+  /// No description provided for @syncDeleteAccount.
+  ///
+  /// In fr, this message translates to:
+  /// **'Supprimer le compte'**
+  String get syncDeleteAccount;
+
+  /// No description provided for @syncDeleteAccountHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Supprime le compte et le coffre stocké sur le serveur.'**
+  String get syncDeleteAccountHint;
+
+  /// No description provided for @syncDeleteAccountConfirm.
+  ///
+  /// In fr, this message translates to:
+  /// **'Supprimer définitivement le compte et le coffre stocké sur le serveur ? Cette action est irréversible.'**
+  String get syncDeleteAccountConfirm;
+
+  /// No description provided for @syncAccountDeleted.
+  ///
+  /// In fr, this message translates to:
+  /// **'Compte supprimé du serveur'**
+  String get syncAccountDeleted;
+
+  /// No description provided for @changePassword.
+  ///
+  /// In fr, this message translates to:
+  /// **'Changer le mot de passe'**
+  String get changePassword;
+
+  /// No description provided for @changePasswordHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Modifier le mot de passe maître du coffre'**
+  String get changePasswordHint;
+
+  /// No description provided for @newPassword.
+  ///
+  /// In fr, this message translates to:
+  /// **'Nouveau mot de passe'**
+  String get newPassword;
+
+  /// No description provided for @confirmNewPassword.
+  ///
+  /// In fr, this message translates to:
+  /// **'Confirmer le nouveau mot de passe'**
+  String get confirmNewPassword;
+
+  /// No description provided for @passwordChanged.
+  ///
+  /// In fr, this message translates to:
+  /// **'Mot de passe modifié'**
+  String get passwordChanged;
+}
+
+class _AppLocalizationsDelegate
+    extends LocalizationsDelegate<AppLocalizations> {
+  const _AppLocalizationsDelegate();
+
+  @override
+  Future<AppLocalizations> load(Locale locale) {
+    return SynchronousFuture<AppLocalizations>(lookupAppLocalizations(locale));
+  }
+
+  @override
+  bool isSupported(Locale locale) =>
+      <String>['de', 'en', 'fr'].contains(locale.languageCode);
+
+  @override
+  bool shouldReload(_AppLocalizationsDelegate old) => false;
+}
+
+AppLocalizations lookupAppLocalizations(Locale locale) {
+  // Lookup logic when only language code is specified.
+  switch (locale.languageCode) {
+    case 'de':
+      return AppLocalizationsDe();
+    case 'en':
+      return AppLocalizationsEn();
+    case 'fr':
+      return AppLocalizationsFr();
+  }
+
+  throw FlutterError(
+    'AppLocalizations.delegate failed to load unsupported locale "$locale". This is likely '
+    'an issue with the localizations generation tool. Please file an issue '
+    'on GitHub with a reproducible sample app and the gen-l10n configuration '
+    'that was used.',
+  );
+}

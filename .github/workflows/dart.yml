@@ -1,0 +1,192 @@
+name: Dart CI
+
+# Cinq packages sont testés séparément :
+# - `core` (le cœur MagicPassword, Dart pur),
+# - `core/kdbx` (le fork GPL-3.0 de kdbx.dart, qui a sa propre suite),
+# - `app` (l'application Flutter : analyze + test + build web/linux),
+# - `server` (le serveur de sync REST + SQLite : analyze + test),
+# - `extension` (l'extension navigateur TypeScript : typecheck + test + build + lint).
+#
+# Un job `docs` vérifie en plus la synchronisation de la documentation bilingue
+# (anglais par défaut dans `X.md`, français dans `X.fr.md`).
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docs:
+    name: docs — documentation bilingue (EN par défaut / FR)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      # Chaque page `X.md` (anglais, défaut) doit avoir sa traduction `X.fr.md`
+      # et réciproquement, avec le lien de bascule de langue dans les deux sens.
+      # Exceptions : `plan/*.md`, `LICENSE`, `core/kdbx/README.md`, `CHANGELOG.md`.
+      - name: Vérifier les paires EN/FR
+        run: ./scripts/check-i18n.sh
+
+  core:
+    name: core — analyze + test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+
+      # Le fork est une dépendance de chemin de `core` : résoudre d'abord ses
+      # dépendances, puis celles de `core`.
+      - name: Resolve dependencies (core/kdbx)
+        working-directory: core/kdbx
+        run: dart pub get
+
+      - name: Resolve dependencies (core)
+        working-directory: core
+        run: dart pub get
+
+      # `core/lib` et `core/test` doivent rester à zéro diagnostic.
+      - name: Analyze core
+        working-directory: core
+        run: dart analyze lib test
+
+      - name: Test core
+        working-directory: core
+        run: dart test
+
+  kdbx-fork:
+    name: core/kdbx (fork) — analyze + test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+
+      - name: Resolve dependencies
+        working-directory: core/kdbx
+        run: dart pub get
+
+      # Baseline du fork : zéro erreur, zéro warning, zéro info (les infos
+      # héritées de l'amont sont corrigées ou levées dans analysis_options.yaml).
+      - name: Analyze fork
+        working-directory: core/kdbx
+        run: dart analyze
+
+      - name: Test fork
+        working-directory: core/kdbx
+        run: dart test
+
+  app:
+    name: app — analyze + test + build (web, linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      # Dépendances natives du build desktop Linux (GTK3, etc.).
+      - name: Install Linux desktop build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang cmake ninja-build pkg-config \
+            libgtk-3-dev liblzma-dev
+
+      # `app` dépend de `core` (chemin) qui dépend de `core/kdbx` (chemin) :
+      # `flutter pub get` résout la chaîne entière.
+      - name: Resolve dependencies (app)
+        working-directory: app
+        run: flutter pub get
+
+      # `app/lib` et `app/test` doivent rester à zéro diagnostic.
+      - name: Analyze app
+        working-directory: app
+        run: flutter analyze
+
+      - name: Test app
+        working-directory: app
+        run: flutter test
+
+      - name: Build web (release)
+        working-directory: app
+        run: flutter build web --release
+
+      - name: Build linux (release)
+        working-directory: app
+        run: flutter build linux --release
+
+  server:
+    name: server — analyze + test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+
+      - name: Resolve dependencies (server)
+        working-directory: server
+        run: dart pub get
+
+      # `server/lib`, `server/test` et `server/bin` doivent rester à zéro
+      # diagnostic.
+      - name: Analyze server
+        working-directory: server
+        run: dart analyze lib test bin
+
+      - name: Test server
+        working-directory: server
+        run: dart test
+
+  extension:
+    name: extension — typecheck + test + build + lint (Chrome + Firefox)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: extension/package-lock.json
+
+      - name: Install dependencies
+        working-directory: extension
+        run: npm ci
+
+      # `src` et `test` doivent passer le typecheck (tsc strict).
+      - name: Typecheck
+        working-directory: extension
+        run: npm run typecheck
+
+      # Test d'interop Dart → JS (ouvrir un coffre généré en Dart) + matching URL.
+      - name: Test
+        working-directory: extension
+        run: npm test
+
+      # Build de production (sans sourcemaps) → dist/.
+      - name: Build
+        working-directory: extension
+        run: npm run build
+
+      # Lint du manifeste Firefox (validation AMO) — nécessite dist/.
+      - name: Lint Firefox
+        working-directory: extension
+        run: npm run lint:firefox

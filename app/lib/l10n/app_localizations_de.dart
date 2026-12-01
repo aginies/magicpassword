@@ -1,0 +1,845 @@
+// ignore: unused_import
+import 'package:intl/intl.dart' as intl;
+import 'app_localizations.dart';
+
+// ignore_for_file: type=lint
+
+/// The translations for German (`de`).
+class AppLocalizationsDe extends AppLocalizations {
+  AppLocalizationsDe([String locale = 'de']) : super(locale);
+
+  @override
+  String get appName => 'MagicPassword';
+
+  @override
+  String get vault => 'Tresor';
+
+  @override
+  String get newEntry => 'Neuer Eintrag';
+
+  @override
+  String get searchHint => 'Suchen…';
+
+  @override
+  String get filterAll => 'Alle';
+
+  @override
+  String filterAllCount(int count) {
+    return 'Alle ($count)';
+  }
+
+  @override
+  String filterFilteredCount(int count) {
+    return 'Gefiltert ($count)';
+  }
+
+  @override
+  String get filterFavorites => 'Favoriten';
+
+  @override
+  String get filterWeak => 'Schwache';
+
+  @override
+  String get filterReused => 'Wiederverwendet';
+
+  @override
+  String filterReusedCount(int count) {
+    return 'Wiederverwendet ($count)';
+  }
+
+  @override
+  String get filterTag => 'Tag';
+
+  @override
+  String get filterType => 'Nach Typ filtern';
+
+  @override
+  String get filterTypeAll => 'Alle Typen';
+
+  @override
+  String get emptyNoResults => 'Keine Ergebnisse';
+
+  @override
+  String get emptyNoResultsHint =>
+      'Versuchen Sie einen anderen Begriff oder Filter.';
+
+  @override
+  String get emptyVault => 'Leerer Tresor';
+
+  @override
+  String get emptyVaultHint =>
+      'Tippen Sie auf „Neuer Eintrag“, um zu beginnen.';
+
+  @override
+  String get lock => 'Sperren';
+
+  @override
+  String get unlock => 'Entsperren';
+
+  @override
+  String get favorite => 'Favorit';
+
+  @override
+  String get addFavorite => 'Zu Favoriten hinzufügen';
+
+  @override
+  String get removeFavorite => 'Aus Favoriten entfernen';
+
+  @override
+  String get noTitle => '(ohne Titel)';
+
+  @override
+  String get required => 'Erforderlich';
+
+  @override
+  String get cancel => 'Abbrechen';
+
+  @override
+  String get delete => 'Löschen';
+
+  @override
+  String get edit => 'Bearbeiten';
+
+  @override
+  String get copy => 'Kopieren';
+
+  @override
+  String copied(Object label) {
+    return '$label kopiert';
+  }
+
+  @override
+  String get openInBrowser => 'Im Browser öffnen';
+
+  @override
+  String get openInBrowserFailed => 'Browser konnte nicht geöffnet werden.';
+
+  @override
+  String get show => 'Anzeigen';
+
+  @override
+  String get hide => 'Ausblenden';
+
+  @override
+  String get about => 'Über';
+
+  @override
+  String get settings => 'Einstellungen';
+
+  @override
+  String get appearance => 'Aussehen';
+
+  @override
+  String get theme => 'Design';
+
+  @override
+  String get themeSystem => 'System';
+
+  @override
+  String get themeLight => 'Hell';
+
+  @override
+  String get themeDark => 'Dunkel';
+
+  @override
+  String get language => 'Sprache';
+
+  @override
+  String get languageSystem => 'System';
+
+  @override
+  String get languageFrench => 'Français';
+
+  @override
+  String get languageEnglish => 'English';
+
+  @override
+  String get languageGerman => 'Deutsch';
+
+  @override
+  String get security => 'Sicherheit';
+
+  @override
+  String get biometric => 'Biometrie';
+
+  @override
+  String get biometricHint => 'Entsperren per Fingerabdruck / Face ID';
+
+  @override
+  String get biometricUnavailable => 'Auf diesem Gerät nicht verfügbar';
+
+  @override
+  String get autoLock => 'Auto-Sperre';
+
+  @override
+  String get never => 'Nie';
+
+  @override
+  String minutes(int m) {
+    return '$m Min';
+  }
+
+  @override
+  String get encryptionPqc => 'Verschlüsselung (PQC)';
+
+  @override
+  String get kemHybrid => 'Hybrider KEM';
+
+  @override
+  String get kemValue => 'ML-KEM-768 + X25519';
+
+  @override
+  String get atRest => 'Verschlüsselung im Ruhezustand';
+
+  @override
+  String get atRestValue => 'AES-256-GCM';
+
+  @override
+  String get kdf => 'KDF';
+
+  @override
+  String get kdfValue => 'Argon2d';
+
+  @override
+  String get format => 'Format';
+
+  @override
+  String get formatValue => 'KDBX4 (MPQ1-Hülle)';
+
+  @override
+  String get data => 'Daten';
+
+  @override
+  String get exportData => 'In einen Browser exportieren (CSV)';
+
+  @override
+  String get exportDataHint =>
+      'Chrome-Format — importierbar in Chrome, Edge, Brave, Firefox und Safari.';
+
+  @override
+  String get exportTitle => 'In einen Browser exportieren';
+
+  @override
+  String get exportWarning =>
+      'Die CSV enthält die Passwörter im Klartext. Importiere sie im Browser und lösche sie danach.';
+
+  @override
+  String get exportAction => 'Exportieren';
+
+  @override
+  String exportDone(Object path) {
+    return 'CSV geschrieben nach $path';
+  }
+
+  @override
+  String get exportCancelled => 'Export abgebrochen';
+
+  @override
+  String exportError(Object detail) {
+    return 'Export fehlgeschlagen: $detail';
+  }
+
+  @override
+  String get exportNothing => 'Der Tresor ist leer: nichts zu exportieren.';
+
+  @override
+  String get importData => 'Aus einem Browser importieren';
+
+  @override
+  String get importDataHint =>
+      'Chrome, Edge, Brave, Firefox, Safari, KeePass (CSV).';
+
+  @override
+  String get importTitle => 'Passwörter importieren';
+
+  @override
+  String get importIntro =>
+      'Die CSV des Browsers wird auf dem Gerät gelesen und dann mit dem Tresor zusammengeführt. Nichts geht über das Netz.';
+
+  @override
+  String get importHowTo =>
+      'Browser: Einstellungen → Passwörter → Als CSV exportieren. Lösche die Datei danach: sie ist im Klartext.';
+
+  @override
+  String get importChooseFile => 'CSV-Datei wählen…';
+
+  @override
+  String get importChangeFile => 'Datei wechseln';
+
+  @override
+  String importFileSummary(Object name, int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Zeilen',
+      one: '1 Zeile',
+    );
+    return '$name · $_temp0';
+  }
+
+  @override
+  String get importFormatGeneric =>
+      'Andere (Spalten url / Benutzer / Passwort)';
+
+  @override
+  String importAdd(int count) {
+    return '$count hinzufügen';
+  }
+
+  @override
+  String importDuplicate(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Duplikate',
+      one: '1 Duplikat',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String importConflict(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Konflikte',
+      one: '1 Konflikt',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String importSkipped(int count) {
+    return '$count übersprungen';
+  }
+
+  @override
+  String get importSkippedHint =>
+      'Leere Zeilen oder Zeilen ohne verwertbaren Inhalt.';
+
+  @override
+  String get importConflictHint =>
+      'Gleiches Konto, anderes Passwort: wenn angehakt, wird die Zeile ein eigener Eintrag — nichts wird überschrieben.';
+
+  @override
+  String get importTargetGroup => 'Zielgruppe';
+
+  @override
+  String importGroupDefault(Object date) {
+    return 'Browser-Import $date';
+  }
+
+  @override
+  String get importSelectAll => 'Alle auswählen';
+
+  @override
+  String importSelected(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count ausgewählt',
+      one: '1 ausgewählt',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String importAction(int count) {
+    return '$count importieren';
+  }
+
+  @override
+  String importDone(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Einträge importiert',
+      one: '1 Eintrag importiert',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String importError(Object detail) {
+    return 'Datei unlesbar: $detail';
+  }
+
+  @override
+  String get author => 'Autor';
+
+  @override
+  String get footer => '100 % PQC · offline-first · GPL-3.0';
+
+  @override
+  String get typeWeb => 'Web';
+
+  @override
+  String get typeCard => 'Karte';
+
+  @override
+  String get typeIdentity => 'Identität';
+
+  @override
+  String get typeBankAccount => 'Bankkonto';
+
+  @override
+  String get typeServer => 'Server';
+
+  @override
+  String get typeDatabase => 'Datenbank';
+
+  @override
+  String get typeApiKey => 'API-Schlüssel';
+
+  @override
+  String get typeOther => 'Sonstiges';
+
+  @override
+  String get typeField => 'Typ';
+
+  @override
+  String get shareTitle => 'Teilen';
+
+  @override
+  String get shareSend => 'Senden';
+
+  @override
+  String get shareReceive => 'Empfangen';
+
+  @override
+  String get shareSecretChoice => 'Zu teilendes Geheimnis';
+
+  @override
+  String get shareSecretPassword => 'Passwort';
+
+  @override
+  String get shareSecretOtp => 'TOTP-URI';
+
+  @override
+  String get shareSecretApiKey => 'API-Schlüssel';
+
+  @override
+  String get shareScanRecipientKey => 'Schlüssel des Empfängers scannen';
+
+  @override
+  String get shareRecipientKeyHint =>
+      'Der Empfänger zeigt zuerst seinen öffentlichen Schlüssel (Modus « Empfangen »).';
+
+  @override
+  String get shareSealedQr => 'QR zum Scannen für den Empfänger';
+
+  @override
+  String get shareSealedHint =>
+      'Der Empfänger scannt diesen QR (Modus « Empfangen »), um das Geheimnis zu erhalten.';
+
+  @override
+  String get shareMyKeyQr => 'Ihr öffentlicher Schlüssel';
+
+  @override
+  String get shareMyKeyHint =>
+      'Der Absender scannt diesen QR, dann senden Sie den verschlüsselten QR.';
+
+  @override
+  String get shareScanSenderQr => 'Verschlüsselten QR des Absenders scannen';
+
+  @override
+  String get shareReceivedSecret => 'Empfangenes Geheimnis';
+
+  @override
+  String get shareScan => 'Scannen';
+
+  @override
+  String get sharePaste => 'Einfügen';
+
+  @override
+  String get sharePasteHint => 'QR-Inhalt (base64)';
+
+  @override
+  String get shareErrorInvalid => 'Ungültiger QR';
+
+  @override
+  String get shareErrorDecrypt =>
+      'Entschlüsselung fehlgeschlagen (falscher Schlüssel?)';
+
+  @override
+  String get shareNothing => 'Nichts zu teilen (kein Passwort oder TOTP).';
+
+  @override
+  String get titleField => 'Titel *';
+
+  @override
+  String get urlField => 'URL';
+
+  @override
+  String get usernameField => 'Benutzername';
+
+  @override
+  String get passwordField => 'Passwort';
+
+  @override
+  String get apiKey => 'API-Schlüssel';
+
+  @override
+  String get passkeySection => 'Passkey';
+
+  @override
+  String get passkeyBadge => 'Eintrag mit Passkey';
+
+  @override
+  String get passkeyRelyingParty => 'Anbieter (Relying Party)';
+
+  @override
+  String get passkeyUsername => 'Passkey-Benutzername';
+
+  @override
+  String get passkeyCredentialId => 'Credential-ID';
+
+  @override
+  String get passkeyUserHandle => 'User-Handle';
+
+  @override
+  String get passkeyPrivateKey => 'Privater Schlüssel';
+
+  @override
+  String get passkeyPrivateKeyStored => 'im Tresor gespeichert (verschlüsselt)';
+
+  @override
+  String get generate => 'Generieren';
+
+  @override
+  String chars(int length) {
+    return '$length Zeichen';
+  }
+
+  @override
+  String get genLower => 'Kleinbuchstaben';
+
+  @override
+  String get genUpper => 'Großbuchstaben';
+
+  @override
+  String get genDigits => 'Ziffern';
+
+  @override
+  String get genSymbols => 'Symbole';
+
+  @override
+  String get cardSection => 'Kreditkarte';
+
+  @override
+  String get cardName => 'Karteninhaber';
+
+  @override
+  String get cardNumber => 'Nummer';
+
+  @override
+  String get cardExpiry => 'Gültig bis';
+
+  @override
+  String get cardCvv => 'CVV';
+
+  @override
+  String get cardBank => 'Bank';
+
+  @override
+  String get cardType => 'Typ';
+
+  @override
+  String get identitySection => 'Identität';
+
+  @override
+  String get fullName => 'Vollständiger Name';
+
+  @override
+  String get firstName => 'Vorname';
+
+  @override
+  String get lastName => 'Nachname';
+
+  @override
+  String get jobTitle => 'Position';
+
+  @override
+  String get organization => 'Organisation';
+
+  @override
+  String get email => 'E-Mail';
+
+  @override
+  String get phone => 'Telefon';
+
+  @override
+  String get street => 'Straße';
+
+  @override
+  String get city => 'Stadt';
+
+  @override
+  String get zip => 'Postleitzahl';
+
+  @override
+  String get country => 'Land';
+
+  @override
+  String get passportNumber => 'Passportnummer';
+
+  @override
+  String get nationalIdNumber => 'Ausweisnummer';
+
+  @override
+  String get totpSection => '2FA-Code (TOTP)';
+
+  @override
+  String get totpUriField => 'otpauth://-URI';
+
+  @override
+  String get totpUriHint => 'otpauth://-URI einfügen (oder QR scannen)';
+
+  @override
+  String get totpUriInvalid => 'Ungültige otpauth://-URI';
+
+  @override
+  String get totpCode => '2FA-Code';
+
+  @override
+  String get customFields => 'Eigene Felder';
+
+  @override
+  String get addField => 'Feld hinzufügen';
+
+  @override
+  String get fieldName => 'Name';
+
+  @override
+  String get fieldValue => 'Wert';
+
+  @override
+  String get tagsField => 'Tags (durch Leerzeichen getrennt)';
+
+  @override
+  String get notesField => 'Notizen';
+
+  @override
+  String get save => 'Speichern';
+
+  @override
+  String get create => 'Erstellen';
+
+  @override
+  String get vaultLocked => 'Tresor gesperrt.';
+
+  @override
+  String get entry => 'Eintrag';
+
+  @override
+  String get deleteEntryTitle => 'Diesen Eintrag löschen?';
+
+  @override
+  String deleteEntryMsg(Object title) {
+    return '„$title“ wird in den Papierkorb verschoben.';
+  }
+
+  @override
+  String selectCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count ausgewählt',
+      one: '1 ausgewählt',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get selectAll => 'Alle auswählen';
+
+  @override
+  String get deselectAll => 'Auswahl aufheben';
+
+  @override
+  String get done => 'Fertig';
+
+  @override
+  String get deleteSelectedTitle => 'Ausgewählte Einträge löschen?';
+
+  @override
+  String deleteSelectedMsg(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Einträge werden in den Papierkorb verschoben.',
+      one: '1 Eintrag wird in den Papierkorb verschoben.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get address => 'Adresse';
+
+  @override
+  String get createVault => 'Neuen Tresor erstellen';
+
+  @override
+  String get enterMaster => 'Masterpasswort eingeben';
+
+  @override
+  String get unlockLoading => 'Tresor wird geladen…';
+
+  @override
+  String get unlockDecrypting => 'Entschlüsselung…';
+
+  @override
+  String get unlockCreating => 'Tresor wird erstellt…';
+
+  @override
+  String get unlockEncrypting => 'Verschlüsselung…';
+
+  @override
+  String get masterPassword => 'Masterpasswort';
+
+  @override
+  String get confirmPassword => 'Passwort bestätigen';
+
+  @override
+  String get passwordMismatch => 'Die Passwörter stimmen nicht überein';
+
+  @override
+  String get createVaultBtn => 'Tresor erstellen';
+
+  @override
+  String get biometricUnlock => 'Per Biometrie entsperren';
+
+  @override
+  String get biometricReason => 'MagicPassword entsperren';
+
+  @override
+  String get biometricDenied => 'Biometrie abgelehnt.';
+
+  @override
+  String get biometricNoPassword => 'Kein Passwort für Biometrie gespeichert.';
+
+  @override
+  String get strengthVeryWeak => 'Sehr schwach';
+
+  @override
+  String get strengthWeak => 'Schwach';
+
+  @override
+  String get strengthOkay => 'Okay';
+
+  @override
+  String get strengthStrong => 'Stark';
+
+  @override
+  String get strengthVeryStrong => 'Sehr stark';
+
+  @override
+  String get aboutTitle => 'Über MagicPassword';
+
+  @override
+  String get aboutPqc => 'Post-Quantum-Kryptographie (PQC)';
+
+  @override
+  String get aboutLicense => 'Lizenz';
+
+  @override
+  String get licenseValue => 'GPL-3.0';
+
+  @override
+  String get syncConnect => 'Verbinden';
+
+  @override
+  String get syncDisconnect => 'Trennen';
+
+  @override
+  String get syncPassword => 'Passwort';
+
+  @override
+  String get syncStatusOff => 'Aus';
+
+  @override
+  String get syncLastSync => 'Letzte Synchronisierung';
+
+  @override
+  String get sync => 'Synchronisation';
+
+  @override
+  String get syncConnectHint =>
+      'Synchronisieren Sie Ihren Tresor mit einem Server (Ende-zu-Ende verschlüsselt).';
+
+  @override
+  String get syncConnected => 'Mit Server verbunden';
+
+  @override
+  String get syncServerNewer => 'Der Server hat neuere Daten';
+
+  @override
+  String get syncNow => 'Jetzt synchronisieren';
+
+  @override
+  String get syncInProgress => 'Synchronisierung läuft…';
+
+  @override
+  String get syncPulledNewer => 'Tresor vom Server aktualisiert';
+
+  @override
+  String get syncUpToDate => 'Tresor ist bereits aktuell';
+
+  @override
+  String get syncEmail => 'E-Mail';
+
+  @override
+  String get syncCreateAccount => 'Konto erstellen';
+
+  @override
+  String get syncCheckingServer => 'Server wird geprüft…';
+
+  @override
+  String get syncServerOk => 'Server erreichbar';
+
+  @override
+  String get syncServerUnreachable => 'Server nicht erreichbar';
+
+  @override
+  String get syncOffline => 'Offline';
+
+  @override
+  String get syncSessionExpired =>
+      'Sitzung abgelaufen — melden Sie sich in den Einstellungen an.';
+
+  @override
+  String get syncReconnect => 'Wieder verbinden';
+
+  @override
+  String get syncReconnectHint =>
+      'Ihre Sitzung ist abgelaufen. Geben Sie Ihr Passwort ein, um sich wieder zu verbinden.';
+
+  @override
+  String get syncDeleteAccount => 'Konto löschen';
+
+  @override
+  String get syncDeleteAccountHint =>
+      'Löscht das Konto und den auf dem Server gespeicherten Tresor.';
+
+  @override
+  String get syncDeleteAccountConfirm =>
+      'Konto und den auf dem Server gespeicherten Tresor endgültig löschen? Diese Aktion kann nicht rückgängig gemacht werden.';
+
+  @override
+  String get syncAccountDeleted => 'Konto vom Server gelöscht';
+
+  @override
+  String get changePassword => 'Passwort ändern';
+
+  @override
+  String get changePasswordHint => 'Master-Passwort des Tresors ändern';
+
+  @override
+  String get newPassword => 'Neues Passwort';
+
+  @override
+  String get confirmNewPassword => 'Neues Passwort bestätigen';
+
+  @override
+  String get passwordChanged => 'Passwort geändert';
+}

@@ -1,0 +1,317 @@
+# MagicPassword
+
+Cross-platform password manager, **post-quantum encrypted at rest**,
+offline-first, whose internal format is **standard KDBX4** (readable by
+KeePassXC, KeeWeb, pykeepass…).
+
+The core is a **pure Dart package, zero C / zero FFI**: the same reduced attack
+surface, and a single codebase for Android, macOS, Linux, Windows, the web and
+the CLI.
+
+**English** · [Français](README.fr.md)
+
+## Project status
+
+| Phase | Content | Status |
+|---|---|---|
+| 1 | Vault core: PQC envelope, KDBX4, generator | ✅ done |
+| 2 (core) | Typed model, search, duplicates, strength meter | ✅ done |
+| 2 (app) | Flutter app, unlock, auto-lock, theme | ✅ done |
+| 3 | TOTP, QR sharing | ✅ done |
+| 4 | E2E synchronisation | ✅ done |
+| 5 | Autofill, CLI, browser extension | 🚧 partial (extension ✅, CLI pending) |
+
+Detailed roadmap (in French only):
+[`plan/2026-11-26_magicpassword-mvp.md`](plan/2026-11-26_magicpassword-mvp.md).
+
+## Layout
+
+```
+magicpassword/
+├── core/                  # pure Dart package "magicpassword_core"
+│   ├── lib/pqc/           #   primitives: hybrid KEM, X25519, HKDF, AES-GCM
+│   ├── lib/vault/         #   envelope, vault, typed model, generator, strength
+│   ├── lib/import/        #   browser CSV: parsing, merge plan, export
+│   └── test/              #   140 tests (~3 s)
+├── core/kdbx/             # GPL-3.0 fork of kdbx.dart (see below) — 271 tests
+├── app/                   # Flutter application (mobile + desktop + web)
+│   ├── lib/ui/            #   screens: list, detail, edit, settings, sharing
+│   ├── lib/state/         #   VaultController (app's source of truth)
+│   └── test/              #   widget tests
+├── server/                # REST sync server + SQLite (E2E)
+├── extension/             # browser extension (Chrome + Firefox, MV3)
+└── plan/                  # roadmap (French only)
+```
+
+## The vault: how it works
+
+A `.mpvault` file is a **whole KDBX4 file, wrapped** in a post-quantum layer.
+A single KDF runs on open.
+
+```
+master password
+  └─ KDBX4 composite key: SHA-256(SHA-256(pw))            ← same as KeePass
+       └─ Argon2d(salt, m, t, p)  [once only]  ──► KDF key (32 B)
+            ├─ HKDF-SHA256(info "mpq1-kem-seed", 64 B) ─► ML-KEM-768 seed
+            ├─ HKDF-SHA256(info "mpq1-x25519",   32 B) ─► X25519 secret key
+            │       └─► hybrid KEM keypair (pk 1216 B, sk 2432 B)
+            └─ key of the inner KDBX4 (cached, no second KDF)
+
+open        : derived pk == stored pk (constant-time comparison)
+              otherwise WrongPasswordException
+              → hybrid KEM decapsulation → 32 B session key
+              → AES-256-GCM(session, nonce, KDBX4, AAD = envelope header)
+              → the inner KDBX4 opens with the cached KDF key
+save        : zero KDF — fresh ephemeral KEM encapsulation, fresh GCM nonce,
+              rotated KDBX4 MasterSeed
+lock        : UnlockedVault.lock() / dispose() zeroes the KDF key
+```
+
+Design points that matter:
+
+- **Real interoperability.** The inner KDBX4 shares the envelope's salt and KDF
+  parameters, and its key is the usual KDBX4 composite key: it opens with the
+  master password alone in any KDBX4 reader. This is checked by a test that
+  replays the whole derivation with the public primitives and then opens the
+  file through the standard path (`core/test/interop_test.dart`).
+- **The header is authenticated.** The whole envelope prefix (KDF parameters,
+  salt, KEM public key, capsule, nonce) is bound to the AES-GCM tag as AAD:
+  replacing or replaying it makes decryption fail, and the KDF parameters are
+  additionally bounded on read (memory, iterations, parallelism, version).
+- **Tamper detection.** ML-KEM with implicit rejection (Fujisaki-Okamoto) + GCM
+  tag: an altered file yields `WrongPasswordException`, never partial content.
+- **X25519 against a torsion point**: returns 32 zero bytes (RFC 7748) instead of
+  throwing.
+
+### Envelope binary format (v1)
+
+```
+offset  size        field
+0       4           magic "MPQ1"
+4       1           version (1)
+5       1           reserved (0)
+6       4           kdfMemoryKiB   (u32 BE)   [8 MiB .. 1 GiB]
+10      2           kdfIterations  (u16 BE)   [1 .. 100]
+12      1           kdfParallelism (u8)       [1 .. 64]
+13      1           kdfVersion     (u8)       0x10 or 0x13
+14      32          outerSalt
+46      2           kemPkLen (u16 BE) = 1216
+48      kemPkLen    kemPublicKey  (ek ML-KEM-768 || xpk X25519)
+…       2           kemCtLen (u16 BE) = 1120
+…       kemCtLen    kemCiphertext (epk X25519 || ct ML-KEM-768)
+…       2           nonceLen (u16 BE) = 12
+…       nonceLen    nonce
+…       rest        ciphertext = AES-256-GCM(inner KDBX4), 16 B tag at the end
+
+AAD = bytes [0, start of ciphertext[  — everything that precedes it
+```
+
+An unexpected length, an out-of-bounds KDF parameter or a ciphertext shorter than
+the tag raise `CorruptVaultException`; an unknown magic or version raises
+`UnsupportedVaultException`.
+
+### Primitives
+
+| Role | Implementation | Note |
+|---|---|---|
+| ML-KEM-768 | `pqcrypto` | pure Dart, FIPS 203 |
+| X25519 | `core/lib/pqc/x25519.dart` | in-house, RFC 7748, RFC test vectors |
+| HKDF-SHA256 | `core/lib/pqc/hkdf.dart` | in-house, RFC 5869, vectors tested |
+| AES-256-GCM | `pointycastle` | wrapper `core/lib/pqc/aes_gcm.dart` |
+| Argon2d | `pointycastle` | variant mandated by the KDBX4 format |
+| KDBX4 | fork of `kdbx.dart` | see below |
+| Strength meter | `zxcvbn` | see "Known limitations" |
+
+**Why Argon2d and not Argon2id?** The KDBX4/KeePass format only defines Argon2d.
+Using Argon2id here would make the inner KDBX4 unreadable elsewhere, or would
+require a second KDF (double cost on unlock). The choice is commented in
+`VaultFile._deriveKdf`.
+
+## Typed model (Phase 2)
+
+`Entry` and `Group` are thin wrappers over the KDBX API; they expose the standard
+fields (title, URL, username, password, **API key**, notes, tags, OTP), the **payment card**
+and **identity** blocks, custom fields and the favourite flag. Setters are
+idempotent: setting the same value again does not mark the object as modified.
+
+```dart
+final vault = await VaultFile.open(bytes, masterPassword);
+final dev = vault.rootGroup.createGroup('Dev');
+final entry = dev.createEntry()
+  ..title = 'GitHub'
+  ..username = 'me'
+  ..password = 's3cr3t!'
+  ..isFavorite = true;
+
+vault.search('github dev');        // multi-word, case-insensitive
+vault.duplicatePasswords();        // groups of reused passwords
+vault.recycleBin;                  // KDBX4 recycle bin
+await vault.save();                // zero KDF
+vault.lock();                      // zeroes the KDF key in memory
+```
+
+Worth knowing:
+
+- **Deletion = recycle bin.** `removeEntry`/`removeGroup` move the object to the
+  KDBX4 recycle bin (like KeePass/KeePassXC): it is reversible, and the object
+  survives a save + reopen. **Permanent** deletion is an explicit opt-in
+  (`removeEntryPermanently`/`removeGroupPermanently`): it is irreversible and
+  writes a deletion record that synchronisation will replay on every device.
+- **The recycle bin is excluded** from `entries`, `groups` and `search()`; it
+  remains readable through `recycleBin`.
+- **A deletion must come from the right group**: `groupA.removeEntry(entryFromB)`
+  throws `ArgumentError` instead of deleting anywhere in the vault.
+- **Wrappers**: every access to `entries`/`subgroups`/`allGroups`/`allEntries`
+  allocates new wrappers. `==` compares the underlying KDBX object (by uuid), so
+  Dart identity (`identical`) is not stable — do not use these wrappers as `Map`
+  keys relying on identity.
+- **Entry type**: `entryType` stores the category chosen in the form (`web`,
+  `card`, `identity`, `bankAccount`, `server`, `database`, `apiKey`, `other`).
+  `resolvedType` returns it when known, otherwise detects it from the filled
+  fields (card, identity, web, API key) and falls back to `other` — that is what
+  the app's type filter and list icons use.
+- **Escape hatches**: `Entry.kdbxEntry` and `Group.kdbxGroup` give the raw object
+  from the kdbx package; this is the only intended access to the low-level API.
+
+`PasswordGenerator` generates passwords (length, character families, ambiguous
+characters excluded, at least one character per enabled family), and
+`StrengthMeter` rates strength through zxcvbn (`StrengthResult`: score 0-4,
+level, guesses, crack times, suggestions).
+
+## Browser CSV import / export
+
+The app reads the password CSV exported by browsers (Chrome/Edge/Brave,
+Firefox, Safari — and also Bitwarden and KeePass exports) and writes it into
+the vault; it can export the vault back in the Chrome CSV format, re-importable
+by all of the above.
+
+- Parsing (RFC 4180, header-based format detection), in-file deduplication and
+  the merge plan against the vault (each row classified as *add* / *duplicate*
+  / *conflict*) are **pure Dart** in `core/lib/import/` (`parsePasswordCsv`,
+  `planImport`, `exportPasswordCsv`) — tested without Flutter.
+- The import screen shows the plan; every row can be unchecked; the vault is
+  saved **once** at the end (single KDF-free write). Conflicts never overwrite:
+  a checked conflict becomes a separate entry.
+- Passwords are **never trimmed**; rows with no password, no API key, no TOTP
+  and no passkey attributes are skipped and reported (passkey rows carry their
+  `KPEX_PASSKEY_*` attributes in the note and are kept); unknown columns are
+  kept as custom fields — nothing is silently lost.
+- The export is **plain text** by nature: the app warns before writing, and
+  fields the 5-column format cannot represent (card, identity, OTP, passkey
+  attributes, custom fields) are carried into the `note` column.
+
+## The `core/kdbx` fork
+
+Fork of [kdbx.dart](https://github.com/authpass/kdbx.dart) v2.7.0 (**GPL-3.0**),
+vendored in the tree. Two reasons, detailed in
+[`core/kdbx/FORK.md`](core/kdbx/FORK.md):
+
+1. **Zero C / zero FFI.** Upstream derives the key through `argon2_ffi_base`,
+   which dynamically links `libargon2`. The fork replaces it with pointycastle's
+   pure Dart Argon2d, the only remaining implementation and the default of
+   `KdbxFormat`.
+2. **KDBX4 compliance.** Upstream wrote files only it could read back (in-house
+   "v4" magic, KDBX3-only header fields present in a v4 file). Fixed and
+   validated against `pykeepass` in both directions
+   (`core/kdbx/test/kdbx4_header_interop_test.dart`).
+
+## Build and test
+
+The root `build.sh` script builds every component, can deploy the app on a
+phone (adb) and launch the server and the application:
+
+```sh
+./build.sh                 # build web + linux + android
+./build.sh all             # everything: app (3 platforms) + server + extension
+./build.sh web             # a single target (web | linux | android | server | extension | deploy)
+./build.sh deploy          # release APK + install on a phone via adb
+./build.sh run server      # starts the sync server (port 8888)
+./build.sh run app         # runs the Flutter application
+```
+
+Builds and tests per component:
+
+```sh
+cd core      && dart pub get && dart test      # 140 tests, ~3 s
+cd core/kdbx && dart pub get && dart test      # 271 tests, ~12 s
+cd core      && dart analyze                   # 0 diagnostics (core + fork)
+
+cd app       && flutter pub get && flutter test        # widget tests
+cd app       && flutter build linux --release          # desktop binary
+
+cd server    && dart pub get && dart test              # sync server (15 tests)
+cd extension && npm install && npm test && npm run build # browser extension
+```
+
+CI (`.github/workflows/dart.yml`) runs `dart analyze`/`dart test` on `core` and
+`core/kdbx`, `flutter analyze`/`flutter test`/`flutter build` (web + linux) on
+`app`, `dart analyze`/`dart test` on `server`, and `typecheck`/`test`/`build`/
+`lint:firefox` on `extension`, on every push.
+
+## Known limitations
+
+Read this before generalising beyond the core:
+
+- **In-house, non-constant-time X25519.** The Montgomery ladder uses
+  secret-dependent branches and `BigInt` arithmetic. This is acceptable for the
+  current usage (key derived locally from the master password, no hostile
+  channel), but **should be replaced by a vetted implementation** if the hybrid
+  KEM is used for a network exchange (QR sharing in phase 3, sync in phase 4).
+- **`zxcvbn` 1.0.0** declares `sdk: '>=2.12.0 <3.0.0'` (never updated for
+  Dart 3) and ships ~774 KB of frequency lists, built on the first `evaluate()` —
+  **~30 ms once per isolate** (measured on Dart VM x64), then ~0.2 to 0.8 ms per
+  evaluation. Hence `StrengthMeter.shared` (shared instance, lazy engine) and
+  `StrengthMeter.warmUp()` to call at startup, off the UI thread. The weight in
+  the Flutter bundle (especially web) still needs measuring. Its `Feedback` class
+  is not exported, so it is wrapped in `StrengthFeedback`. zxcvbn's suggestion
+  texts are **in English** (the strength level labels are in French) —
+  translation is the app's responsibility, see `core/lib/vault/strength.dart`.
+- **Custom fields in clear text in the XML.** `setCustomField` writes
+  `PlainValue`s: only the standard password and the API key are `ProtectedValue`s. Since the
+  whole file is encrypted, the impact at rest is nil; this is a difference from
+  KeePassXC, which marks some sensitive fields as "protected" in memory.
+- **Master password held in RAM while unlocked** (app only). To reload the
+  vault transparently after a sync pull replaced the file on disk — instead of
+  force-locking the app — `VaultController` retains the master password in
+  memory for the duration of the unlocked session. An unlocked vault already
+  keeps the KDF key and every decrypted entry in RAM, so this adds no
+  meaningful exposure; the password is zeroed on lock and never persisted by
+  the controller (the biometrics copy in secure storage is a separate, opt-in
+  UI layer).
+
+## License
+
+**GPL-3.0-or-later** — the full text is in [LICENSE](LICENSE).
+Copyright © 2026 aginies.
+
+### Why the GPL, and what it requires
+
+The core depends on the `core/kdbx` fork, derived from
+[kdbx.dart](https://github.com/authpass/kdbx.dart) v2.7.0 under **GPL-3.0**
+([`core/kdbx/LICENSE`](core/kdbx/LICENSE), © authpass). `core/pubspec.yaml`
+consumes it through a path dependency (`path: kdbx`): the `magicpassword_core`
+package, and any application, CLI or server embedding it, are therefore
+**derivative works** in the GPL sense and must be distributed under GPL-3.0.
+
+This is "decision A", chosen from the design stage (see
+`plan/2026-11-26_magicpassword-mvp.md`, in French): a password manager whose
+vault format and crypto code are auditable by everyone.
+
+Concretely, any **distribution** of a binary (mobile app, desktop, CLI, server,
+extension) must:
+
+- be accompanied by this `LICENSE` and the copyright notice above;
+- make the complete **corresponding sources** available, including the
+  `core/kdbx` fork and any build changes;
+- state the modifications made to the fork (already done in
+  [`core/kdbx/FORK.md`](core/kdbx/FORK.md));
+- keep the license notices of third-party dependencies.
+
+The core's dependencies are permissive and therefore GPL-compatible:
+`pqcrypto` (MIT), `pointycastle` (Bouncy Castle license, MIT-like), `crypto`
+(BSD-3-Clause), `zxcvbn` (MIT); those of the fork are of the same order (MIT,
+BSD, Apache-2.0). Nothing here is legal advice — check with a lawyer before any
+commercial distribution.
+
+Purely internal use (without distribution) carries no obligation to publish the
+sources.

@@ -1,0 +1,452 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/widgets.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'sync_client.dart';
+
+/// Orchestration de la synchronisation (offline-first, « la plus récente
+/// gagne »).
+///
+/// Le sync opère sur le **blob chiffré** (enveloppe MPQ1), pas sur le contenu :
+/// - [pullIfNeeded] / [pullNow] : remplacent le fichier local si le serveur est
+///   plus récent (avant le déverrouillage, aucun mot de passe maître requis) ;
+/// - [pushAfterSave] : pousse le blob après chaque sauvegarde locale ; à la
+///   connexion, le coffre local est aussi poussé si le serveur n'a rien de
+///   plus récent (premier appareil connecté).
+///
+/// État persisté (SharedPreferences) : `sync.serverUrl`, `sync.email`,
+/// `sync.version`, `sync.timestamp`, `sync.token`, et la dernière
+/// adresse/email saisies (`sync.lastUrl`, `sync.lastEmail`) pour pré-remplir
+/// le dialogue de connexion (mémorisées même après une déconnexion ; effacées
+/// à la suppression du compte).
+///
+/// ⚠️ Le jeton de session est stocké en clair dans SharedPreferences pour la
+/// simplicité du MVP. En production, le passer dans `flutter_secure_storage`
+/// (le mot de passe maître n'est JAMAIS stocké : E2E).
+class SyncService extends ChangeNotifier with WidgetsBindingObserver {
+  SyncService({
+    required String vaultPath,
+    required SharedPreferences prefs,
+    SyncClient Function(String serverUrl)? clientFactory,
+  })  : _vaultPath = vaultPath,
+        _prefs = prefs,
+        _clientFactory = clientFactory ?? _defaultClientFactory;
+
+  static SyncClient _defaultClientFactory(String url) => SyncClient(url);
+
+  static const _kServerUrl = 'sync.serverUrl';
+  static const _kEmail = 'sync.email';
+  static const _kVersion = 'sync.version';
+  static const _kTimestamp = 'sync.timestamp';
+  static const _kLastSyncAt = 'sync.lastSyncAt';
+  static const _kToken = 'sync.token';
+  // Dernière adresse/email saisies dans le dialogue de connexion : pré-remplissent
+  // le dialogue suivant, même après une déconnexion (on ne re-saisit que le mot
+  // de passe). Effacées uniquement à la suppression du compte.
+  static const _kLastUrl = 'sync.lastUrl';
+  static const _kLastEmail = 'sync.lastEmail';
+
+  final String _vaultPath;
+  final SharedPreferences _prefs;
+  final SyncClient Function(String serverUrl) _clientFactory;
+
+  /// Callback appelé quand un pull a **remplacé le fichier local** par une
+  /// version serveur plus récente. L'app s'en sert pour recharger le coffre
+  /// déjà déverrouillé : sans ça, l'UI afficherait les anciennes entrées et
+  /// le prochain save écraserait les données tirées (bug du 2e appareil qui
+  /// « ne reçoit jamais » les mises à jour). Voir le câblage dans `main.dart`.
+  Future<void> Function()? onLocalReplaced;
+
+  SyncClient? _client;
+  String? _token;
+  bool _busy = false;
+  bool _blocking = false;
+  String? _error;
+  bool _serverNewer = false;
+
+  // --- état --------------------------------------------------------------
+
+  String? get serverUrl => _prefs.getString(_kServerUrl);
+  String? get email => _prefs.getString(_kEmail);
+
+  /// Dernière adresse/email saisies dans le dialogue de connexion : le
+  /// dialogue suivant les pré-remplit pour éviter de tout re-saisir, y compris
+  /// après une déconnexion. Le mot de passe n'est jamais persisté.
+  String? get lastUrl => _prefs.getString(_kLastUrl);
+  String? get lastEmail => _prefs.getString(_kLastEmail);
+
+  int get version => _prefs.getInt(_kVersion) ?? 0;
+  int get timestamp => _prefs.getInt(_kTimestamp) ?? 0;
+
+  /// Heure locale (ms) du dernier sync effectif (push stocké ou pull d'une
+  /// version plus récente). `0` si aucun sync n'a eu lieu.
+  int get lastSyncAt => _prefs.getInt(_kLastSyncAt) ?? 0;
+  bool get isConfigured =>
+      (serverUrl?.isNotEmpty ?? false) && (email?.isNotEmpty ?? false);
+
+  /// Une session (jeton) est active en mémoire. `false` si la session a expiré
+  /// : l'app garde la config (serveur + email) mais doit se reconnecter.
+  bool get isAuthenticated => _token != null;
+  bool get isBusy => _busy;
+
+  /// Opération de sync **bloquante** en cours (pull, connexion, suppression
+  /// de compte) : l'app affiche un voile modal et refuse les modifications
+  /// pendant ce temps. Les push après sauvegarde locale ne sont PAS bloquants
+  /// (sinon chaque édition attendrait le réseau, jusqu'au timeout hors ligne).
+  bool get isSyncBlocking => _blocking;
+
+  String? get error => _error;
+
+  /// Le serveur a une version plus récente que le local (conflit non résolu).
+  bool get serverHasNewer => _serverNewer;
+
+  // --- cycle de vie : pull au retour au premier plan -----------------------
+
+  bool _observing = false;
+  int _lastResumePullAt = 0;
+
+  /// Intervalle minimal entre deux pulls « retour au premier plan » : évite
+  /// de mitrailler le serveur quand l'utilisateur bascule vite entre les apps.
+  static const _resumePullMinInterval = Duration(seconds: 30);
+
+  /// Observe le cycle de vie de l'app : à chaque retour au premier plan
+  /// (`resumed`), tente de tirer un coffre serveur plus récent. C'est ce qui
+  /// permet à un second appareil de recevoir les mises à jour sans redémarrer
+  /// l'app. À appeler une fois au démarrage (voir `main.dart`).
+  void observeAppLifecycle() {
+    if (_observing) return;
+    _observing = true;
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    if (!isAuthenticated || _busy) return;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (now - _lastResumePullAt < _resumePullMinInterval.inMilliseconds) return;
+    _lastResumePullAt = now;
+    // pullIfNeeded gère ses propres erreurs (pas de rethrow).
+    pullIfNeeded();
+  }
+
+  @override
+  void dispose() {
+    if (_observing) {
+      WidgetsBinding.instance.removeObserver(this);
+      _observing = false;
+    }
+    super.dispose();
+  }
+
+  // --- connexion ---------------------------------------------------------
+
+  /// Se connecte (login) ou crée un compte (register) sur [serverUrl].
+  Future<void> connect(String serverUrl, String email, String password,
+      {bool register = false}) async {
+    _setBusy(true, blocking: true);
+    try {
+      final client = _clientFactory(serverUrl);
+      // Mémorise l'adresse + email (jamais le mot de passe) pour pré-remplir
+      // le dialogue de connexion, y compris après une déconnexion.
+      await _prefs.setString(_kLastUrl, serverUrl);
+      await _prefs.setString(_kLastEmail, email);
+      final token = register
+          ? await client.register(email, password)
+          : await client.login(email, password);
+      _client = client;
+      _token = token;
+      await _prefs.setString(_kServerUrl, serverUrl);
+      await _prefs.setString(_kEmail, email);
+      await _prefs.setString(_kToken, token);
+      _error = null;
+      _serverNewer = false;
+      notifyListeners();
+    } on SyncException catch (e) {
+      // L'adresse + email sont déjà mémorisées (voir plus haut) pour
+      // pré-remplir le prochain dialogue ; seul le mot de passe n'est jamais
+      // stocké.
+      _error = e.message;
+      notifyListeners();
+      rethrow;
+    } finally {
+      _setBusy(false);
+    }
+    // Connexion réussie : récupérer le coffre serveur plus récent (si présent)
+    // sans action manuelle de l'utilisateur. Gère son propre état [isBusy].
+    // Si le serveur n'a rien de plus récent, pousser le coffre local : sans
+    // ça, un serveur neuf resterait vide jusqu'à la première modification.
+    final pulled = await pullIfNeeded();
+    if (!pulled) await pushLocalVault();
+  }
+
+  /// Se reconnecte (login) avec le serveur + email déjà configurés, en
+  /// fournissant le mot de passe. Utilisé quand la session a expiré (l'app
+  /// garde la config mais a perdu le jeton).
+  Future<void> reconnect(String password) async {
+    final url = serverUrl;
+    final email = this.email;
+    if (url == null || url.isEmpty || email == null || email.isEmpty) {
+      throw SyncException('sync non configuré');
+    }
+    _setBusy(true, blocking: true);
+    try {
+      final client = _clientFactory(url);
+      final token = await client.login(email, password);
+      _client = client;
+      _token = token;
+      await _prefs.setString(_kToken, token);
+      _error = null;
+      _serverNewer = false;
+      notifyListeners();
+    } on SyncException catch (e) {
+      _error = e.message;
+      notifyListeners();
+      rethrow;
+    } finally {
+      _setBusy(false);
+    }
+    // Reconnexion réussie : récupérer le coffre serveur plus récent, ou
+    // pousser le coffre local si le serveur n'en a pas de plus récent.
+    final pulled = await pullIfNeeded();
+    if (!pulled) await pushLocalVault();
+  }
+
+  /// Efface la session (jeton) mais PAS la config (serveur + email). Utilisé
+  /// quand le jeton est expiré/invalidé : l'app se souvient du serveur et de
+  /// l'email, et demande juste de se reconnecter (mot de passe).
+  Future<void> _clearSession() async {
+    _client = null;
+    _token = null;
+    await _prefs.remove(_kToken);
+  }
+
+  /// Coupe la connexion et efface la config active (serveur + email) et l'état
+  /// de sync, pas le fichier du coffre. Action utilisateur (« Se déconnecter »).
+  /// La dernière adresse/email ([lastUrl]/[lastEmail]) est **conservée** :
+  /// l'app se souvient du serveur et de l'email, et la prochaine connexion ne
+  /// demande que le mot de passe.
+  Future<void> disconnect() async {
+    await _clearSession();
+    await _prefs.remove(_kServerUrl);
+    await _prefs.remove(_kEmail);
+    await _prefs.remove(_kVersion);
+    await _prefs.remove(_kTimestamp);
+    await _prefs.remove(_kLastSyncAt);
+    _error = null;
+    _serverNewer = false;
+    notifyListeners();
+  }
+
+  /// Vérifie si [url] est joignable (indicateur rouge/vert du dialogue de
+  /// connexion). Crée un client éphémère pour l'URL saisie — indépendant de la
+  /// session courante.
+  Future<bool> checkUrlReachable(String url) async {
+    final trimmed = url.trim();
+    if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
+      return false;
+    }
+    final client = _clientFactory(trimmed);
+    try {
+      return await client.isReachable();
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Supprime le compte (et le coffre stocké) côté serveur, puis efface tout
+  /// l'état local. Action utilisateur (« Supprimer le compte »).
+  Future<void> deleteAccount() async {
+    final client = _client;
+    final token = _token;
+    _setBusy(true, blocking: true);
+    try {
+      if (client != null && token != null) {
+        await client.deleteAccount(token);
+      }
+    } on SyncException catch (e) {
+      _error = e.message;
+      notifyListeners();
+      rethrow;
+    } finally {
+      _setBusy(false);
+    }
+    // Compte supprimé : on efface la config, l'état de sync ET la dernière
+    // adresse/email (elles n'ont plus de sens sans compte).
+    await disconnect();
+    await _prefs.remove(_kLastUrl);
+    await _prefs.remove(_kLastEmail);
+    notifyListeners();
+  }
+
+  /// Restaure la session depuis le stockage (au démarrage). Renvoie `true` si
+  /// une session a été restaurée.
+  Future<bool> restoreSession() async {
+    final url = serverUrl;
+    final token = _prefs.getString(_kToken);
+    if (url == null || url.isEmpty || token == null || token.isEmpty) return false;
+    _client = _clientFactory(url);
+    _token = token;
+    notifyListeners();
+    return true;
+  }
+
+  // --- synchronisation ---------------------------------------------------
+
+  /// Au démarrage : si le serveur a un coffre plus récent que le fichier local,
+  /// le remplace. À appeler **avant** le déverrouillage.
+  ///
+  /// Renvoie `true` si le fichier local a été remplacé par une version serveur
+  /// plus récente — le connecteur s'en sert pour décider s'il faut pousser le
+  /// local à la place ([_pushLocalVault]).
+  /// Tire un coffre serveur plus récent s'il y en a un. Renvoie `true` si le
+  /// local a été remplacé. [blocking] contrôle le voile modal : `false` pour
+  /// le sync de démarrage en arrière-plan (l'UI reste utilisable, ex. pour
+  /// déverrouiller le coffre hors ligne pendant que le sync se fait).
+  Future<bool> pullIfNeeded({bool blocking = true}) async {
+    final client = _client;
+    final token = _token;
+    if (client == null || token == null) return false;
+    _setBusy(true, blocking: blocking);
+    try {
+      final remote = await client.pull(token);
+      if (remote == null) {
+        _error = null;
+        notifyListeners();
+        return false; // pas de coffre côté serveur
+      }
+      if (remote.timestamp > timestamp) {
+        await _writeLocal(remote.blob);
+        await _prefs.setInt(_kVersion, remote.version);
+        await _prefs.setInt(_kTimestamp, remote.timestamp);
+        await _prefs.setInt(_kLastSyncAt, DateTime.now().millisecondsSinceEpoch);
+        _serverNewer = false;
+        // Le fichier local vient d'être remplacé : l'app doit recharger le
+        // coffre s'il est déverrouillé (sinon l'UI reste sur les vieilles
+        // données et le prochain save écraserait le pull).
+        await onLocalReplaced?.call();
+        notifyListeners();
+        return true;
+      }
+      _error = null;
+      return false;
+    } on SyncAuthException catch (e) {
+      // Jeton expiré/invalidé : on perd la session (jeton) mais on GARDE la
+      // config (serveur + email). L'app se souvient du serveur et demande de
+      // se reconnecter (mot de passe). On n'efface PAS la config (sinon
+      // l'app « oublie » le serveur au redémarrage).
+      await _clearSession();
+      _error = e.message;
+      _serverNewer = false;
+      notifyListeners();
+      return false;
+    } on SyncException catch (e) {
+      _error = e.message;
+      notifyListeners();
+      return false;
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  /// Pousse le fichier local (s'il existe) vers le serveur si le serveur n'a
+  /// rien de plus récent. Sans ça, un appareil qui se connecte avec un coffre
+  /// déjà rempli n'enverrait rien avant sa première modification — le serveur
+  /// resterait vide (`PULL … 404 no vault`) et les autres appareils n'auraient
+  /// rien à synchroniser. Appelé à la connexion/reconnexion, et au démarrage
+  /// (soigne les sessions établies avant la 0.3.1 et les éditions hors-ligne).
+  Future<void> pushLocalVault() async {
+    final file = File(_vaultPath);
+    if (!file.existsSync()) return;
+    await pushAfterSave(Uint8List.fromList(file.readAsBytesSync()));
+  }
+
+  /// Après une sauvegarde locale : pousse le blob [blob] (le fichier local a
+  /// déjà été écrit par le contrôleur). En cas de conflit (serveur plus
+  /// récent), ne surcharge pas le local et signale [serverHasNewer].
+  Future<void> pushAfterSave(Uint8List blob) async {
+    final client = _client;
+    final token = _token;
+    if (client == null || token == null) return;
+    _setBusy(true);
+    try {
+      final checksum = sha256.convert(blob).toString();
+      final meta = VaultMeta(
+        blob: blob,
+        version: version + 1,
+        timestamp: DateTime.now().millisecondsSinceEpoch,
+        checksum: checksum,
+      );
+      try {
+        final result = await client.push(token, meta);
+        await _prefs.setInt(_kVersion, result.version);
+        await _prefs.setInt(_kTimestamp, result.timestamp);
+        await _prefs.setInt(_kLastSyncAt, DateTime.now().millisecondsSinceEpoch);
+        _serverNewer = false;
+        _error = null;
+      } on SyncConflictException {
+        // Le serveur a une version plus récente : on ne surcharge pas le local.
+        _serverNewer = true;
+      }
+      notifyListeners();
+    } on SyncException catch (e) {
+      _error = e.message;
+      notifyListeners();
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  /// Force un pull (bouton « Synchroniser »). Renvoie `true` si le local a été
+  /// remplacé par une version serveur plus récente.
+  Future<bool> pullNow() async {
+    final client = _client;
+    final token = _token;
+    if (client == null || token == null) return false;
+    _setBusy(true, blocking: true);
+    try {
+      final remote = await client.pull(token);
+      if (remote == null) return false;
+      if (remote.timestamp > timestamp) {
+        await _writeLocal(remote.blob);
+        await _prefs.setInt(_kVersion, remote.version);
+        await _prefs.setInt(_kTimestamp, remote.timestamp);
+        await _prefs.setInt(_kLastSyncAt, DateTime.now().millisecondsSinceEpoch);
+        _serverNewer = false;
+        _error = null;
+        // Voir pullIfNeeded : recharge le coffre déverrouillé côté app.
+        await onLocalReplaced?.call();
+        notifyListeners();
+        return true;
+      }
+      _error = null;
+      notifyListeners();
+      return false;
+    } on SyncAuthException catch (e) {
+      await _clearSession();
+      _error = e.message;
+      _serverNewer = false;
+      notifyListeners();
+      return false;
+    } on SyncException catch (e) {
+      _error = e.message;
+      notifyListeners();
+      return false;
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  Future<void> _writeLocal(Uint8List blob) async {
+    await File(_vaultPath).writeAsBytes(blob, flush: true);
+  }
+
+  void _setBusy(bool busy, {bool blocking = false}) {
+    _busy = busy;
+    _blocking = busy && blocking;
+    notifyListeners();
+  }
+}

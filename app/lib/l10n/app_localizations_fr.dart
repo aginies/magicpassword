@@ -1,0 +1,856 @@
+// ignore: unused_import
+import 'package:intl/intl.dart' as intl;
+import 'app_localizations.dart';
+
+// ignore_for_file: type=lint
+
+/// The translations for French (`fr`).
+class AppLocalizationsFr extends AppLocalizations {
+  AppLocalizationsFr([String locale = 'fr']) : super(locale);
+
+  @override
+  String get appName => 'MagicPassword';
+
+  @override
+  String get vault => 'Coffre';
+
+  @override
+  String get newEntry => 'Nouvelle entrée';
+
+  @override
+  String get searchHint => 'Rechercher…';
+
+  @override
+  String get filterAll => 'Tous';
+
+  @override
+  String filterAllCount(int count) {
+    return 'Tous ($count)';
+  }
+
+  @override
+  String filterFilteredCount(int count) {
+    return 'Filtrés ($count)';
+  }
+
+  @override
+  String get filterFavorites => 'Favoris';
+
+  @override
+  String get filterWeak => 'Faibles';
+
+  @override
+  String get filterReused => 'Réutilisés';
+
+  @override
+  String filterReusedCount(int count) {
+    return 'Réutilisés ($count)';
+  }
+
+  @override
+  String get filterTag => 'Tag';
+
+  @override
+  String get filterType => 'Filtrer par type';
+
+  @override
+  String get filterTypeAll => 'Tous les types';
+
+  @override
+  String get emptyNoResults => 'Aucun résultat';
+
+  @override
+  String get emptyNoResultsHint => 'Essayez un autre terme ou filtre.';
+
+  @override
+  String get emptyVault => 'Coffre vide';
+
+  @override
+  String get emptyVaultHint =>
+      'Appuyez sur « Nouvelle entrée » pour commencer.';
+
+  @override
+  String get lock => 'Verrouiller';
+
+  @override
+  String get unlock => 'Déverrouiller';
+
+  @override
+  String get favorite => 'Favori';
+
+  @override
+  String get addFavorite => 'Ajouter aux favoris';
+
+  @override
+  String get removeFavorite => 'Retirer des favoris';
+
+  @override
+  String get noTitle => '(sans titre)';
+
+  @override
+  String get required => 'Requis';
+
+  @override
+  String get cancel => 'Annuler';
+
+  @override
+  String get delete => 'Supprimer';
+
+  @override
+  String get edit => 'Modifier';
+
+  @override
+  String get copy => 'Copier';
+
+  @override
+  String copied(Object label) {
+    return '$label copié';
+  }
+
+  @override
+  String get openInBrowser => 'Ouvrir dans le navigateur';
+
+  @override
+  String get openInBrowserFailed => 'Impossible d\'ouvrir le navigateur.';
+
+  @override
+  String get show => 'Afficher';
+
+  @override
+  String get hide => 'Masquer';
+
+  @override
+  String get about => 'À propos';
+
+  @override
+  String get settings => 'Réglages';
+
+  @override
+  String get appearance => 'Apparence';
+
+  @override
+  String get theme => 'Thème';
+
+  @override
+  String get themeSystem => 'Système';
+
+  @override
+  String get themeLight => 'Clair';
+
+  @override
+  String get themeDark => 'Sombre';
+
+  @override
+  String get language => 'Langue';
+
+  @override
+  String get languageSystem => 'Système';
+
+  @override
+  String get languageFrench => 'Français';
+
+  @override
+  String get languageEnglish => 'English';
+
+  @override
+  String get languageGerman => 'Deutsch';
+
+  @override
+  String get security => 'Sécurité';
+
+  @override
+  String get biometric => 'Biométrie';
+
+  @override
+  String get biometricHint => 'Déverrouiller par empreinte / Face ID';
+
+  @override
+  String get biometricUnavailable => 'Non disponible sur cet appareil';
+
+  @override
+  String get autoLock => 'Auto-verrouillage';
+
+  @override
+  String get never => 'Jamais';
+
+  @override
+  String minutes(int m) {
+    return '$m min';
+  }
+
+  @override
+  String get encryptionPqc => 'Chiffrement (PQC)';
+
+  @override
+  String get kemHybrid => 'KEM hybride';
+
+  @override
+  String get kemValue => 'ML-KEM-768 + X25519';
+
+  @override
+  String get atRest => 'Chiffrement au repos';
+
+  @override
+  String get atRestValue => 'AES-256-GCM';
+
+  @override
+  String get kdf => 'KDF';
+
+  @override
+  String get kdfValue => 'Argon2d';
+
+  @override
+  String get format => 'Format';
+
+  @override
+  String get formatValue => 'KDBX4 (enveloppe MPQ1)';
+
+  @override
+  String get data => 'Données';
+
+  @override
+  String get exportData => 'Exporter vers un navigateur (CSV)';
+
+  @override
+  String get exportDataHint =>
+      'Format Chrome, importable par Chrome, Edge, Brave, Firefox et Safari.';
+
+  @override
+  String get exportTitle => 'Exporter vers un navigateur';
+
+  @override
+  String get exportWarning =>
+      'Le CSV contient les mots de passe en clair. Importe-le dans le navigateur, puis supprime-le.';
+
+  @override
+  String get exportAction => 'Exporter';
+
+  @override
+  String exportDone(Object path) {
+    return 'CSV écrit dans $path';
+  }
+
+  @override
+  String get exportCancelled => 'Export annulé';
+
+  @override
+  String exportError(Object detail) {
+    return 'Export impossible : $detail';
+  }
+
+  @override
+  String get exportNothing => 'Le coffre est vide : rien à exporter.';
+
+  @override
+  String get importData => 'Importer depuis un navigateur';
+
+  @override
+  String get importDataHint =>
+      'Chrome, Edge, Brave, Firefox, Safari, KeePass (CSV).';
+
+  @override
+  String get importTitle => 'Importer des mots de passe';
+
+  @override
+  String get importIntro =>
+      'Le CSV du navigateur est lu sur l\'appareil, puis fusionné avec le coffre. Rien n\'est envoyé sur le réseau.';
+
+  @override
+  String get importHowTo =>
+      'Navigateur : Paramètres → Mots de passe → Exporter en CSV. Supprime le fichier ensuite : il est en clair.';
+
+  @override
+  String get importChooseFile => 'Choisir un fichier CSV…';
+
+  @override
+  String get importChangeFile => 'Changer de fichier';
+
+  @override
+  String importFileSummary(Object name, int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count lignes',
+      one: '1 ligne',
+      zero: '0 lignes',
+    );
+    return '$name · $_temp0';
+  }
+
+  @override
+  String get importFormatGeneric =>
+      'Autre (colonnes url / utilisateur / mot de passe)';
+
+  @override
+  String importAdd(int count) {
+    return '$count à ajouter';
+  }
+
+  @override
+  String importDuplicate(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count doublons',
+      one: '1 doublon',
+      zero: '0 doublons',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String importConflict(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count conflits',
+      one: '1 conflit',
+      zero: '0 conflits',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String importSkipped(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count ignorées',
+      one: '1 ignorée',
+      zero: '0 ignorées',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get importSkippedHint =>
+      'Lignes vides ou sans aucun contenu exploitable.';
+
+  @override
+  String get importConflictHint =>
+      'Même compte, autre mot de passe : cochée, la ligne devient une entrée séparée — le coffre n\'écrase rien.';
+
+  @override
+  String get importTargetGroup => 'Groupe de destination';
+
+  @override
+  String importGroupDefault(Object date) {
+    return 'Import navigateur $date';
+  }
+
+  @override
+  String get importSelectAll => 'Tout sélectionner';
+
+  @override
+  String importSelected(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count sélectionnées',
+      one: '1 sélectionnée',
+      zero: '0 sélectionnées',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String importAction(int count) {
+    return 'Importer $count';
+  }
+
+  @override
+  String importDone(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count entrées importées',
+      one: '1 entrée importée',
+      zero: '0 entrées importées',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String importError(Object detail) {
+    return 'Fichier illisible : $detail';
+  }
+
+  @override
+  String get author => 'Auteur';
+
+  @override
+  String get footer => '100 % PQC · offline-first · GPL-3.0';
+
+  @override
+  String get typeWeb => 'Web';
+
+  @override
+  String get typeCard => 'Carte';
+
+  @override
+  String get typeIdentity => 'Identité';
+
+  @override
+  String get typeBankAccount => 'Compte bancaire';
+
+  @override
+  String get typeServer => 'Serveur';
+
+  @override
+  String get typeDatabase => 'Base de données';
+
+  @override
+  String get typeApiKey => 'Clé API';
+
+  @override
+  String get typeOther => 'Autre';
+
+  @override
+  String get typeField => 'Type';
+
+  @override
+  String get shareTitle => 'Partage';
+
+  @override
+  String get shareSend => 'Envoyer';
+
+  @override
+  String get shareReceive => 'Recevoir';
+
+  @override
+  String get shareSecretChoice => 'Secret à partager';
+
+  @override
+  String get shareSecretPassword => 'Mot de passe';
+
+  @override
+  String get shareSecretOtp => 'URI TOTP';
+
+  @override
+  String get shareSecretApiKey => 'Clé API';
+
+  @override
+  String get shareScanRecipientKey => 'Scannez la clé du destinataire';
+
+  @override
+  String get shareRecipientKeyHint =>
+      'Le destinataire affiche d’abord sa clé publique (mode « Recevoir »).';
+
+  @override
+  String get shareSealedQr => 'QR à faire scanner au destinataire';
+
+  @override
+  String get shareSealedHint =>
+      'Le destinataire scanne ce QR (mode « Recevoir ») pour récupérer le secret.';
+
+  @override
+  String get shareMyKeyQr => 'Votre clé publique';
+
+  @override
+  String get shareMyKeyHint =>
+      'L’émetteur scanne ce QR, puis vous envoie le QR chiffré.';
+
+  @override
+  String get shareScanSenderQr => 'Scannez le QR chiffré de l’émetteur';
+
+  @override
+  String get shareReceivedSecret => 'Secret reçu';
+
+  @override
+  String get shareScan => 'Scanner';
+
+  @override
+  String get sharePaste => 'Coller';
+
+  @override
+  String get sharePasteHint => 'Contenu du QR (base64)';
+
+  @override
+  String get shareErrorInvalid => 'QR invalide';
+
+  @override
+  String get shareErrorDecrypt => 'Déchiffrement impossible (mauvaise clé ?)';
+
+  @override
+  String get shareNothing => 'Rien à partager (ni mot de passe ni TOTP).';
+
+  @override
+  String get titleField => 'Titre *';
+
+  @override
+  String get urlField => 'URL';
+
+  @override
+  String get usernameField => 'Utilisateur';
+
+  @override
+  String get passwordField => 'Mot de passe';
+
+  @override
+  String get apiKey => 'Clé API';
+
+  @override
+  String get passkeySection => 'Passkey';
+
+  @override
+  String get passkeyBadge => 'Entrée avec passkey';
+
+  @override
+  String get passkeyRelyingParty => 'Site (relying party)';
+
+  @override
+  String get passkeyUsername => 'Utilisateur passkey';
+
+  @override
+  String get passkeyCredentialId => 'Identifiant de credential';
+
+  @override
+  String get passkeyUserHandle => 'User handle';
+
+  @override
+  String get passkeyPrivateKey => 'Clé privée';
+
+  @override
+  String get passkeyPrivateKeyStored => 'stockée dans le coffre (chiffrée)';
+
+  @override
+  String get generate => 'Générer';
+
+  @override
+  String chars(int length) {
+    return '$length car.';
+  }
+
+  @override
+  String get genLower => 'minuscules';
+
+  @override
+  String get genUpper => 'majuscules';
+
+  @override
+  String get genDigits => 'chiffres';
+
+  @override
+  String get genSymbols => 'symboles';
+
+  @override
+  String get cardSection => 'Carte bancaire';
+
+  @override
+  String get cardName => 'Titulaire';
+
+  @override
+  String get cardNumber => 'Numéro';
+
+  @override
+  String get cardExpiry => 'Expiration';
+
+  @override
+  String get cardCvv => 'CVV';
+
+  @override
+  String get cardBank => 'Banque';
+
+  @override
+  String get cardType => 'Type';
+
+  @override
+  String get identitySection => 'Identité';
+
+  @override
+  String get fullName => 'Nom complet';
+
+  @override
+  String get firstName => 'Prénom';
+
+  @override
+  String get lastName => 'Nom';
+
+  @override
+  String get jobTitle => 'Poste';
+
+  @override
+  String get organization => 'Organisation';
+
+  @override
+  String get email => 'E-mail';
+
+  @override
+  String get phone => 'Téléphone';
+
+  @override
+  String get street => 'Rue';
+
+  @override
+  String get city => 'Ville';
+
+  @override
+  String get zip => 'Code postal';
+
+  @override
+  String get country => 'Pays';
+
+  @override
+  String get passportNumber => 'Numéro passeport';
+
+  @override
+  String get nationalIdNumber => 'Numéro CNI';
+
+  @override
+  String get totpSection => 'Code 2FA (TOTP)';
+
+  @override
+  String get totpUriField => 'URI otpauth://';
+
+  @override
+  String get totpUriHint => 'Collez l\'URI otpauth:// (ou scannez le QR)';
+
+  @override
+  String get totpUriInvalid => 'URI otpauth:// invalide';
+
+  @override
+  String get totpCode => 'Code 2FA';
+
+  @override
+  String get customFields => 'Champs personnalisés';
+
+  @override
+  String get addField => 'Ajouter un champ';
+
+  @override
+  String get fieldName => 'Nom';
+
+  @override
+  String get fieldValue => 'Valeur';
+
+  @override
+  String get tagsField => 'Tags (séparés par des espaces)';
+
+  @override
+  String get notesField => 'Notes';
+
+  @override
+  String get save => 'Enregistrer';
+
+  @override
+  String get create => 'Créer';
+
+  @override
+  String get vaultLocked => 'Coffre verrouillé.';
+
+  @override
+  String get entry => 'Entrée';
+
+  @override
+  String get deleteEntryTitle => 'Supprimer cette entrée ?';
+
+  @override
+  String deleteEntryMsg(Object title) {
+    return '« $title » sera déplacée vers la corbeille.';
+  }
+
+  @override
+  String selectCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count sélectionnées',
+      one: '1 sélectionnée',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get selectAll => 'Tout sélectionner';
+
+  @override
+  String get deselectAll => 'Tout désélectionner';
+
+  @override
+  String get done => 'Terminé';
+
+  @override
+  String get deleteSelectedTitle => 'Supprimer les entrées sélectionnées ?';
+
+  @override
+  String deleteSelectedMsg(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count entrées seront déplacées vers la corbeille.',
+      one: '1 entrée sera déplacée vers la corbeille.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get address => 'Adresse';
+
+  @override
+  String get createVault => 'Créer un nouveau coffre';
+
+  @override
+  String get enterMaster => 'Saisir le mot de passe maître';
+
+  @override
+  String get unlockLoading => 'Chargement du coffre…';
+
+  @override
+  String get unlockDecrypting => 'Déchiffrement…';
+
+  @override
+  String get unlockCreating => 'Création du coffre…';
+
+  @override
+  String get unlockEncrypting => 'Chiffrement…';
+
+  @override
+  String get masterPassword => 'Mot de passe maître';
+
+  @override
+  String get confirmPassword => 'Confirmer le mot de passe';
+
+  @override
+  String get passwordMismatch => 'Les mots de passe ne correspondent pas';
+
+  @override
+  String get createVaultBtn => 'Créer le coffre';
+
+  @override
+  String get biometricUnlock => 'Déverrouiller par biométrie';
+
+  @override
+  String get biometricReason => 'Déverrouiller MagicPassword';
+
+  @override
+  String get biometricDenied => 'Biométrie refusée.';
+
+  @override
+  String get biometricNoPassword =>
+      'Aucun mot de passe stocké pour la biométrie.';
+
+  @override
+  String get strengthVeryWeak => 'Très faible';
+
+  @override
+  String get strengthWeak => 'Faible';
+
+  @override
+  String get strengthOkay => 'Correct';
+
+  @override
+  String get strengthStrong => 'Fort';
+
+  @override
+  String get strengthVeryStrong => 'Très fort';
+
+  @override
+  String get aboutTitle => 'À propos de MagicPassword';
+
+  @override
+  String get aboutPqc => 'Chiffrement post-quantique (PQC)';
+
+  @override
+  String get aboutLicense => 'Licence';
+
+  @override
+  String get licenseValue => 'GPL-3.0';
+
+  @override
+  String get syncConnect => 'Se connecter';
+
+  @override
+  String get syncDisconnect => 'Se déconnecter';
+
+  @override
+  String get syncPassword => 'Mot de passe';
+
+  @override
+  String get syncStatusOff => 'Désactivée';
+
+  @override
+  String get syncLastSync => 'Dernière synchro';
+
+  @override
+  String get sync => 'Synchronisation';
+
+  @override
+  String get syncConnectHint =>
+      'Synchronisez votre coffre sur un serveur (chiffré de bout en bout).';
+
+  @override
+  String get syncConnected => 'Connecté au serveur';
+
+  @override
+  String get syncServerNewer => 'Le serveur a des données plus récentes';
+
+  @override
+  String get syncNow => 'Synchroniser maintenant';
+
+  @override
+  String get syncInProgress => 'Synchronisation en cours…';
+
+  @override
+  String get syncPulledNewer => 'Coffre mis à jour depuis le serveur';
+
+  @override
+  String get syncUpToDate => 'Coffre déjà à jour';
+
+  @override
+  String get syncEmail => 'E-mail';
+
+  @override
+  String get syncCreateAccount => 'Créer un compte';
+
+  @override
+  String get syncCheckingServer => 'Vérification du serveur…';
+
+  @override
+  String get syncServerOk => 'Serveur joignable';
+
+  @override
+  String get syncServerUnreachable => 'Serveur injoignable';
+
+  @override
+  String get syncOffline => 'Hors ligne';
+
+  @override
+  String get syncSessionExpired =>
+      'Session expirée — reconnectez-vous depuis les réglages.';
+
+  @override
+  String get syncReconnect => 'Se reconnecter';
+
+  @override
+  String get syncReconnectHint =>
+      'La session a expiré. Saisissez votre mot de passe pour vous reconnecter.';
+
+  @override
+  String get syncDeleteAccount => 'Supprimer le compte';
+
+  @override
+  String get syncDeleteAccountHint =>
+      'Supprime le compte et le coffre stocké sur le serveur.';
+
+  @override
+  String get syncDeleteAccountConfirm =>
+      'Supprimer définitivement le compte et le coffre stocké sur le serveur ? Cette action est irréversible.';
+
+  @override
+  String get syncAccountDeleted => 'Compte supprimé du serveur';
+
+  @override
+  String get changePassword => 'Changer le mot de passe';
+
+  @override
+  String get changePasswordHint => 'Modifier le mot de passe maître du coffre';
+
+  @override
+  String get newPassword => 'Nouveau mot de passe';
+
+  @override
+  String get confirmNewPassword => 'Confirmer le nouveau mot de passe';
+
+  @override
+  String get passwordChanged => 'Mot de passe modifié';
+}

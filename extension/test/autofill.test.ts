@@ -1,0 +1,255 @@
+/**
+ * Tests du remplissage : logique de sélection (pure) + garde-fous du manifeste
+ * et du câblage content/background.
+ *
+ * Ce qui est verrouillé ici :
+ * 1. le panneau ne mélange plus tout — entrées de la page d'abord, les autres
+ *    derrière « Afficher toutes les entrées » ;
+ * 2. le remplissage automatique ne remplit QUE sur correspondance d'URL, jamais
+ *    par-dessus une saisie en cours, et une seule fois par document ;
+ * 3. les formulaires en iframe sont couverts (`all_frames`) sans badge en
+ *    double (une seule frame principale) ;
+ * 4. le raccourci clavier « dernière entrée utilisée » existe et refuse de
+ *    remplir un site qui ne correspond pas à l'entrée.
+ *
+ * Usage : npx tsx test/autofill.test.ts
+ */
+
+import { readFileSync } from 'node:fs';
+
+import {
+  partitionEntries,
+  pickAutofill,
+  shouldAutofill,
+  type AutofillContext,
+} from '../src/autofill.js';
+import type { KdbxEntry } from '../src/kdbx/parser.js';
+
+let failures = 0;
+
+function ok(msg: string): void {
+  console.log(`  ✓ ${msg}`);
+}
+
+function fail(msg: string): void {
+  console.error(`  ✗ ${msg}`);
+  failures++;
+}
+
+function eq<T>(actual: T, expected: T, label: string): void {
+  const a = JSON.stringify(actual);
+  const e = JSON.stringify(expected);
+  if (a === e) ok(`${label} = ${e}`);
+  else fail(`${label} : attendu ${e}, obtenu ${a}`);
+}
+
+function entry(title: string, url: string): KdbxEntry {
+  return {
+    title,
+    url,
+    username: `${title.toLowerCase()}@example.com`,
+    password: 'secret',
+    notes: '',
+    tags: '',
+    groupPath: '',
+  };
+}
+
+const bank = entry('Banque', 'https://banque.fr/login');
+const bankDeep = entry('Banque pro', 'https://banque.fr/pro');
+const mail = entry('Mail', 'https://mail.example.org');
+const shop = entry('Boutique', 'shop.example.net');
+const noUrl = entry('Sans URL', '');
+
+// ─── 1. Répartition par URL ─────────────────────────────────────────────────
+
+console.log('partitionEntries:');
+{
+  const { matched, others } = partitionEntries(
+    [bank, mail, shop, noUrl],
+    'https://banque.fr/login?next=/home',
+  );
+  eq(matched.map((e) => e.title), ['Banque'], 'même hôte + chemin → matched');
+  eq(others.map((e) => e.title), ['Mail', 'Boutique', 'Sans URL'], 'le reste');
+  eq(
+    matched.length + others.length,
+    4,
+    'aucune entrée perdue dans la répartition',
+  );
+}
+{
+  // Le chemin de l'entrée est un préfixe : une sous-page correspond.
+  const { matched } = partitionEntries(
+    [bank, bankDeep],
+    'https://banque.fr/pro/accounts',
+  );
+  eq(matched.map((e) => e.title), ['Banque pro'], 'préfixe de chemin');
+}
+{
+  // Hôte différent : rien ne correspond, même avec un domaine proche.
+  const { matched } = partitionEntries([bank], 'https://banque.fr.evil.com/');
+  eq(matched.length, 0, 'hôte usurpé (suffixe) → aucune correspondance');
+}
+{
+  // Entrée sans URL : jamais dans `matched` (donc jamais auto-remplie).
+  const { matched } = partitionEntries([noUrl], 'https://anything.test/');
+  eq(matched.length, 0, 'entrée sans URL → jamais correspondante');
+}
+
+// ─── 2. Choix pour le remplissage automatique ───────────────────────────────
+
+console.log('pickAutofill:');
+{
+  const picked = pickAutofill([mail, bank], 'https://banque.fr/login');
+  eq(picked?.title, 'Banque', 'choisit l’entrée correspondante (pas la première)');
+}
+{
+  const picked = pickAutofill([mail, shop], 'https://inconnu.test/');
+  eq(picked, null, 'aucune correspondance → null (on ne remplit rien)');
+}
+{
+  // Protocole différent mais même hôte : `matchesUrl` compare l'hôte, c'est
+  // voulu (un site peut migrer http → https).
+  const picked = pickAutofill([bank], 'http://banque.fr/login');
+  eq(picked?.title, 'Banque', 'http/https du même hôte → correspond');
+}
+
+// ─── 3. Décision de remplir ─────────────────────────────────────────────────
+
+console.log('shouldAutofill:');
+{
+  const base: AutofillContext = {
+    enabled: true,
+    primaryFrame: true,
+    alreadyFilled: false,
+    fieldsEmpty: true,
+    entry: bank,
+  };
+  eq(shouldAutofill(base), true, 'tout est réuni → remplissage');
+
+  const cases: Array<[string, AutofillContext]> = [
+    ['option désactivée', { ...base, enabled: false }],
+    ['sous-frame', { ...base, primaryFrame: false }],
+    ['déjà rempli', { ...base, alreadyFilled: true }],
+    ['champs déjà saisis', { ...base, fieldsEmpty: false }],
+    ['aucune entrée correspondante', { ...base, entry: null }],
+  ];
+  for (const [label, ctx] of cases) {
+    eq(shouldAutofill(ctx), false, `refuse si ${label}`);
+  }
+}
+
+// ─── 4. Manifeste : frames + raccourci ──────────────────────────────────────
+
+console.log('manifeste:');
+interface Manifest {
+  content_scripts?: Array<{ matches?: string[]; all_frames?: boolean }>;
+  commands?: Record<
+    string,
+    { suggested_key?: Record<string, string>; description?: string }
+  >;
+  permissions?: string[];
+}
+const manifest = JSON.parse(readFileSync('manifest.json', 'utf8')) as Manifest;
+
+if (manifest.content_scripts?.[0]?.all_frames === true) {
+  ok('content_scripts.all_frames = true (formulaires en iframe couverts)');
+} else {
+  fail('content_scripts.all_frames absent → les logins en iframe n’ont pas de badge');
+}
+if ((manifest.content_scripts?.[0]?.matches ?? []).includes('https://*/*')) {
+  ok('content_scripts.matches couvre https');
+} else {
+  fail('content_scripts.matches ne couvre pas https://*/*');
+}
+
+const cmd = manifest.commands?.['fill-last-used'];
+if (!cmd) {
+  fail('commands["fill-last-used"] absent → aucun raccourci clavier');
+} else {
+  ok('commands["fill-last-used"] déclaré');
+  const key = cmd.suggested_key?.default ?? '';
+  if (/^(Ctrl|Alt)\+(Shift\+)?[A-Z]$/.test(key) || /Ctrl\+Shift\+[A-Z]/.test(key)) {
+    ok(`raccourci par défaut = ${key}`);
+  } else {
+    fail(`suggested_key.default = ${JSON.stringify(key)} (invalide pour Chrome)`);
+  }
+  const mac = cmd.suggested_key?.mac ?? '';
+  if (mac.startsWith('Command+') || mac.startsWith('MacCtrl+')) {
+    ok(`raccourci macOS = ${mac}`);
+  } else {
+    fail(`suggested_key.mac = ${JSON.stringify(mac)} (doit commencer par Command+/MacCtrl+)`);
+  }
+  if (/^__MSG_[A-Za-z0-9_]+__$/.test(cmd.description ?? '')) {
+    ok('description du raccourci localisée (__MSG_…__)');
+  } else {
+    fail('description du raccourci non localisée');
+  }
+}
+
+// ─── 5. Câblage content / background / popup ────────────────────────────────
+
+console.log('câblage:');
+const content = readFileSync('src/content.ts', 'utf8');
+const background = readFileSync('src/background.ts', 'utf8');
+const popupTs = readFileSync('src/popup.ts', 'utf8');
+
+const wiring: Array<[boolean, string, string]> = [
+  [
+    /case 'PING_FORM'/.test(content),
+    'content : répond à la sonde PING_FORM',
+    'content.ts ne répond pas à PING_FORM → la frame du haut ne peut pas être interrogée',
+  ],
+  [
+    /case 'FILL_ENTRY'/.test(content) && /isPrimaryFrame/.test(content),
+    'content : remplit sur FILL_ENTRY (frame principale seulement)',
+    'content.ts n’implémente pas FILL_ENTRY / ne vérifie pas isPrimaryFrame',
+  ],
+  [
+    /pageUrl \|\| location\.href/.test(content),
+    'content : correspondance sur l’URL de l’onglet (pas de l’iframe)',
+    'content.ts n’utilise pas pageUrl du background → matching faux en iframe',
+  ],
+  [
+    /commands\.onCommand\.addListener/.test(background) &&
+      /fill-last-used/.test(background),
+    'background : écoute le raccourci fill-last-used',
+    'background.ts sans listener de commande → raccourci inerte',
+  ],
+  [
+    /matchesUrl\(entry\.url, pageUrl\)/.test(background),
+    'background : le raccourci vérifie que l’entrée correspond à la page',
+    'background.ts remplit sans vérifier l’URL → identifiants sur un site non prévu',
+  ],
+  [
+    /case 'NOTE_USED'/.test(background),
+    'background : mémorise la dernière entrée utilisée',
+    'background.ts n’enregistre pas NOTE_USED → le raccourci n’a pas de cible',
+  ],
+  [
+    /pageUrl: sender\.tab\?\.url/.test(background),
+    'background : GET_ENTRIES renvoie l’URL de l’onglet',
+    'GET_ENTRIES sans pageUrl → les iframes ne peuvent pas faire la correspondance',
+  ],
+  [
+    /storage\.local\.set\(\{ \[AUTOFILL_KEY\]/.test(popupTs),
+    'popup : la case écrit le réglage dans storage.local',
+    'popup.ts n’écrit pas autofillOnLoad',
+  ],
+  [
+    /autofillOnLoad/.test(content),
+    'content : lit le réglage autofillOnLoad',
+    'content.ts ignore le réglage autofillOnLoad',
+  ],
+];
+
+for (const [condition, success, failure] of wiring) {
+  if (condition) ok(success);
+  else fail(failure);
+}
+
+if (failures > 0) {
+  console.error(`\n${failures} échec(s)`);
+  process.exit(1);
+}
+console.log('\n✓ remplissage : logique et câblage OK');

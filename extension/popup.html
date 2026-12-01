@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title data-i18n="popupTitle">MagicPassword</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --panel-2: #334155;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --danger: #f87171;
+      --ok: #34d399;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      width: 380px;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    /* Fenêtre dédiée (`popup.html?view=window`) : pleine largeur, liste plus haute. */
+    html.window-mode body { width: auto; }
+    html.window-mode main { padding: 16px 18px; }
+    html.window-mode .list { max-height: none; }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 16px;
+      background: var(--panel);
+    }
+    header h1 { margin: 0; font-size: 16px; display: flex; align-items: center; gap: 8px; }
+    /* Icône réelle de l'extension (même source que le manifeste : icons/). */
+    header h1 img { width: 22px; height: 22px; border-radius: 6px; display: block; }
+    .header-actions { display: flex; gap: 8px; }
+    .lock-btn {
+      background: var(--panel-2); color: var(--text); border: none;
+      padding: 6px 12px; border-radius: 8px; cursor: pointer; font-size: 13px;
+    }
+    .lock-btn:hover { background: #475569; }
+    .lock-btn[hidden] { display: none; }
+    .lock-btn.danger { color: var(--danger); }
+    .lock-btn.danger:hover { background: rgba(248,113,113,.15); }
+    main { padding: 16px; }
+    label { display: block; font-size: 12px; color: var(--muted); margin: 12px 0 4px; }
+    input[type="password"], input[type="search"] {
+      width: 100%; padding: 10px 12px; border-radius: 8px;
+      border: 1px solid var(--panel-2); background: var(--panel);
+      color: var(--text); font-size: 14px;
+    }
+    input[type="search"] { margin-top: 4px; }
+    .file-row {
+      display: flex; align-items: center; gap: 8px; margin-top: 4px;
+      background: var(--panel); border: 1px dashed var(--panel-2);
+      border-radius: 8px; padding: 10px 12px; font-size: 13px; color: var(--muted);
+      cursor: pointer;
+    }
+    .file-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+    .file-row .name { flex: 1; min-width: 0; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .remembered-name {
+      font-size: 13px; color: var(--text); margin-bottom: 4px; font-weight: 600;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .remembered-meta { font-size: 11px; color: var(--muted); margin-bottom: 10px; }
+    .remembered-actions { display: flex; gap: 16px; margin-top: 14px; justify-content: center; }
+    .remember-row {
+      display: flex; align-items: center; gap: 8px; margin-top: 12px;
+      font-size: 12px; color: var(--muted); cursor: pointer;
+    }
+    .remember-row input { accent-color: var(--accent); margin: 0; }
+    .link-btn {
+      background: none; border: none; color: var(--muted); font-size: 12px;
+      cursor: pointer; margin-top: 0; text-decoration: underline; padding: 0;
+    }
+    .link-btn:hover { color: var(--accent); }
+    .link-btn.danger:hover { color: var(--danger); }
+    .primary-btn {
+      width: 100%; margin-top: 16px; padding: 11px;
+      background: var(--accent); color: #082f49; border: none;
+      border-radius: 8px; font-size: 14px; font-weight: 700; cursor: pointer;
+    }
+    .primary-btn:hover { filter: brightness(1.08); }
+    .primary-btn:disabled { opacity: .6; cursor: default; }
+    .error {
+      margin-top: 12px; padding: 10px 12px; border-radius: 8px;
+      background: rgba(248,113,113,.12); color: var(--danger); font-size: 13px;
+    }
+    .error[hidden] { display: none; }
+    .vault-name {
+      font-size: 13px; color: var(--muted); margin-bottom: 8px;
+      display: flex; align-items: center; gap: 6px;
+    }
+    .vault-name .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+    .list { list-style: none; margin: 12px 0 0; padding: 0; max-height: 340px; overflow-y: auto; }
+    .entry {
+      display: flex; align-items: center; gap: 10px;
+      padding: 10px 12px; border-radius: 8px; background: var(--panel);
+      margin-bottom: 8px;
+    }
+    .entry .info { flex: 1; min-width: 0; }
+    .entry .title { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .entry .user { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .copy-btn {
+      background: var(--panel-2); color: var(--text); border: none;
+      padding: 6px 10px; border-radius: 6px; cursor: pointer; font-size: 12px;
+      white-space: nowrap;
+    }
+    .copy-btn:hover { background: #475569; }
+    .copy-btn.copied { background: var(--ok); color: #052e1b; }
+    .hint { margin-top: 14px; font-size: 11px; color: var(--muted); text-align: center; }
+    .hint[hidden] { display: none; }
+    .settings {
+      margin-top: 16px; padding-top: 12px;
+      border-top: 1px solid var(--panel-2);
+    }
+    .settings .remember-row { margin-top: 0; }
+    .settings .hint { margin-top: 8px; text-align: left; }
+    #autofillWarning { color: #fbbf24; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1><img src="icons/icon-32.png" alt="" aria-hidden="true"> MagicPassword</h1>
+    <div class="header-actions">
+      <button id="forgetBtn" class="lock-btn danger" data-i18n="forgetVault" hidden>🗑 Oublier</button>
+      <button id="lockBtn" class="lock-btn" data-i18n="lock" hidden>🔒 Verrouiller</button>
+    </div>
+  </header>
+
+  <main>
+    <!--
+      Input fichier TOUJOURS présent (caché) mais utilisé UNIQUEMENT dans la
+      fenêtre dédiée : dans le popup de la barre d'outils, ouvrir un sélecteur
+      de fichiers referme le popup (la page est détruite avant l'événement
+      `change`) → le fichier choisi n'arrivait jamais. Voir `openVaultWindow()`
+      dans `src/popup.ts`.
+    -->
+    <input type="file" id="fileInput" accept=".mpvault" hidden>
+
+    <!-- Vue verrouillé -->
+    <section id="lockedView">
+      <!-- Coffre mémorisé : un clic pour déverrouiller -->
+      <div id="rememberedBox" hidden>
+        <div class="remembered-name" id="rememberedName"></div>
+        <div class="remembered-meta" id="rememberedMeta"></div>
+        <button id="unlockBtn" class="primary-btn" data-i18n="unlockVault">🔓 Déverrouiller</button>
+        <div class="remembered-actions">
+          <button id="refreshBtn" class="link-btn" data-i18n="refreshFile">↻ Actualiser le fichier</button>
+          <button id="forgetBtnLocked" class="link-btn danger" data-i18n="forgetVault">Oublier ce coffre</button>
+        </div>
+        <p class="hint" data-i18n="rememberedHint">Coffre mémorisé — un clic pour rouvrir.</p>
+      </div>
+
+      <!-- Popup, aucun coffre mémorisé : le choix du fichier se fait dans une
+           fenêtre dédiée (un sélecteur fermerait le popup). -->
+      <div id="openWindowBox" hidden>
+        <button id="openWindowBtn" class="primary-btn" data-i18n="openVaultWindow">🔓 Ouvrir un coffre…</button>
+        <p class="hint" data-i18n="windowPickerHint">Le choix du fichier se fait dans une fenêtre dédiée — le sélecteur de fichiers referme le popup.</p>
+      </div>
+
+      <!-- Première ouverture : fichier + mot de passe (fenêtre dédiée) -->
+      <div id="firstOpenBox" hidden>
+        <label data-i18n="vaultFile">Fichier du coffre</label>
+        <div class="file-row" id="fileRow" role="button" tabindex="0">
+          <span>📁</span>
+          <span class="name" id="fileName" data-i18n="chooseVaultFile">Choisir un fichier .mpvault…</span>
+        </div>
+
+        <label for="passwordInput" data-i18n="masterPassword">Mot de passe maître</label>
+        <input type="password" id="passwordInput" placeholder="••••••••••" autocomplete="off">
+
+        <label class="remember-row">
+          <input type="checkbox" id="rememberChk">
+          <span data-i18n="rememberVault">Mémoriser ce coffre (fichier + mot de passe)</span>
+        </label>
+
+        <button id="openBtn" class="primary-btn" data-i18n="openVault">Ouvrir le coffre</button>
+        <div id="error" class="error" hidden></div>
+        <p class="hint" data-i18n="rememberWarning">⚠️ Le fichier et le mot de passe sont stockés localement dans le navigateur. À n'activer que sur un appareil personnel.</p>
+      </div>
+    </section>
+
+    <!-- Vue déverrouillé -->
+    <section id="unlockedView" hidden>
+      <div class="vault-name"><span class="dot"></span><span id="vaultName"></span></div>
+      <input type="search" id="searchInput" data-i18n-placeholder="searchPlaceholder" placeholder="Rechercher (titre, utilisateur, URL)…">
+      <ul id="entryList" class="list"></ul>
+    </section>
+
+    <!-- Réglages globaux (les deux vues) : remplissage automatique, opt-in. -->
+    <div class="settings">
+      <label class="remember-row">
+        <input type="checkbox" id="autofillChk">
+        <span data-i18n="autofillOnLoad">Remplissage automatique à l'ouverture de la page</span>
+      </label>
+      <p class="hint" id="autofillWarning" data-i18n="autofillWarning" hidden>
+        ⚠️ L'entrée dont l'URL correspond à la page est remplie sans clic, dès que le formulaire apparaît.
+      </p>
+      <p class="hint" id="shortcutHint" hidden></p>
+    </div>
+  </main>
+
+  <script src="popup.js"></script>
+</body>
+</html>

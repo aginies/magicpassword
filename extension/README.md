@@ -1,0 +1,235 @@
+# MagicPassword — Web extension (Chrome + Firefox, MV3)
+
+Password manager extension that **reads MagicPassword vaults** (`.mpvault` files
+produced by the Flutter app) and **autofills** them on web pages.
+
+The code is **cross-browser** thanks to `webextension-polyfill` (Promise-based
+`browser.*` API): the same JS bundle runs in Chrome and Firefox, and the manifest
+declares both `background.scripts` (Firefox) and `background.service_worker`
+(Chrome), as recommended by MDN.
+
+**English** · [Français](README.fr.md)
+
+## Architecture
+
+```
+┌─────────────┐   OPEN_VAULT (file + password)   ┌──────────────────────┐
+│   Popup     │ ───────────────────────────────▶ │  Background (SW)     │
+│ popup.html  │ ◀─────────────────────────────── │  background.ts       │
+│ popup.ts    │   GET_STATE / GET_ENTRIES        │  · opens the envelope│
+└─────────────┘                                  │  · KDBX4 → entries   │
+                                                 │  · chrome.storage.   │
+┌─────────────┐   GET_ENTRIES                    │      session         │
+│  Content    │ ───────────────────────────────▶ │  · 5 min auto-lock   │
+│  content.ts │ ◀──────────────────────────────  └──────────────────────┘
+└─────────────┘   entries (local autofill)
+```
+
+- **Background** (service worker): the only place that opens the vault and holds
+  the decrypted entries. They live in `chrome.storage.session` (memory, purged
+  when the browser closes) with a **5 min auto-lock** after inactivity. The
+  master password is **never persisted**.
+- **Popup**: the toolbar popup cannot use a file picker (the browser closes the
+  popup as soon as the native dialog takes focus, so the chosen file is lost).
+  It therefore only unlocks a remembered vault in one click, opens the window
+  below, and browses/searches entries with copy of username/password.
+- **Unlock window** (`popup.html?view=window`, same document, opened with
+  `windows.create({type: 'popup'})`): the file picker + master password form.
+  Picking the `.mpvault` file happens there, where nothing closes under the
+  user's fingers.
+- **Content script**: detects login forms, shows a floating badge (Shadow DOM,
+  isolated from the page CSS) and fills the form.
+
+Firefox **≥ 142** is required (`browser_specific_settings.gecko.strict_min_version`).
+
+### Crypto chain (identical to the Flutter app — see `core/`)
+
+```
+password → SHA-256² → Argon2d (WASM) → KDF key
+   ├─ verification: derived KEM public key == stored key
+   └─ hybrid KEM (ML-KEM-768 + X25519) → session key
+        └─ AES-256-GCM → inner KDBX4 → (parser) entries
+```
+
+Interop is verified by `test/interop.test.ts` (a `.mpvault` file generated in
+Dart is opened and parsed in JS).
+
+## Autofill on web pages
+
+Pure logic lives in `src/autofill.ts` (no DOM, tested in Node), the widget in
+`src/content.ts`. Nothing is filled without a click — or without the opt-in
+below.
+
+- **Badge**: appears only if the page has an `input[type="password"]`, floating
+  bottom-right inside a **closed Shadow DOM** (page CSS cannot restyle or hide
+  it). Re-checked on DOM mutations, throttled to 150 ms, so SPA logins get it.
+- **Panel**: entries whose URL matches the page first (`matchesUrl()`: same
+  hostname, plus path prefix when the entry has a path), the rest behind a
+  *“Show all entries (n)”* button. With no match the panel says *“No entry for
+  this site”* — the list never silently hides what the vault holds.
+- **Fill**: native value setter + `input`/`change` events, so React/Vue/Angular
+  controlled inputs accept the value. A field you already typed in is never
+  overwritten.
+- **Opt-in autofill on page load** (checkbox in the popup → `autofillOnLoad` in
+  `storage.local`): when the matched entry exists and both fields are empty, the
+  form is filled once and the badge shows *“Filled”*. One attempt per URL, so a
+  SPA moving from `/` to `/login` retries — the same page is never filled twice.
+- **Keyboard shortcut** `Ctrl+Shift+L` / `Cmd+Shift+L` (`commands.fill-last-used`):
+  fills with the last entry used (`lastUsed` in `storage.local`). It only fires
+  when the active tab URL matches that entry — never your bank credentials on
+  the page next door.
+- **iframes**: `all_frames: true`, but a single frame fills (“primary”: the only
+  frame with a form, otherwise the top frame), so an iframe login works and is
+  never filled twice.
+- **Locked vault**: badge says *“Unlock the vault”*, autofill retries at most
+  every 5 s — no reload needed after unlocking from the popup.
+
+## Development
+
+```bash
+npm install
+npm run build        # → dist/ (manifest + scripts + _locales + icons)
+npm run watch        # continuous build
+npm run icons        # resize the app icon (../icon.png) → icon-{16,32,48,128}.png
+npm test             # url_match + autofill + content DOM + i18n + interop
+npm run typecheck    # tsc (src + tests)
+```
+
+`test/autofill.test.ts` covers the pure decisions (`pickAutofill`,
+`shouldAutofill`) plus wiring checks read from the source;
+`test/content_dom.test.ts` runs the **real esbuild bundle** of `content.ts` in a
+DOM (`linkedom`) with stubbed `browser.*` — badge, panel filtering, fill,
+“already typed in” protection, `FILL_ENTRY`. `linkedom` is a dev dependency, it
+never ships in `dist/`.
+
+### Localization
+
+The UI language follows the browser (`browser.i18n.getUILanguage()`), not the
+vault: French is the default locale, English and German are complete
+translations.
+
+```
+_locales/fr/messages.json   # default_locale (manifest)
+_locales/en/messages.json
+_locales/de/messages.json
+```
+
+- `manifest.json` uses `__MSG_…__` substitutions for `description` and
+  `action.default_title`.
+- `popup.html` is static: it carries `data-i18n` / `data-i18n-placeholder`
+  attributes applied at startup by `applyI18n()` (`src/i18n.ts`), with the
+  French text as fallback in the markup.
+- `popup.ts` and `content.ts` call `t('key', 'fallback')`.
+- `test/i18n.test.ts` fails the build if a key is missing in a language, used
+  but undefined, or empty.
+
+### Icons
+
+The app icon `icon.png` (repo root) is the single source; `npm run icons`
+(ImageMagick or Pillow) resizes it into `icons/icon-{16,32,48,128}.png`,
+referenced by `icons` and `action.default_icon` in the manifest and copied
+to `dist/icons/`.
+
+### Toolbar pinning (`action.default_area` + welcome page)
+
+No browser lets an extension pin itself — `chrome.action` has no pin
+property or method. Two mechanisms cover it:
+
+- **Firefox** — declarative: `action.default_area: "navbar"` in the manifest
+  puts the icon in the toolbar right at install (the default is `"menupanel"`,
+  i.e. the extensions panel). Caveat: Firefox remembers `default_area` per
+  add-on id, so an id change is needed to make an *existing* install pick up a
+  new value; a temporary load (`about:debugging`) re-reads it every time.
+- **Chrome / Edge / Brave / Opera** — `default_area` is ignored (as is
+  `browser_specific_settings`; Chrome only logs a manifest warning). The icon
+  lands in the puzzle-piece menu and the user must pin it. `welcome.html`
+  (opened once from `runtime.onInstalled` when `reason === "install"`) walks
+  them through the two clicks; its Firefox branch just says the icon is already
+  there. Managed fleets can force it with the enterprise policy
+  `ExtensionSettings` → `toolbar_pin: "force_pinned"`.
+
+`test/manifest_action.test.ts` guards both halves: `default_area` present,
+`welcome.html` bundled (`welcome.js`) and copied to `dist/`, opened on install
+only, and every `data-i18n` key of the page translated in all locales.
+
+### Known lint warning
+
+`npm run lint:firefox` reports one warning, `BACKGROUND_SERVICE_WORKER_IGNORED`:
+`background.service_worker` is a Chrome key that **Firefox ignores** — on
+purpose, and `background.scripts` provides the Firefox behaviour. Errors: 0.
+
+### Packaging for the stores
+
+```bash
+npm run package:chrome   # → dist-artifacts/magicpassword-<ver>-chrome.zip
+npm run package:firefox  # → dist-artifacts/magicpassword-<ver>-firefox.xpi (web-ext build)
+npm run package          # both
+npm run lint:firefox     # web-ext lint dist (AMO manifest validation)
+```
+
+Packages are generated in production mode (no sourcemaps) and versioned from
+`manifest.json`. `dist-artifacts/` is git-ignored.
+
+## Load the extension (developer mode)
+
+1. `npm run build` (generates `dist/`)
+
+**Chrome**
+2. Open `chrome://extensions` → enable **Developer mode**.
+3. **Load unpacked** → select the `dist/` folder.
+
+**Firefox**
+2. Open `about:debugging#/runtime/this-firefox`.
+3. **Load Temporary Add-on…** → select the `manifest.json` in `dist/`.
+   (Temporary mode is disabled when Firefox closes; for a permanent install,
+   package as `.xpi` via `web-ext build`.)
+
+4. Click the extension icon → **“Open a vault…”** opens a small window where you
+   pick the `.mpvault` file and type the password (tick “Remember this vault” to
+   get one-click unlocking from the popup afterwards).
+
+## Security
+
+- The master password is used once to open the envelope, then discarded (not
+  stored, not logged).
+- Decrypted entries live in `chrome.storage.session` (memory only) and are
+  locked after 5 min of inactivity or via the "Lock" button.
+- Autofill happens locally in the page; entries only travel between the
+  extension and itself (`chrome.runtime`), never over the network.
+
+## Build notes
+
+`argon2-browser` (WASM) is bundled with esbuild. Its entry point references
+Node builtins (`path`, `fs`) and the `.wasm` file — dead code in the browser
+that we stub with an esbuild plugin (`scripts/esbuild-shared.mjs`, shared with
+the test). The WASM binary itself is **embedded in the bundle** as base64
+(`src/argon2-wasm-b64.ts`, regenerated on every build) and handed to the module
+through its `self.loadArgon2WasmBinary()` hook — no fetch, no URL to resolve.
+`test/argon2_loader.test.ts` runs the bundle in a `process`-less context with
+`fetch` disabled, so a regression (the `BufferSource argument is empty` crash)
+fails CI instead of the user's browser.
+
+> Setting `self.Module.wasmBinary` does **not** work: `initWasm()` replaces
+> `self.Module` with a fresh object built from `loadWasmBinary()`.
+
+### CSP: WebAssembly must be allowed explicitly
+
+Embedding the bytes is not enough. In MV3 the default policy is
+`script-src 'self'`, which also blocks the `WebAssembly.instantiate()` **call**
+(`CompileError: … violates the following Content Security policy directive …
+"script-src 'self'"`). The manifest therefore declares:
+
+```json
+"content_security_policy": {
+  "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+}
+```
+
+- `'wasm-unsafe-eval'` is the **narrow** permission (WebAssembly only);
+  `'unsafe-eval'` is not permitted in MV3 and would get the extension rejected.
+- MV3 only accepts `'none'`, `'self'` and `'wasm-unsafe-eval'` as script
+  sources; `object-src` is required by Chrome.
+- The same policy covers the popup and the service worker.
+
+`test/manifest_csp.test.ts` guards it: drop the key, or put `'unsafe-eval'` in
+`script-src`, and the test fails.

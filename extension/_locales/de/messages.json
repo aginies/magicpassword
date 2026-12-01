@@ -1,0 +1,152 @@
+{
+  "extDescription": {
+    "message": "Post-Quanten-Passwortmanager — automatisches Ausfüllen"
+  },
+  "actionTitle": {
+    "message": "MagicPassword — automatisches Ausfüllen"
+  },
+  "popupTitle": {
+    "message": "MagicPassword"
+  },
+  "vaultFile": {
+    "message": "Tresor-Datei"
+  },
+  "chooseVaultFile": {
+    "message": ".mpvault-Datei wählen…"
+  },
+  "masterPassword": {
+    "message": "Master-Passwort"
+  },
+  "openVault": {
+    "message": "Tresor öffnen"
+  },
+  "openingVault": {
+    "message": "Wird geöffnet…"
+  },
+  "lock": {
+    "message": "🔒 Sperren"
+  },
+  "searchPlaceholder": {
+    "message": "Suchen (Titel, Benutzer, URL)…"
+  },
+  "rememberVault": {
+    "message": "Diesen Tresor merken (Datei + Passwort)"
+  },
+  "rememberWarning": {
+    "message": "⚠️ Die Datei und das Passwort werden lokal im Browser gespeichert. Nur auf einem persönlichen Gerät aktivieren."
+  },
+  "unlockVault": {
+    "message": "🔓 Entsperren"
+  },
+  "forgetVault": {
+    "message": "Diesen Tresor vergessen"
+  },
+  "rememberedHint": {
+    "message": "Gemerkter Tresor — ein Klick zum Wiederöffnen."
+  },
+  "openVaultWindow": {
+    "message": "🔓 Tresor öffnen…"
+  },
+  "windowPickerHint": {
+    "message": "Die Datei wird in einem eigenen Fenster gewählt — der Dateiauswahldialog schließt das Popup."
+  },
+  "refreshFile": {
+    "message": "↻ Datei aktualisieren"
+  },
+  "errorChooseFile": {
+    "message": "Wählen Sie zuerst die Tresor-Datei."
+  },
+  "errorEnterPassword": {
+    "message": "Geben Sie das Master-Passwort ein."
+  },
+  "errorWrongPassword": {
+    "message": "Falsches Passwort."
+  },
+  "errorCorruptVault": {
+    "message": "Tresor-Datei unlesbar oder beschädigt."
+  },
+  "errorUnknown": {
+    "message": "Unbekannter Fehler."
+  },
+  "copyUsername": {
+    "message": "Benutzer"
+  },
+  "copyPassword": {
+    "message": "Passwort"
+  },
+  "copied": {
+    "message": "✓ Kopiert"
+  },
+  "copyFailed": {
+    "message": "Fehler"
+  },
+  "noResults": {
+    "message": "Keine Ergebnisse."
+  },
+  "emptyVault": {
+    "message": "Leerer Tresor."
+  },
+  "untitledEntry": {
+    "message": "(ohne Titel)"
+  },
+  "vaultDefaultName": {
+    "message": "Tresor"
+  },
+  "chooseEntry": {
+    "message": "Eintrag wählen"
+  },
+  "close": {
+    "message": "Schließen"
+  },
+  "welcomeTitle": {
+    "message": "Willkommen bei MagicPassword"
+  },
+  "welcomeLead": {
+    "message": "Ein letzter Schritt: Behalten Sie das MagicPassword-Symbol in der Symbolleiste, um Ihren Tresor mit einem Klick zu öffnen."
+  },
+  "welcomeChromeTitle": {
+    "message": "Symbol anheften (Chrome, Edge, Brave, Opera)"
+  },
+  "welcomeChromeStep1": {
+    "message": "Klicken Sie auf das Puzzle-Symbol 🧩 rechts neben der Adressleiste."
+  },
+  "welcomeChromeStep2": {
+    "message": "Klicken Sie auf die Nadel 📌 neben „MagicPassword“."
+  },
+  "welcomeChromeStep3": {
+    "message": "Das Symbol bleibt danach in der Symbolleiste, auch nach einem Neustart."
+  },
+  "welcomeFirefoxTitle": {
+    "message": "Das Symbol ist bereits in der Symbolleiste"
+  },
+  "welcomeFirefoxBody": {
+    "message": "Firefox hat MagicPassword rechts neben der Adressleiste platziert. Falls Sie es nicht sehen: „Symbolleiste anpassen…“ (Rechtsklick auf die Symbolleiste) öffnen und das MagicPassword-Symbol hineinziehen."
+  },
+  "welcomeOpenVault": {
+    "message": "Tresor öffnen"
+  },
+  "welcomeFooter": {
+    "message": "Diese Seite erscheint nur einmal, bei der Installation."
+  },
+  "commandFillLastUsed": {
+    "message": "Mit dem zuletzt verwendeten Eintrag ausfüllen"
+  },
+  "autofillOnLoad": {
+    "message": "Beim Öffnen der Seite automatisch ausfüllen"
+  },
+  "autofillWarning": {
+    "message": "⚠️ Der Eintrag, dessen URL zur Seite passt, wird ohne Klick ausgefüllt, sobald das Formular erscheint. Nur für vertrauenswürdige Seiten gedacht."
+  },
+  "shortcutFillLastUsed": {
+    "message": "Mit dem zuletzt verwendeten Eintrag ausfüllen"
+  },
+  "showAllEntries": {
+    "message": "Alle Einträge anzeigen"
+  },
+  "noMatchForSite": {
+    "message": "Kein Eintrag für diese Seite."
+  },
+  "badgeFilled": {
+    "message": "Ausgefüllt"
+  }
+}

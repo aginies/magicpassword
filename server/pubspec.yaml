@@ -1,0 +1,21 @@
+name: magicpassword_server
+description: >-
+  MagicPassword — serveur de synchronisation (REST simple, Dart, SQLite).
+  Ne stocke que le coffre chiffré (E2E) : ni mot de passe maître, ni contenu
+  en clair, ni clé de déchiffrement. Le canal de production est TLS ; le blob
+  est déjà encapsulé PQC côté client.
+version: 0.3.0
+publish_to: none
+
+environment:
+  sdk: '>=3.9.0 <4.0.0'
+
+dependencies:
+  shelf: ^1.4.0
+  sqlite3: ^2.4.0
+  crypto: '>=3.0.0 <4.0.0'
+  pointycastle: '>=3.4.0 <5.0.0'
+
+dev_dependencies:
+  lints: ^5.0.0
+  test: '>=1.25.0 <3.0.0'

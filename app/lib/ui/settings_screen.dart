@@ -1,0 +1,896 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:local_auth/local_auth.dart';
+import 'package:provider/provider.dart';
+
+import '../l10n/app_localizations.dart';
+import '../state/settings.dart';
+import '../state/vault_controller.dart';
+import '../sync/sync_client.dart' show SyncException;
+import '../sync/sync_format.dart';
+import '../sync/sync_service.dart';
+import 'csv_export.dart';
+import 'import_screen.dart';
+import 'widgets/pqc_info.dart';
+
+/// Écran de réglages : apparence (thème, langue), sécurité (biométrie,
+/// auto-lock), info PQC, données.
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({super.key});
+
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+
+class _SettingsScreenState extends State<SettingsScreen> {
+  bool _biometricAvailable = false;
+
+  /// Stockage du mot de passe maître pour le déblocage biométrique (même
+  /// clé et même stockage que l'écran de déblocage).
+  static const _storage = FlutterSecureStorage();
+
+  @override
+  void initState() {
+    super.initState();
+    _checkBiometric();
+  }
+
+  Future<void> _checkBiometric() async {
+    try {
+      final la = LocalAuthentication();
+      final can = await la.canCheckBiometrics;
+      if (mounted) setState(() => _biometricAvailable = can);
+    } catch (_) {}
+  }
+
+  List<Widget> _buildSyncTiles(BuildContext context) {
+    final sync = context.watch<SyncService>();
+    final l10n = AppLocalizations.of(context);
+    final localeTag = Localizations.localeOf(context).toString();
+    if (!sync.isConfigured) {
+      return [
+        ListTile(
+          leading: const Icon(Icons.cloud_upload_outlined),
+          title: Text(l10n.syncConnect),
+          subtitle: Text(l10n.syncConnectHint),
+          onTap: () => _showConnectDialog(context),
+        ),
+      ];
+    }
+    // Dernière synchronisation (date + heure), si connue.
+    final lastSync = formatSyncTime(sync.lastSyncAt, localeTag);
+    return [
+      ListTile(
+        leading: const Icon(Icons.cloud_outlined),
+        title: Text(
+          sync.isAuthenticated ? l10n.syncConnected : l10n.syncSessionExpired,
+        ),
+        subtitle: Text(sync.serverUrl ?? ''),
+      ),
+      if (lastSync.isNotEmpty)
+        ListTile(
+          leading: const Icon(Icons.access_time),
+          title: Text(l10n.syncLastSync),
+          subtitle: Text(lastSync),
+        ),
+      if (sync.error != null)
+        ListTile(
+          leading: const Icon(Icons.error_outline, color: Colors.red),
+          title: Text(sync.error!),
+        ),
+      if (sync.serverHasNewer)
+        ListTile(
+          leading: const Icon(Icons.warning_amber, color: Colors.orange),
+          title: Text(l10n.syncServerNewer),
+          onTap: () => sync.pullNow(),
+        ),
+      if (sync.isAuthenticated) ...[
+        ListTile(
+          leading: sync.isBusy
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2))
+              : const Icon(Icons.sync),
+          title: Text(l10n.syncNow),
+          enabled: !sync.isBusy,
+          onTap: () => sync.pullNow(),
+        ),
+        ListTile(
+          leading: const Icon(Icons.person_remove, color: Colors.red),
+          title: Text(l10n.syncDeleteAccount),
+          subtitle: Text(l10n.syncDeleteAccountHint),
+          onTap: () => _showDeleteAccountDialog(context),
+        ),
+      ] else
+        ListTile(
+          leading: const Icon(Icons.login),
+          title: Text(l10n.syncReconnect),
+          subtitle: Text(l10n.syncReconnectHint),
+          enabled: !sync.isBusy,
+          onTap: () => _showReconnectDialog(context),
+        ),
+      ListTile(
+        leading: const Icon(Icons.link_off),
+        title: Text(l10n.syncDisconnect),
+        onTap: () => sync.disconnect(),
+      ),
+    ];
+  }
+
+  /// Dialogue de changement du mot de passe maître du coffre.
+  ///
+  /// Le coffre est déjà déverrouillé : pas besoin du mot de passe actuel.
+  /// Après le changement, le mot de passe stocké pour la biométrie est mis à
+  /// jour (si activée) pour rester cohérent.
+  Future<void> _showChangePasswordDialog(BuildContext context) async {
+    final l10n = AppLocalizations.of(context);
+    final vault = context.read<VaultController>();
+    final settings = context.read<Settings>();
+    final newCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
+    var busy = false;
+    String? error;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(l10n.changePassword),
+          content: SizedBox(
+            width: 320,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: newCtrl,
+                  decoration: InputDecoration(labelText: l10n.newPassword),
+                  obscureText: true,
+                  enabled: !busy,
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: confirmCtrl,
+                  decoration: InputDecoration(
+                    labelText: l10n.confirmNewPassword,
+                  ),
+                  obscureText: true,
+                  enabled: !busy,
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    error!,
+                    style: TextStyle(color: Theme.of(ctx).colorScheme.error),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: busy ? null : () => Navigator.pop(ctx),
+              child: Text(l10n.cancel),
+            ),
+            FilledButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      final newPw = newCtrl.text;
+                      if (newPw.isEmpty) {
+                        setDialogState(() => error = l10n.required);
+                        return;
+                      }
+                      if (newPw != confirmCtrl.text) {
+                        setDialogState(() => error = l10n.passwordMismatch);
+                        return;
+                      }
+                      setDialogState(() {
+                        busy = true;
+                        error = null;
+                      });
+                      var ok = false;
+                      String? err;
+                      try {
+                        await vault.changePassword(newPw);
+                        // Met à jour le mdp maître stocké pour la biométrie.
+                        if (settings.biometricEnabled) {
+                          await _storage.write(
+                            key: 'master_password',
+                            value: newPw,
+                          );
+                        }
+                        ok = true;
+                      } on Exception catch (e) {
+                        err = e.toString();
+                      }
+                      if (ok) {
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(l10n.passwordChanged)),
+                          );
+                        }
+                      } else if (ctx.mounted) {
+                        setDialogState(() {
+                          busy = false;
+                          error = err;
+                        });
+                      }
+                    },
+              child: busy
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Text(l10n.changePassword),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Dialogue de connexion au serveur (création de compte ou login).
+  ///
+  /// Dialogue de connexion (création de compte ou login). L'adresse et l'email
+  /// sont pré-remplis (mémorisés par le service, y compris après une
+  /// déconnexion). Un point rouge/vert indique si le serveur est joignable.
+  /// Reste ouvert en cas d'erreur : les valeurs saisies sont conservées.
+  Future<void> _showConnectDialog(BuildContext context) async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => const _ConnectDialog(),
+    );
+  }
+
+  /// Dialogue de reconnexion : la session a expiré, on demande juste le mot de
+  /// passe (le serveur + email sont déjà connus et conservés).
+  Future<void> _showReconnectDialog(BuildContext context) async {
+    final l10n = AppLocalizations.of(context);
+    final sync = context.read<SyncService>();
+    final pwCtrl = TextEditingController();
+    var busy = false;
+    String? error;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(l10n.syncReconnect),
+          content: SizedBox(
+            width: 320,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  sync.serverUrl ?? '',
+                  style: Theme.of(ctx).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: pwCtrl,
+                  decoration:
+                      InputDecoration(labelText: l10n.syncPassword),
+                  obscureText: true,
+                  enabled: !busy,
+                  autofocus: true,
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    error!,
+                    style: TextStyle(
+                      color: Theme.of(ctx).colorScheme.error,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: busy ? null : () => Navigator.pop(ctx),
+              child: Text(l10n.cancel),
+            ),
+            FilledButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      final pw = pwCtrl.text;
+                      if (pw.isEmpty) {
+                        setDialogState(() => error = l10n.required);
+                        return;
+                      }
+                      setDialogState(() {
+                        busy = true;
+                        error = null;
+                      });
+                      try {
+                        await sync.reconnect(pw);
+                        if (ctx.mounted) Navigator.pop(ctx);
+                      } on Exception catch (e) {
+                        setDialogState(() {
+                          busy = false;
+                          error =
+                              e is SyncException ? e.message : e.toString();
+                        });
+                      }
+                    },
+              child: busy
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Text(l10n.syncReconnect),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Dialogue de confirmation de suppression du compte (côté serveur) : le
+  /// compte et le coffre stocké sont supprimés, puis l'état local est effacé.
+  Future<void> _showDeleteAccountDialog(BuildContext context) async {
+    final l10n = AppLocalizations.of(context);
+    final sync = context.read<SyncService>();
+    var busy = false;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(l10n.syncDeleteAccount),
+          content: Text(l10n.syncDeleteAccountConfirm),
+          actions: [
+            TextButton(
+              onPressed: busy ? null : () => Navigator.pop(ctx, false),
+              child: Text(l10n.cancel),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(ctx).colorScheme.error,
+              ),
+              onPressed: busy
+                  ? null
+                  : () async {
+                      setDialogState(() => busy = true);
+                      try {
+                        await sync.deleteAccount();
+                      } on Exception catch (_) {
+                        // L'erreur est affichée dans la section Sync.
+                      }
+                      if (ctx.mounted) Navigator.pop(ctx, true);
+                    },
+              child: busy
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Text(l10n.syncDeleteAccount),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    // Suppression réussie : la config est effacée, le UI repasse en « Connecter ».
+    if (confirmed == true && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n.syncAccountDeleted)),
+      );
+    }
+  }
+
+  /// Ouvre l'écran d'import CSV (mots de passe d'un navigateur).
+  void _openImport() {
+    Navigator.of(context).push(
+      MaterialPageRoute<int>(builder: (_) => const ImportScreen()),
+    );
+  }
+
+  /// Exporte les mots de passe au format CSV des navigateurs.
+  ///
+  /// Deux avertissements : le fichier est **en clair** (dialogue de
+  /// confirmation), et l'utilisateur doit le supprimer après import.
+  Future<void> _exportCsv() async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final vault = context.read<VaultController>();
+    if (vault.allEntries.isEmpty) {
+      messenger.showSnackBar(SnackBar(content: Text(l10n.exportNothing)));
+      return;
+    }
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l10n.exportTitle),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  Icons.warning_amber_outlined,
+                  color: Theme.of(ctx).colorScheme.error,
+                ),
+                const SizedBox(width: 8),
+                Expanded(child: Text(l10n.exportWarning)),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Text(
+              l10n.exportDataHint,
+              style: Theme.of(ctx).textTheme.bodySmall,
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(l10n.exportAction),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    try {
+      final path = await writeCsvFile(vault.exportCsv());
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            path == null ? l10n.exportCancelled : l10n.exportDone(path),
+          ),
+        ),
+      );
+    } catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.exportError('$e'))),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = context.watch<Settings>();
+    final l10n = AppLocalizations.of(context);
+    final scheme = Theme.of(context).colorScheme;
+
+    return Scaffold(
+      appBar: AppBar(title: Text(l10n.settings)),
+      body: ListView(
+        padding: const EdgeInsets.all(12),
+        children: [
+          // Apparence
+          _SectionCard(
+            title: l10n.appearance,
+            icon: Icons.palette_outlined,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.brightness_auto),
+                title: Text(l10n.theme),
+                trailing: DropdownButton<ThemeMode>(
+                  value: settings.themeMode,
+                  onChanged: (v) {
+                    if (v != null) settings.themeMode = v;
+                  },
+                  items: [
+                    DropdownMenuItem(
+                      value: ThemeMode.system,
+                      child: Text(l10n.themeSystem),
+                    ),
+                    DropdownMenuItem(
+                      value: ThemeMode.light,
+                      child: Text(l10n.themeLight),
+                    ),
+                    DropdownMenuItem(
+                      value: ThemeMode.dark,
+                      child: Text(l10n.themeDark),
+                    ),
+                  ],
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.translate),
+                title: Text(l10n.language),
+                trailing: DropdownButton<Locale?>(
+                  value: settings.locale,
+                  onChanged: (v) => settings.locale = v,
+                  items: [
+                    DropdownMenuItem(
+                      value: null,
+                      child: Text(l10n.languageSystem),
+                    ),
+                    DropdownMenuItem(
+                      value: Locale('fr'),
+                      child: Text(l10n.languageFrench),
+                    ),
+                    DropdownMenuItem(
+                      value: Locale('en'),
+                      child: Text(l10n.languageEnglish),
+                    ),
+                    DropdownMenuItem(
+                      value: Locale('de'),
+                      child: Text(l10n.languageGerman),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          // Sécurité
+          _SectionCard(
+            title: l10n.security,
+            icon: Icons.security_outlined,
+            children: [
+              SwitchListTile(
+                secondary: const Icon(Icons.fingerprint),
+                title: Text(l10n.biometric),
+                subtitle: Text(
+                  _biometricAvailable
+                      ? l10n.biometricHint
+                      : l10n.biometricUnavailable,
+                ),
+                value: settings.biometricEnabled && _biometricAvailable,
+                onChanged: _biometricAvailable
+                    ? (v) => settings.biometricEnabled = v
+                    : null,
+              ),
+              ListTile(
+                leading: const Icon(Icons.key_outlined),
+                title: Text(l10n.changePassword),
+                subtitle: Text(l10n.changePasswordHint),
+                onTap: () => _showChangePasswordDialog(context),
+              ),
+              ListTile(
+                leading: const Icon(Icons.timer_outlined),
+                title: Text(l10n.autoLock),
+                trailing: DropdownButton<int>(
+                  value: settings.autoLockMinutes,
+                  onChanged: (v) {
+                    if (v != null) settings.autoLockMinutes = v;
+                  },
+                  items: [
+                    for (final m in Settings.autoLockOptions)
+                      DropdownMenuItem(
+                        value: m,
+                        child: Text(m == 0 ? l10n.never : l10n.minutes(m)),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          // Sync
+          _SectionCard(
+            title: l10n.sync,
+            icon: Icons.cloud_sync_outlined,
+            children: _buildSyncTiles(context),
+          ),
+          const SizedBox(height: 12),
+
+          // PQC (info)
+          _SectionCard(
+            title: l10n.encryptionPqc,
+            icon: Icons.science_outlined,
+            children: const [PqcInfoRows()],
+          ),
+          const SizedBox(height: 12),
+
+          // Données
+          _SectionCard(
+            title: l10n.data,
+            icon: Icons.storage_outlined,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.file_upload_outlined),
+                title: Text(l10n.importData),
+                subtitle: Text(l10n.importDataHint),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: _openImport,
+              ),
+              ListTile(
+                leading: const Icon(Icons.file_download_outlined),
+                title: Text(l10n.exportData),
+                subtitle: Text(l10n.exportDataHint),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: _exportCsv,
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Center(
+            child: Text(
+              l10n.footer,
+              style: Theme.of(
+                context,
+              ).textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
+      ),
+    );
+  }
+}
+
+class _SectionCard extends StatelessWidget {
+  const _SectionCard({
+    required this.title,
+    required this.icon,
+    required this.children,
+  });
+
+  final String title;
+  final IconData icon;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  icon,
+                  size: 20,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  title,
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+            const Divider(height: 16),
+            ...children,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// État de la vérification de joignabilité du serveur (dialogue de connexion).
+enum _ServerStatus { unknown, checking, ok, fail }
+
+/// Petit point gris/orange/rouge/vert indiquant si le serveur est joignable,
+/// affiché en suffixe du champ d'adresse du dialogue de connexion.
+class _ServerStatusDot extends StatelessWidget {
+  const _ServerStatusDot({required this.status, required this.l10n});
+
+  final _ServerStatus status;
+  final AppLocalizations l10n;
+
+  @override
+  Widget build(BuildContext context) {
+    final (Color color, double size) = switch (status) {
+      _ServerStatus.unknown => (Colors.grey.shade400, 8),
+      _ServerStatus.checking => (Colors.orange, 8),
+      _ServerStatus.ok => (Colors.green, 11),
+      _ServerStatus.fail => (Colors.red, 11),
+    };
+    final dot = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10),
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+      ),
+    );
+    final tooltip = switch (status) {
+      _ServerStatus.unknown => '',
+      _ServerStatus.checking => l10n.syncCheckingServer,
+      _ServerStatus.ok => l10n.syncServerOk,
+      _ServerStatus.fail => l10n.syncServerUnreachable,
+    };
+    if (tooltip.isEmpty) return dot;
+    return Tooltip(message: tooltip, child: dot);
+  }
+}
+
+/// Dialogue de connexion (création de compte ou login).
+///
+/// L'adresse et l'email sont pré-remplis (mémorisés par le service, y compris
+/// après une déconnexion). Un point rouge/vert indique si le serveur est
+/// joignable (vérifié en différé pendant la saisie). Reste ouvert en cas
+/// d'erreur : les valeurs saisies sont conservées.
+class _ConnectDialog extends StatefulWidget {
+  const _ConnectDialog();
+
+  @override
+  State<_ConnectDialog> createState() => _ConnectDialogState();
+}
+
+class _ConnectDialogState extends State<_ConnectDialog> {
+  late final TextEditingController _urlCtrl;
+  late final TextEditingController _emailCtrl;
+  late final TextEditingController _pwCtrl;
+  bool _isRegister = false;
+  bool _busy = false;
+  String? _error;
+  _ServerStatus _serverStatus = _ServerStatus.unknown;
+  Timer? _checkTimer;
+  String _checkedUrl = '';
+
+  @override
+  void initState() {
+    super.initState();
+    final sync = context.read<SyncService>();
+    _urlCtrl = TextEditingController(
+      text: sync.serverUrl ?? sync.lastUrl ?? '',
+    );
+    _emailCtrl = TextEditingController(
+      text: sync.email ?? sync.lastEmail ?? '',
+    );
+    _pwCtrl = TextEditingController();
+    // Vérifie le serveur dès l'ouverture (URL pré-remplie).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _scheduleCheck(_urlCtrl.text);
+    });
+  }
+
+  @override
+  void dispose() {
+    _checkTimer?.cancel();
+    _urlCtrl.dispose();
+    _emailCtrl.dispose();
+    _pwCtrl.dispose();
+    super.dispose();
+  }
+
+  /// Vérifie la joignabilité de [url] en différé (500 ms après la dernière
+  /// frappe) pour ne pas inonder le serveur pendant la saisie.
+  void _scheduleCheck(String url) {
+    _checkTimer?.cancel();
+    final trimmed = url.trim();
+    if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
+      _checkedUrl = trimmed;
+      setState(() => _serverStatus = _ServerStatus.unknown);
+      return;
+    }
+    if (trimmed == _checkedUrl && _serverStatus != _ServerStatus.checking) {
+      return; // URL déjà vérifiée : inutile de relancer.
+    }
+    setState(() => _serverStatus = _ServerStatus.checking);
+    _checkTimer = Timer(const Duration(milliseconds: 500), () async {
+      _checkedUrl = trimmed;
+      if (!mounted) return;
+      final sync = context.read<SyncService>();
+      final ok = await sync.checkUrlReachable(trimmed);
+      if (mounted) {
+        setState(
+          () => _serverStatus = ok ? _ServerStatus.ok : _ServerStatus.fail,
+        );
+      }
+    });
+  }
+
+  Future<void> _submit() async {
+    final l10n = AppLocalizations.of(context);
+    final sync = context.read<SyncService>();
+    final url = _urlCtrl.text.trim();
+    final email = _emailCtrl.text.trim();
+    final pw = _pwCtrl.text;
+    if (url.isEmpty || email.isEmpty || pw.isEmpty) {
+      setState(() => _error = l10n.required);
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await sync.connect(url, email, pw, register: _isRegister);
+      if (mounted) Navigator.pop(context);
+    } on Exception catch (e) {
+      // Le dialogue reste ouvert : les champs conservent les valeurs saisies,
+      // l'erreur s'affiche en dessous.
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = e is SyncException ? e.message : e.toString();
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return AlertDialog(
+      title: Text(l10n.syncConnect),
+      content: SizedBox(
+        width: 320,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _urlCtrl,
+              enabled: !_busy,
+              onChanged: _scheduleCheck,
+              decoration: InputDecoration(
+                labelText: 'https://…',
+                hintText: 'https://sync.example.com',
+                suffixIcon: _ServerStatusDot(
+                  status: _serverStatus,
+                  l10n: l10n,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _emailCtrl,
+              enabled: !_busy,
+              decoration: InputDecoration(labelText: l10n.syncEmail),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _pwCtrl,
+              enabled: !_busy,
+              decoration: InputDecoration(labelText: l10n.syncPassword),
+              obscureText: true,
+            ),
+            CheckboxListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              title: Text(l10n.syncCreateAccount),
+              value: _isRegister,
+              onChanged: _busy
+                  ? null
+                  : (v) => setState(() => _isRegister = v ?? false),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                _error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.pop(context),
+          child: Text(l10n.cancel),
+        ),
+        FilledButton(
+          onPressed: _busy ? null : _submit,
+          child: _busy
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : Text(l10n.syncConnect),
+        ),
+      ],
+    );
+  }
+}

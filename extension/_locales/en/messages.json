@@ -1,0 +1,152 @@
+{
+  "extDescription": {
+    "message": "Post-quantum password manager — autofill"
+  },
+  "actionTitle": {
+    "message": "MagicPassword — autofill"
+  },
+  "popupTitle": {
+    "message": "MagicPassword"
+  },
+  "vaultFile": {
+    "message": "Vault file"
+  },
+  "chooseVaultFile": {
+    "message": "Choose a .mpvault file…"
+  },
+  "masterPassword": {
+    "message": "Master password"
+  },
+  "openVault": {
+    "message": "Open vault"
+  },
+  "openingVault": {
+    "message": "Opening…"
+  },
+  "lock": {
+    "message": "🔒 Lock"
+  },
+  "searchPlaceholder": {
+    "message": "Search (title, username, URL)…"
+  },
+  "rememberVault": {
+    "message": "Remember this vault (file + password)"
+  },
+  "rememberWarning": {
+    "message": "⚠️ The file and password are stored locally in the browser. Only enable on a personal device."
+  },
+  "unlockVault": {
+    "message": "🔓 Unlock"
+  },
+  "forgetVault": {
+    "message": "Forget this vault"
+  },
+  "rememberedHint": {
+    "message": "Remembered vault — one click to reopen."
+  },
+  "openVaultWindow": {
+    "message": "🔓 Open a vault…"
+  },
+  "windowPickerHint": {
+    "message": "The file is chosen in a dedicated window — the file picker closes the popup."
+  },
+  "refreshFile": {
+    "message": "↻ Refresh file"
+  },
+  "errorChooseFile": {
+    "message": "Choose the vault file first."
+  },
+  "errorEnterPassword": {
+    "message": "Enter the master password."
+  },
+  "errorWrongPassword": {
+    "message": "Wrong password."
+  },
+  "errorCorruptVault": {
+    "message": "Unreadable or corrupted vault file."
+  },
+  "errorUnknown": {
+    "message": "Unknown error."
+  },
+  "copyUsername": {
+    "message": "Username"
+  },
+  "copyPassword": {
+    "message": "Password"
+  },
+  "copied": {
+    "message": "✓ Copied"
+  },
+  "copyFailed": {
+    "message": "Error"
+  },
+  "noResults": {
+    "message": "No results."
+  },
+  "emptyVault": {
+    "message": "Empty vault."
+  },
+  "untitledEntry": {
+    "message": "(untitled)"
+  },
+  "vaultDefaultName": {
+    "message": "Vault"
+  },
+  "chooseEntry": {
+    "message": "Choose an entry"
+  },
+  "close": {
+    "message": "Close"
+  },
+  "welcomeTitle": {
+    "message": "Welcome to MagicPassword"
+  },
+  "welcomeLead": {
+    "message": "One last step: keep the MagicPassword icon in the toolbar so you can open your vault in a single click."
+  },
+  "welcomeChromeTitle": {
+    "message": "Pin the icon (Chrome, Edge, Brave, Opera)"
+  },
+  "welcomeChromeStep1": {
+    "message": "Click the puzzle-piece icon 🧩 to the right of the address bar."
+  },
+  "welcomeChromeStep2": {
+    "message": "Click the pin 📌 next to “MagicPassword”."
+  },
+  "welcomeChromeStep3": {
+    "message": "The icon then stays in the toolbar, even after a restart."
+  },
+  "welcomeFirefoxTitle": {
+    "message": "The icon is already in the toolbar"
+  },
+  "welcomeFirefoxBody": {
+    "message": "Firefox placed MagicPassword to the right of the address bar. If you can't see it, open “Customize Toolbar…” (right-click the toolbar) and drag the MagicPassword icon into it."
+  },
+  "welcomeOpenVault": {
+    "message": "Open my vault"
+  },
+  "welcomeFooter": {
+    "message": "This page is shown only once, at install time."
+  },
+  "commandFillLastUsed": {
+    "message": "Fill with the last used entry"
+  },
+  "autofillOnLoad": {
+    "message": "Fill in automatically when the page opens"
+  },
+  "autofillWarning": {
+    "message": "⚠️ The entry whose URL matches the page is filled without a click, as soon as the form appears. Keep it for trusted sites only."
+  },
+  "shortcutFillLastUsed": {
+    "message": "Fill with the last used entry"
+  },
+  "showAllEntries": {
+    "message": "Show all entries"
+  },
+  "noMatchForSite": {
+    "message": "No entry for this site."
+  },
+  "badgeFilled": {
+    "message": "Filled"
+  }
+}

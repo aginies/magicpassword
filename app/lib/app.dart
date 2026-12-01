@@ -1,0 +1,190 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import 'l10n/app_localizations.dart';
+import 'lock/auto_lock.dart';
+import 'state/settings.dart';
+import 'state/vault_controller.dart';
+import 'ui/about_screen.dart';
+import 'ui/settings_screen.dart';
+import 'ui/theme.dart';
+import 'ui/unlock_screen.dart';
+import 'ui/vault_screen.dart';
+import 'ui/widgets/sync_progress.dart';
+
+/// Racine de l'app : bascule entre l'écran de déblocage et le coffre
+/// déverrouillé (deux onglets : Coffre / Réglages).
+class MagicPasswordApp extends StatelessWidget {
+  const MagicPasswordApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = context.watch<Settings>();
+    return MaterialApp(
+      title: 'MagicPassword',
+      debugShowCheckedModeBanner: false,
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      locale: settings.locale,
+      theme: AppTheme.light(),
+      darkTheme: AppTheme.dark(),
+      themeMode: settings.themeMode,
+      // Voile modal pendant les opérations de sync bloquantes (pull,
+      // connexion) : couvre l'écran de déverrouillage comme le coffre.
+      home: const SyncProgressGate(child: RootShell()),
+    );
+  }
+}
+
+/// Coquille racine : déblocage ou coffre déverrouillé.
+class RootShell extends StatelessWidget {
+  const RootShell({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final vault = context.watch<VaultController>();
+    if (!vault.isUnlocked) {
+      return const UnlockScreen();
+    }
+    return const UnlockedShell();
+  }
+}
+
+/// Coffre déverrouillé : deux onglets (Coffre / Réglages).
+class UnlockedShell extends StatefulWidget {
+  const UnlockedShell({super.key});
+
+  @override
+  State<UnlockedShell> createState() => _UnlockedShellState();
+}
+
+class _UnlockedShellState extends State<UnlockedShell> {
+  int _index = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final vault = context.watch<VaultController>();
+    final settings = context.watch<Settings>();
+    final l10n = AppLocalizations.of(context);
+
+    return _AutoLockTicker(
+      timeout: settings.autoLockDuration,
+      enabled: !settings.autoLockNever,
+      onLock: vault.lock,
+      // Sous-navigateur dédié au coffre déverrouillé : les routes poussées
+      // (détail, édition) vivent ici, pas sur le navigateur racine. Au
+      // verrouillage, RootShell remplace UnlockedShell par UnlockScreen et ce
+      // sous-navigateur (toutes ses routes) est détruit — plus d'écran
+      // d'édition orphelin sur un coffre verrouillé (crash « vault is locked »).
+      child: Navigator(
+        initialRoute: '/',
+        onGenerateRoute: (settings) => MaterialPageRoute<void>(
+          builder: (_) => Scaffold(
+            body: IndexedStack(
+              index: _index,
+              children: const [
+                VaultScreen(),
+                SettingsScreen(),
+                AboutScreen(),
+              ],
+            ),
+            bottomNavigationBar: NavigationBar(
+              selectedIndex: _index,
+              onDestinationSelected: (i) => setState(() => _index = i),
+              destinations: [
+                NavigationDestination(
+                  icon: const Icon(Icons.lock_outline),
+                  selectedIcon: const Icon(Icons.lock),
+                  label: l10n.vault,
+                ),
+                NavigationDestination(
+                  icon: const Icon(Icons.settings_outlined),
+                  selectedIcon: const Icon(Icons.settings),
+                  label: l10n.settings,
+                ),
+                NavigationDestination(
+                  icon: const Icon(Icons.info_outline),
+                  selectedIcon: const Icon(Icons.info),
+                  label: l10n.about,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Widget qui redémarre la minuterie d'auto-lock à chaque interaction.
+class _AutoLockTicker extends StatefulWidget {
+  const _AutoLockTicker({
+    required this.timeout,
+    required this.enabled,
+    required this.onLock,
+    required this.child,
+  });
+
+  final Duration timeout;
+  final bool enabled;
+  final VoidCallback onLock;
+  final Widget child;
+
+  @override
+  State<_AutoLockTicker> createState() => _AutoLockTickerState();
+}
+
+class _AutoLockTickerState extends State<_AutoLockTicker> {
+  late AutoLock _autoLock;
+  DateTime _lastReset = DateTime.fromMillisecondsSinceEpoch(0);
+
+  @override
+  void initState() {
+    super.initState();
+    _rebuildTimer();
+  }
+
+  @override
+  void didUpdateWidget(covariant _AutoLockTicker old) {
+    super.didUpdateWidget(old);
+    if (old.timeout != widget.timeout || old.enabled != widget.enabled) {
+      _rebuildTimer();
+    }
+  }
+
+  void _rebuildTimer() {
+    _autoLock = AutoLock(
+      timeout: widget.enabled ? widget.timeout : Duration.zero,
+      onLock: widget.onLock,
+    );
+    _autoLock.reset();
+  }
+
+  /// Toute interaction pointeur (clic, glisser, défilement, survol) redémarre
+  /// la minuterie : le timer ne « court » que pendant l'inactivité réelle.
+  /// Throttlé à 1 reset/s pour ne pas recréer le Timer à chaque mouvement de
+  /// souris (le timeout est en minutes, bien plus grand que la fenêtre).
+  void _onActivity() {
+    final now = DateTime.now();
+    if (now.difference(_lastReset) < const Duration(seconds: 1)) return;
+    _lastReset = now;
+    _autoLock.reset();
+  }
+
+  @override
+  void dispose() {
+    _autoLock.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (_) => _onActivity(),
+      onPointerMove: (_) => _onActivity(),
+      onPointerUp: (_) => _onActivity(),
+      child: widget.child,
+    );
+  }
+}

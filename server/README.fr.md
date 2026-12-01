@@ -1,0 +1,97 @@
+# MagicPassword — serveur de synchronisation
+
+[English](README.md) · **Français**
+
+Serveur REST simple (Dart, `shelf`) sur **SQLite** (`sqlite3`). Il ne stocke
+que le coffre **chiffré** (E2E) : ni mot de passe maître, ni contenu en clair,
+ni clé de déchiffrement. Le blob est le coffre déjà encapsulé PQC côté client.
+
+## Démarrer
+
+```sh
+dart pub get
+PORT=8888 DB_PATH=./magicpassword_server.db dart run bin/server.dart
+```
+
+Variables d'environnement :
+
+| Variable     | Défaut                     | Rôle                          |
+|---|---|---|
+| `PORT`       | `8888`                 | port d'écoute                 |
+| `DB_PATH`    | `magicpassword_server.db` | chemin de la base SQLite      |
+| `STALE_DAYS` | `360`                  | purger les comptes inactifs depuis plus de N jours (`0` désactive) |
+
+> **Production** : le serveur n'écoute que du HTTP en clair. Le placer derrière
+> un reverse proxy **TLS** (Caddy, nginx, …). Le chiffrement du canal est assuré
+> par TLS ; le blob est de plus chiffré de bout en bout (PQC).
+
+## API
+
+Toutes les réponses sont JSON. L'auth utilise `Authorization: Bearer <token>`.
+
+| Méthode | Chemin            | Corps                                        | Réponse |
+|---|---|---|---|
+| POST | `/api/register` | `{email, password}` | `{token}` (409 si email pris) |
+| POST | `/api/login`    | `{email, password}` | `{token}` (401 si mauvais) |
+| GET  | `/api/vault`    | — (auth) | `{blob, version, timestamp, checksum}` (404 si vide) |
+| PUT  | `/api/vault`    | `{blob, version, timestamp, checksum}` (auth) | `{stored:true,…}` ou 409 + coffre courant |
+| DELETE | `/api/account` | — (auth) | 204 |
+
+`blob` est en base64. `timestamp` est en millisecondes.
+
+## Conflits
+
+« La plus récente gagne » : un `PUT` n'est stocké que si son `timestamp` est
+≥ celui déjà stocké (upsert conditionnel atomique). Sinon le serveur renvoie
+`409` avec le coffre courant, pour que le client le récupère.
+
+## Journal d'audit (debug sync)
+
+Chaque opération écrit une ligne horodatée sur stdout — **qui** (email),
+**quoi** (action, version du coffre, taille, résultat), **quand** (ISO-8601) :
+
+```
+2026-12-01T10:15:03.412 REGISTER user@example.com ok
+2026-12-01T10:15:40.017 LOGIN user@example.com ok
+2026-12-01T10:16:02.511 PUSH user@example.com v=12 ts=1764583962511 size=98304B stored
+2026-12-01T10:17:10.208 PUSH user@example.com v=12 ts=1764583800000 REJECTED (server has v=13 ts=1764583999999)
+2026-12-01T10:18:44.900 PULL user@example.com v=13 ts=1764583999999 size=98304B
+2026-12-01T10:19:01.303 DELETE user@example.com account + vault
+```
+
+Aucun secret n'y figure jamais (ni mot de passe, ni jeton, ni blob). Pour
+vérifier d'un coup d'œil si un appareil pousse bien ses données :
+`dart run bin/admin.dart list` affiche la version du coffre stocké et la date
+du dernier push de chaque compte.
+
+## Nettoyage des comptes
+
+Chaque compte est suivi par son **dernier accès** (login / pull / push). Pour
+garder la base à l'abri des comptes orphelins (app désinstallée, données
+locales effacées, …), le serveur purge les comptes inactifs depuis plus de
+`STALE_DAYS` jours (défaut **360**) au démarrage et une fois par jour.
+
+On peut aussi gérer les comptes **manuellement** avec l'outil d'admin :
+
+```sh
+# Lister tous les comptes (id, email, création, dernier accès, version du coffre + dernier push)
+dart run bin/admin.dart list
+
+# Purger un compte précis (par email)
+dart run bin/admin.dart purge --email user@example.com
+
+# Purger les comptes inactifs depuis plus de N jours
+dart run bin/admin.dart purge --stale 365
+
+# Purger TOUS les comptes (danger)
+dart run bin/admin.dart purge --all
+
+# Utiliser une autre base
+dart run bin/admin.dart list --db /chemin/vers/autre.db
+```
+
+## Tests
+
+```sh
+dart test
+```

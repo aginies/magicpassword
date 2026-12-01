@@ -1,0 +1,4 @@
+# Base SQLite (données) et fichiers WAL/SHM
+*.db
+*.db-wal
+*.db-shm

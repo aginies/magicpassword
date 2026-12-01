@@ -1,0 +1,95 @@
+# MagicPassword — application Flutter
+
+[English](README.md) · **Français**
+
+L'interface de [MagicPassword](../README.fr.md) : gestionnaire de mots de passe
+**100 % post-quantique au repos**, offline-first, dont le format interne est un
+KDBX4 standard. Le cœur crypto et le modèle de données vivent dans le package
+Dart pur [`../core`](../core) ; cette app est une couche Flutter fine au-dessus
+(`VaultController` est la source de vérité de l'app).
+
+## Fonctionnalités
+
+- **Déverrouillage** : mot de passe maître + biométrie (`local_auth`, la clé de
+  déchiffrement est en `flutter_secure_storage`, jamais le mot de passe maître) ;
+  création du coffre au premier lancement.
+- **Liste** : recherche plein texte, onglets *Tous / Favoris / Faibles /
+  Réutilisés*, favoris épinglés, tri alphabétique, **URL cliquables** (ouvrent
+  le navigateur, http/https uniquement), et un **filtre par type**
+  à droite du champ de recherche (web, carte, identité, compte bancaire,
+  serveur, base de données, clé API, autre — « tous les types » par défaut).
+- **Détail / édition** : types d'entrée (serveur, carte bancaire, identité,
+  web, clé API), générateur de mots de passe + mètre de force en direct,
+  **codes TOTP** (2FA, compte à rebours en direct), URL ouverte dans le
+  navigateur, champs passeport / CNI.
+- **Partage de secret par QR** (sans serveur) : `mobile_scanner` (caméra) +
+  `qr_flutter`, repli « Coller » (base64) sur web / sans caméra.
+- **Synchronisation E2E** : le blob chiffré (enveloppe MPQ1) est poussé/tiré
+  vers le [`../server`](../server) — le serveur ne voit jamais le contenu
+  (« le plus récent gagne », offline-first). Le coffre local est téléversé
+  dès que le serveur n'a rien de plus récent (à la connexion et au démarrage).
+  La topbar affiche le dernier sync
+  (date + heure) et un **bouton de synchronisation** ; un pull automatique a
+  lieu au retour au premier plan, et un voile modal bloque l'UI pendant un
+  pull / une connexion (un coffre déverrouillé est rechargé après un pull —
+  jamais de données périmées).
+- **Import / export CSV** : importe les exports de mots de passe des navigateurs
+  (Chrome/Edge/Brave, Firefox, Safari, Bitwarden, KeePass) avec un plan de
+  fusion ligne à ligne (ajout / doublon / conflit) ; exporte au format CSV de
+  Chrome, réimportable par les navigateurs (avertissement « en clair » inclus).
+- **Réglages** : biométrie, auto-verrouillage (inactivité + arrière-plan),
+  thème clair/sombre, langue (EN / FR / DE), compte de sync, changement du
+  mot de passe maître, import/export.
+- **i18n** : français (gabarit), anglais, allemand.
+
+## Arborescence
+
+```
+app/
+├── lib/
+│   ├── main.dart              # bootstrap (chemin du coffre, warm-up zxcvbn)
+│   ├── app.dart               # MaterialApp, localisation, thème
+│   ├── l10n/                  # ARB + fichiers générés (flutter gen-l10n)
+│   ├── lock/auto_lock.dart    # minuterie d'inactivité + arrière-plan
+│   ├── state/
+│   │   ├── vault_controller.dart  # source de vérité : coffre, CRUD, filtre
+│   │   └── settings.dart          # biométrie, auto-lock, thème, langue
+│   ├── sync/
+│   │   ├── sync_client.dart       # client REST du serveur de sync
+│   │   ├── sync_service.dart      # orchestration push/pull (blob E2E)
+│   │   └── sync_format.dart       # formatage des timestamps (i18n)
+│   └── ui/
+│       ├── unlock_screen.dart     # déverrouillage / création
+│       ├── vault_screen.dart      # liste + onglets + recherche
+│       ├── entry_detail_screen.dart   # détail (TOTP, partage, copie)
+│       ├── entry_edit_screen.dart     # création / édition + générateur
+│       ├── share_screen.dart          # partage QR (envoyer / recevoir)
+│       ├── import_screen.dart         # import CSV navigateur (plan + sélection)
+│       ├── csv_import.dart            # sélecteur de fichier + décodage CSV
+│       ├── csv_export.dart            # écriture du CSV (Enregistrer sous…)
+│       ├── settings_screen.dart       # réglages
+│       ├── about_screen.dart          # à propos
+│       ├── theme.dart                 # thèmes clair / sombre
+│       └── widgets/                   # EntryTile, bouton filtre par type, …
+└── test/                          # tests widget / unit (coffre, sync, import…)
+```
+
+## Build et test
+
+```sh
+flutter pub get
+flutter analyze          # 0 diagnostic
+flutter test             # tests widget / unit
+flutter build web --release
+flutter build linux --release
+```
+
+Le build multi-plateformes (web / linux / android) et le déploiement sur
+smartphone (`deploy` : APK release + `adb install`) sont centralisés dans
+[`../build.sh`](../build.sh). La CI (`.github/workflows/dart.yml`)
+lance `flutter analyze` + `flutter test` + `flutter build` (web + linux) à
+chaque push.
+
+> **Version** : la version affichée dans l'app (écran *À propos*) est figée
+> dans [`lib/app_version.dart`](lib/app_version.dart) ; un test
+> (`test/app_version_test.dart`) vérifie qu'elle correspond à `pubspec.yaml`.

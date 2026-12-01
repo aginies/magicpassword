@@ -1,0 +1,154 @@
+{
+  "extDescription": {
+    "message": "Gestionnaire de mots de passe post-quantique — remplissage automatique",
+    "description": "Manifest description (fiche du store)."
+  },
+  "actionTitle": {
+    "message": "MagicPassword — remplissage automatique",
+    "description": "Infobulle de l'icône de la barre d'outils."
+  },
+  "popupTitle": {
+    "message": "MagicPassword"
+  },
+  "vaultFile": {
+    "message": "Fichier du coffre"
+  },
+  "chooseVaultFile": {
+    "message": "Choisir un fichier .mpvault…"
+  },
+  "masterPassword": {
+    "message": "Mot de passe maître"
+  },
+  "openVault": {
+    "message": "Ouvrir le coffre"
+  },
+  "openingVault": {
+    "message": "Ouverture…"
+  },
+  "lock": {
+    "message": "🔒 Verrouiller"
+  },
+  "searchPlaceholder": {
+    "message": "Rechercher (titre, utilisateur, URL)…"
+  },
+  "rememberVault": {
+    "message": "Mémoriser ce coffre (fichier + mot de passe)"
+  },
+  "rememberWarning": {
+    "message": "⚠️ Le fichier et le mot de passe sont stockés localement dans le navigateur. À n'activer que sur un appareil personnel."
+  },
+  "unlockVault": {
+    "message": "🔓 Déverrouiller"
+  },
+  "forgetVault": {
+    "message": "Oublier ce coffre"
+  },
+  "rememberedHint": {
+    "message": "Coffre mémorisé — un clic pour rouvrir."
+  },
+  "openVaultWindow": {
+    "message": "🔓 Ouvrir un coffre…"
+  },
+  "windowPickerHint": {
+    "message": "Le choix du fichier se fait dans une fenêtre dédiée — le sélecteur de fichiers referme le popup."
+  },
+  "refreshFile": {
+    "message": "↻ Actualiser le fichier"
+  },
+  "errorChooseFile": {
+    "message": "Choisissez d’abord le fichier du coffre."
+  },
+  "errorEnterPassword": {
+    "message": "Saisissez le mot de passe maître."
+  },
+  "errorWrongPassword": {
+    "message": "Mot de passe incorrect."
+  },
+  "errorCorruptVault": {
+    "message": "Fichier de coffre illisible ou corrompu."
+  },
+  "errorUnknown": {
+    "message": "Erreur inconnue."
+  },
+  "copyUsername": {
+    "message": "Utilisateur"
+  },
+  "copyPassword": {
+    "message": "Mot de passe"
+  },
+  "copied": {
+    "message": "✓ Copié"
+  },
+  "copyFailed": {
+    "message": "Erreur"
+  },
+  "noResults": {
+    "message": "Aucun résultat."
+  },
+  "emptyVault": {
+    "message": "Coffre vide."
+  },
+  "untitledEntry": {
+    "message": "(sans titre)"
+  },
+  "vaultDefaultName": {
+    "message": "Coffre"
+  },
+  "chooseEntry": {
+    "message": "Choisir une entrée"
+  },
+  "close": {
+    "message": "Fermer"
+  },
+  "welcomeTitle": {
+    "message": "Bienvenue dans MagicPassword"
+  },
+  "welcomeLead": {
+    "message": "Une dernière étape : garder l'icône MagicPassword dans la barre d'outils pour ouvrir votre coffre en un clic."
+  },
+  "welcomeChromeTitle": {
+    "message": "Épingler l'icône (Chrome, Edge, Brave, Opera)"
+  },
+  "welcomeChromeStep1": {
+    "message": "Cliquez sur l'icône pièce de puzzle 🧩 à droite de la barre d'adresse."
+  },
+  "welcomeChromeStep2": {
+    "message": "Cliquez sur l'épingle 📌 en face de « MagicPassword »."
+  },
+  "welcomeChromeStep3": {
+    "message": "L'icône reste ensuite dans la barre d'outils, même après redémarrage."
+  },
+  "welcomeFirefoxTitle": {
+    "message": "L'icône est déjà dans la barre d'outils"
+  },
+  "welcomeFirefoxBody": {
+    "message": "Firefox a placé MagicPassword à droite de la barre d'adresse. Si vous ne la voyez pas, ouvrez « Personnaliser la barre d'outils… » (clic droit sur la barre d'outils) et faites glisser l'icône MagicPassword dedans."
+  },
+  "welcomeOpenVault": {
+    "message": "Ouvrir mon coffre"
+  },
+  "welcomeFooter": {
+    "message": "Cette page ne s'affiche qu'une fois, à l'installation."
+  },
+  "commandFillLastUsed": {
+    "message": "Remplir avec la dernière entrée utilisée"
+  },
+  "autofillOnLoad": {
+    "message": "Remplissage automatique à l'ouverture de la page"
+  },
+  "autofillWarning": {
+    "message": "⚠️ L'entrée dont l'URL correspond à la page est remplie sans clic, dès que le formulaire apparaît. À réserver aux sites de confiance."
+  },
+  "shortcutFillLastUsed": {
+    "message": "Remplir avec la dernière entrée"
+  },
+  "showAllEntries": {
+    "message": "Afficher toutes les entrées"
+  },
+  "noMatchForSite": {
+    "message": "Aucune entrée pour ce site."
+  },
+  "badgeFilled": {
+    "message": "Rempli"
+  }
+}

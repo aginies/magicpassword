@@ -1,0 +1,15 @@
+# Configuration de la localisation (flutter gen-l10n).
+#
+# Le gabarit est le français (langue d'origine de l'app) ; anglais et allemand
+# sont des traductions complètes. Le code généré (app_localizations*.dart) est
+# écrit dans lib/l10n/ et commité, pour que le build ne dépende pas d'un
+# `flutter gen-l10n` préalable.
+arb-dir: lib/l10n
+template-arb-file: app_fr.arb
+output-localization-file: app_localizations.dart
+output-dir: lib/l10n
+nullable-getter: false
+preferred-supported-locales:
+  - fr
+  - en
+  - de
