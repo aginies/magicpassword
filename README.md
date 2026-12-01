@@ -19,10 +19,7 @@ the CLI.
 | 2 (app) | Flutter app, unlock, auto-lock, theme | ✅ done |
 | 3 | TOTP, QR sharing | ✅ done |
 | 4 | E2E synchronisation | ✅ done |
-| 5 | Autofill, CLI, browser extension | 🚧 partial (extension ✅, CLI pending) |
-
-Detailed roadmap (in French only):
-[`plan/2026-11-26_magicpassword-mvp.md`](plan/2026-11-26_magicpassword-mvp.md).
+| 5 | Autofill, CLI, browser extension | 🚧 partial (extension ✅, autofill ✅, CLI pending) |
 
 ## Layout
 
@@ -39,8 +36,7 @@ magicpassword/
 │   ├── lib/state/         #   VaultController (app's source of truth)
 │   └── test/              #   widget tests
 ├── server/                # REST sync server + SQLite (E2E)
-├── extension/             # browser extension (Chrome + Firefox, MV3)
-└── plan/                  # roadmap (French only)
+└── extension/             # browser extension (Chrome + Firefox, MV3)
 ```
 
 ## The vault: how it works
@@ -293,8 +289,7 @@ consumes it through a path dependency (`path: kdbx`): the `magicpassword_core`
 package, and any application, CLI or server embedding it, are therefore
 **derivative works** in the GPL sense and must be distributed under GPL-3.0.
 
-This is "decision A", chosen from the design stage (see
-`plan/2026-11-26_magicpassword-mvp.md`, in French): a password manager whose
+This is "decision A", chosen from the design stage: a password manager whose
 vault format and crypto code are auditable by everyone.
 
 Concretely, any **distribution** of a binary (mobile app, desktop, CLI, server,

@@ -18,10 +18,7 @@ réduite, et un seul code pour Android, macOS, Linux, Windows, le web et la CLI.
 | 2 (app) | App Flutter, déverrouillage, auto-verrouillage, thème | ✅ fait |
 | 3 | TOTP, partage QR | ✅ fait |
 | 4 | Synchronisation E2E | ✅ fait |
-| 5 | Autofill, CLI, extension navigateur | 🚧 partiel (extension ✅, CLI à venir) |
-
-Feuille de route détaillée (en français uniquement) :
-[`plan/2026-11-26_magicpassword-mvp.md`](plan/2026-11-26_magicpassword-mvp.md).
+| 5 | Autofill, CLI, extension navigateur | 🚧 partiel (extension ✅, autofill ✅, CLI à venir) |
 
 ## Arborescence
 
@@ -38,8 +35,7 @@ magicpassword/
 │   ├── lib/state/         #   VaultController (source de vérité de l'app)
 │   └── test/              #   tests widget
 ├── server/                # serveur de sync REST + SQLite (E2E)
-├── extension/             # extension navigateur (Chrome + Firefox, MV3)
-└── plan/                  # feuille de route
+└── extension/             # extension navigateur (Chrome + Firefox, MV3)
 ```
 
 ## Le coffre : comment ça marche
@@ -304,9 +300,8 @@ consomme par une dépendance de chemin (`path: kdbx`) : le package
 donc des **œuvres dérivées** au sens de la GPL et doivent être distribués sous
 GPL-3.0.
 
-C'est la « décision A » retenue dès la conception (voir
-`plan/2026-11-26_magicpassword-mvp.md`, en français) : un gestionnaire de mots de passe dont
-le format de coffre et le code crypto sont auditables par tous.
+C'est la « décision A » retenue dès la conception : un gestionnaire de mots
+de passe dont le format de coffre et le code crypto sont auditables par tous.
 
 Concrètement, toute **distribution** d'un binaire (app mobile, desktop, CLI,
 serveur, extension) doit :
