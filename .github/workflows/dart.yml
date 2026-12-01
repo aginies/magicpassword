@@ -3,9 +3,10 @@ name: Dart CI
 # Cinq packages sont testés séparément :
 # - `core` (le cœur MagicPassword, Dart pur),
 # - `core/kdbx` (le fork GPL-3.0 de kdbx.dart, qui a sa propre suite),
-# - `app` (l'application Flutter : analyze + test + build web/linux),
+# - `app` (l'application Flutter : analyze + test + build web/linux/android),
 # - `server` (le serveur de sync REST + SQLite : analyze + test),
-# - `extension` (l'extension navigateur TypeScript : typecheck + test + build + lint).
+# - `extension` (l'extension navigateur TypeScript : typecheck + test + build
+#   + packager Chrome/Firefox + lint).
 #
 # Un job `docs` vérifie en plus la synchronisation de la documentation bilingue
 # (anglais par défaut dans `X.md`, français dans `X.fr.md`).
@@ -87,9 +88,9 @@ jobs:
         run: dart test
 
   app:
-    name: app — analyze + test + build (web, linux)
+    name: app — analyze + test + build (web, linux, android)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -129,6 +130,14 @@ jobs:
         working-directory: app
         run: flutter build linux --release
 
+      # Android SDK + JDK préinstallés sur le runner ubuntu-latest.
+      # APK (installation directe) + AAB (store), comme `./build.sh android`.
+      - name: Build android (release)
+        working-directory: app
+        run: |
+          flutter build apk --release
+          flutter build appbundle --release
+
   server:
     name: server — analyze + test
     runs-on: ubuntu-latest
@@ -155,7 +164,7 @@ jobs:
         run: dart test
 
   extension:
-    name: extension — typecheck + test + build + lint (Chrome + Firefox)
+    name: extension — typecheck + test + build + package (Chrome + Firefox)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -185,6 +194,16 @@ jobs:
       - name: Build
         working-directory: extension
         run: npm run build
+
+      # Paquets store : dist-artifacts/magicpassword-<ver>-chrome.zip.
+      - name: Package Chrome
+        working-directory: extension
+        run: npm run package:chrome
+
+      # Paquet store : dist-artifacts/magicpassword-<ver>-firefox.xpi (web-ext build).
+      - name: Package Firefox
+        working-directory: extension
+        run: npm run package:firefox
 
       # Lint du manifeste Firefox (validation AMO) — nécessite dist/.
       - name: Lint Firefox

@@ -240,9 +240,9 @@ cd extension && npm install && npm test && npm run build # browser extension
 ```
 
 CI (`.github/workflows/dart.yml`) runs `dart analyze`/`dart test` on `core` and
-`core/kdbx`, `flutter analyze`/`flutter test`/`flutter build` (web + linux) on
+`core/kdbx`, `flutter analyze`/`flutter test`/`flutter build` (web + linux + android) on
 `app`, `dart analyze`/`dart test` on `server`, and `typecheck`/`test`/`build`/
-`lint:firefox` on `extension`, on every push.
+`package` (Chrome + Firefox)/`lint:firefox` on `extension`, on every push.
 
 ## Known limitations
 

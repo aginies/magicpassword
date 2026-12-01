@@ -87,7 +87,7 @@ flutter build linux --release
 Le build multi-plateformes (web / linux / android) et le déploiement sur
 smartphone (`deploy` : APK release + `adb install`) sont centralisés dans
 [`../build.sh`](../build.sh). La CI (`.github/workflows/dart.yml`)
-lance `flutter analyze` + `flutter test` + `flutter build` (web + linux) à
+lance `flutter analyze` + `flutter test` + `flutter build` (web + linux + android) à
 chaque push.
 
 > **Version** : la version affichée dans l'app (écran *À propos*) est figée
