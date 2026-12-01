@@ -28,12 +28,10 @@ import 'sync_client.dart';
 /// (le mot de passe maître n'est JAMAIS stocké : E2E).
 class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   SyncService({
-    required String vaultPath,
-    required SharedPreferences prefs,
+    required this._vaultPath,
+    required this._prefs,
     SyncClient Function(String serverUrl)? clientFactory,
-  })  : _vaultPath = vaultPath,
-        _prefs = prefs,
-        _clientFactory = clientFactory ?? _defaultClientFactory;
+  }) : _clientFactory = clientFactory ?? _defaultClientFactory;
 
   static SyncClient _defaultClientFactory(String url) => SyncClient(url);
 

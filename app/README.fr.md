@@ -50,6 +50,7 @@ app/
 │   ├── main.dart              # bootstrap (chemin du coffre, warm-up zxcvbn)
 │   ├── app.dart               # MaterialApp, localisation, thème
 │   ├── l10n/                  # ARB + fichiers générés (flutter gen-l10n)
+│   │   └── delegates.dart     # délégués de localisation (material_ui / cupertino_ui)
 │   ├── lock/auto_lock.dart    # minuterie d'inactivité + arrière-plan
 │   ├── state/
 │   │   ├── vault_controller.dart  # source de vérité : coffre, CRUD, filtre
@@ -89,6 +90,16 @@ smartphone (`deploy` : APK release + `adb install`) sont centralisés dans
 [`../build.sh`](../build.sh). La CI (`.github/workflows/dart.yml`)
 lance `flutter analyze` + `flutter test` + `flutter build` (web + linux + android) à
 chaque push.
+
+> **Bibliothèques de design** : depuis Flutter 3.47 les widgets Material et
+> Cupertino sont dans les paquets autonomes `material_ui` / `cupertino_ui`, et
+> `package:flutter/material.dart` est déprécié. Tous les imports passent par
+> `package:material_ui/material_ui.dart` (d'où le plancher SDK 3.47) et les
+> délégués de localisation sont déclarés à la main dans
+> [`lib/l10n/delegates.dart`](lib/l10n/delegates.dart) — et non repris de
+> `AppLocalizations.localizationsDelegates`, dont le contenu dépend de la version
+> du SDK. Lancer `dart fix --apply --code=migrate_design_widgets` après l'ajout
+> d'un fichier important encore la bibliothèque intégrée.
 
 > **Version** : la version affichée dans l'app (écran *À propos*) est figée
 > dans [`lib/app_version.dart`](lib/app_version.dart) ; un test

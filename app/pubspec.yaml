@@ -1,10 +1,10 @@
 name: magicpassword
 description: MagicPassword — gestionnaire de mots de passe Flutter, 100 % PQC, offline-first.
 publish_to: none
-version: 0.4.0
+version: 0.4.1
 
 environment:
-  sdk: '>=3.9.0 <4.0.0'
+  sdk: '>=3.13.0 <4.0.0'
 
 dependencies:
   flutter:
@@ -26,6 +26,8 @@ dependencies:
   mobile_scanner: ^7.5.0
   file_selector: ^1.1.0
   url_launcher: ^6.3.3
+  material_ui: ^1.12.0
+  cupertino_ui: ^1.1.7
 
 dev_dependencies:
   flutter_test:

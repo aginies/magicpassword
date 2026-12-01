@@ -2,13 +2,14 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magicpassword_core/magicpassword_core.dart';
 import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
 import 'package:magicpassword/l10n/app_localizations.dart';
+import 'package:magicpassword/l10n/delegates.dart';
 import 'package:magicpassword/state/vault_controller.dart';
 import 'package:magicpassword/ui/csv_export.dart';
 import 'package:magicpassword/ui/csv_import.dart';
@@ -28,7 +29,7 @@ const _chromeCsv = 'name,url,username,password,note\r\n'
 
 Widget _app(Widget home) {
   return MaterialApp(
-    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    localizationsDelegates: appLocalizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
     locale: const Locale('fr'),
     home: home,

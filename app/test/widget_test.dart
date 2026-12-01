@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magicpassword_core/magicpassword_core.dart';
 import 'package:path/path.dart' as p;
@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:magicpassword/app.dart';
 import 'package:magicpassword/l10n/app_localizations.dart';
+import 'package:magicpassword/l10n/delegates.dart';
 import 'package:magicpassword/lock/auto_lock.dart';
 import 'package:magicpassword/state/settings.dart';
 import 'package:magicpassword/state/vault_controller.dart';
@@ -32,7 +33,7 @@ final _fastConfig = const VaultConfig(kdfMemoryKiB: 16 * 1024);
 /// les tests), pour que `AppLocalizations.of(context)` soit disponible.
 Widget _app(Widget home) {
   return MaterialApp(
-    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    localizationsDelegates: appLocalizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
     locale: const Locale('fr'),
     home: home,

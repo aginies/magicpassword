@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:magicpassword/l10n/app_localizations.dart';
+import 'package:magicpassword/l10n/delegates.dart';
 import 'package:magicpassword/sync/sync_client.dart';
 import 'package:magicpassword/sync/sync_service.dart';
 import 'package:magicpassword/ui/widgets/sync_progress.dart';
@@ -83,7 +84,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        localizationsDelegates: appLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
         locale: const Locale('fr'),
         home: ChangeNotifierProvider<SyncService>.value(

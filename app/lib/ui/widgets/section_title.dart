@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Titre de section (petit, gras) au-dessus d'un bloc de contenu.
 ///

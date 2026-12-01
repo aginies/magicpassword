@@ -1,7 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'l10n/app_localizations.dart';
+import 'l10n/delegates.dart';
 import 'lock/auto_lock.dart';
 import 'state/settings.dart';
 import 'state/vault_controller.dart';
@@ -23,7 +24,7 @@ class MagicPasswordApp extends StatelessWidget {
     return MaterialApp(
       title: 'MagicPassword',
       debugShowCheckedModeBanner: false,
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      localizationsDelegates: appLocalizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       locale: settings.locale,
       theme: AppTheme.light(),

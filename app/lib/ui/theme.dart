@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Thème Material 3 de MagicPassword : clair et sombre, seed color indigo.
 class AppTheme {
