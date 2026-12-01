@@ -219,6 +219,8 @@ vendu dans l'arbre. Deux raisons, détaillées dans
 
 ## Build et test
 
+Installation rapide (serveur, app, extension) : [INSTALL.fr.md](INSTALL.fr.md).
+
 Le script racine `build.sh` construit tous les composants, peut déployer l'app
 sur smartphone (adb) et lancer le serveur et l'application :
 

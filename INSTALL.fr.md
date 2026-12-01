@@ -1,0 +1,119 @@
+# MagicPassword — Installation
+
+[English](INSTALL.md) · **Français**
+
+Construire le serveur de sync, l'app (Android, Linux) et l'extension
+navigateur depuis les sources.
+
+## Prérequis
+
+| Composant | Requis pour |
+|---|---|
+| Flutter (stable) + Dart | app, serveur |
+| `clang`, `cmake`, `ninja`, `libgtk-3-dev` | build Linux uniquement |
+| JDK 17 + Android SDK (`ANDROID_HOME`) | build Android uniquement |
+| Node 22 + npm | extension uniquement |
+
+## 1. Serveur de sync
+
+```sh
+./build.sh server
+# → server/bin/magicpassword-sync-server (binaire autonome)
+```
+
+Installation : copier le binaire sur l'hôte et le lancer :
+
+```sh
+PORT=8888 DB_PATH=/var/lib/magicpassword/magicpassword_server.db \
+  ./magicpassword-sync-server
+```
+
+| Variable     | Défaut                      | Rôle |
+|---|---|---|
+| `PORT`       | `8888`                      | port d'écoute |
+| `DB_PATH`    | `magicpassword_server.db`   | chemin de la base SQLite |
+| `STALE_DAYS` | `360`                       | purger les comptes inactifs depuis plus de N jours (`0` désactive) |
+
+> **Production** : le serveur n'écoute que du HTTP en clair — le placer
+> derrière un reverse proxy **TLS** (Caddy, nginx, …). Le blob du coffre est
+> de plus chiffré de bout en bout (PQC) ; le serveur ne voit jamais le
+> contenu.
+
+Dans l'app (*Réglages → compte de sync*), saisir l'URL du serveur
+(`http://<hôte>:8888`, ou l'URL HTTPS derrière le proxy), puis s'enregistrer.
+
+## 2. App (Android, Linux)
+
+```sh
+./build.sh linux    # bundle desktop
+./build.sh android  # APK + AAB release
+./build.sh          # les deux, plus web
+```
+
+- **Linux** : `app/build/linux/x64/release/bundle/magicpassword` — un bundle
+  déplaçable, copier tout le dossier `bundle/` où l'on veut et le lancer.
+- **Android** :
+  - `app/build/app/outputs/flutter-apk/app-release.apk` — installation directe
+    (`adb install` ou copie sur le téléphone) ;
+  - `app/build/app/outputs/bundle/release/app-release.aab` — pour le store.
+
+### Où est le fichier du coffre ?
+
+Le coffre est un fichier unique, **`magicpassword.mpvault`**, dans le
+répertoire documents de l'app :
+
+| Plateforme | Emplacement |
+|---|---|
+| Linux | `~/.local/share/magicpassword/magicpassword.mpvault` |
+| Android | `/storage/emulated/0/Android/data/com.magicpassword.magicpassword/files/magicpassword.mpvault` |
+| Web | IndexedDB du navigateur (même nom de fichier) |
+
+Sauvegarde : copier ce fichier. Restauration : le remettre en place.
+L'extension navigateur ouvre le même fichier (section 3).
+
+## 3. Extension navigateur
+
+```sh
+cd extension
+npm install
+npm run build       # → extension/dist/
+```
+
+La charger en mode développeur :
+
+- **Chrome / Edge / Brave** : ouvrir `chrome://extensions` → activer le
+  **Mode développeur** → **Charger l'extension non empaquetée** → sélectionner
+  `extension/dist/`.
+- **Firefox ≥ 142** : ouvrir `about:debugging#/runtime/this-firefox` →
+  **Charger un module temporaire…** → sélectionner `dist/manifest.json`
+  (temporaire jusqu'à la fermeture du navigateur ; pour une installation
+  permanente, utiliser le `.xpi` ci-dessous).
+
+Paquets store :
+
+```sh
+npm run package:chrome   # → dist-artifacts/magicpassword-<ver>-chrome.zip
+npm run package:firefox  # → dist-artifacts/magicpassword-<ver>-firefox.xpi
+```
+
+### Utiliser l'extension
+
+1. Cliquer sur l'icône de la barre d'outils → **« Ouvrir un coffre… »** →
+   choisir son fichier `magicpassword.mpvault` (le coffre de l'app, copié sur
+   cette machine) et saisir le mot de passe maître. Cocher **« Mémoriser ce
+   coffre »** pour un déverrouillage en un clic ensuite.
+2. Sur une page de connexion, un **badge** apparaît en bas à droite (uniquement
+   si la page contient un champ mot de passe). Le cliquer, choisir une entrée,
+   c'est fait — le formulaire est rempli.
+3. En option :
+   - **Remplissage automatique au chargement** (case dans le popup) remplit le
+     formulaire automatiquement si l'entrée correspondante existe et que les
+     deux champs sont vides.
+   - `Ctrl+Shift+L` / `Cmd+Shift+L` remplit avec la dernière entrée utilisée
+     sur ce site.
+   - Le popup liste toutes les entrées (recherche + copie
+     utilisateur/mot de passe).
+
+L'extension ne parle jamais au réseau : le coffre est ouvert localement dans
+le navigateur, les entrées déchiffrées vivent en mémoire (auto-lock 5 min) et
+le mot de passe maître n'est jamais stocké.

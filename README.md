@@ -213,6 +213,8 @@ vendored in the tree. Two reasons, detailed in
 
 ## Build and test
 
+Quick install (server, app, extension): [INSTALL.md](INSTALL.md).
+
 The root `build.sh` script builds every component, can deploy the app on a
 phone (adb) and launch the server and the application:
 
