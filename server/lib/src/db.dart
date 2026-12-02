@@ -92,6 +92,19 @@ class Db {
     return (row['id'] as int, row['password_hash'] as Uint8List, row['salt'] as Uint8List);
   }
 
+  /// Renvoie `(id, passwordHash, salt)` de l'utilisateur [userId], ou `null`.
+  /// Sert au changement de mot de passe (vérification du mot de passe courant
+  /// puis remplacement du hash + sel).
+  (int, Uint8List, Uint8List)? userById(int userId) {
+    final rs = _db.select(
+      'SELECT id, password_hash, salt FROM users WHERE id = ?',
+      [userId],
+    );
+    if (rs.isEmpty) return null;
+    final row = rs.first;
+    return (row['id'] as int, row['password_hash'] as Uint8List, row['salt'] as Uint8List);
+  }
+
   /// Renvoie tous les utilisateurs (id, email, création, dernier accès,
   /// présence d'un coffre + version/date du dernier push), triés du plus
   /// récent au plus ancien accès.
@@ -143,6 +156,16 @@ class Db {
     _db.execute('UPDATE users SET last_access_at = ? WHERE id = ?', [nowMs, userId]);
   }
 
+  /// Met à jour le mot de passe (hash + sel) de l'utilisateur [userId].
+  /// Utilisé par le changement de mot de passe (`POST /api/password`) : le sel
+  /// est régénéré et le hash recalculé par l'appelant (voir [Auth.hashPassword]).
+  void updateUserPassword(int userId, Uint8List passwordHash, Uint8List salt) {
+    _db.execute(
+      'UPDATE users SET password_hash = ?, salt = ? WHERE id = ?',
+      [passwordHash, salt, userId],
+    );
+  }
+
   /// Supprime les utilisateurs dont `last_access_at` est antérieur à
   /// [thresholdMs] (comptes orphelins / inactifs). Renvoie le nombre supprimé.
   int purgeStaleUsers(int thresholdMs) {
@@ -190,6 +213,16 @@ class Db {
         _db.select('SELECT user_id FROM sessions WHERE token = ? AND expires_at > ?', [token, now]);
     if (rs.isEmpty) return null;
     return rs.first['user_id'] as int;
+  }
+
+  /// Supprime toutes les sessions de l'utilisateur [userId] sauf [keepToken].
+  /// Utilisé après un changement de mot de passe : les autres appareils sont
+  /// déconnectés, l'appareil à l'origine du changement reste connecté.
+  void deleteSessionsExcept(int userId, String keepToken) {
+    _db.execute(
+      'DELETE FROM sessions WHERE user_id = ? AND token <> ?',
+      [userId, keepToken],
+    );
   }
 
   // --- vaults ------------------------------------------------------------

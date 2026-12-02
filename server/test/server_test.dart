@@ -253,6 +253,103 @@ void main() {
     expect(login.statusCode, 401);
   });
 
+  test('change password : courant correct → 200, login avec le nouveau', () async {
+    final token = await register('a@b.com', 'secret');
+    final r = await call('POST', 'api/password', token: token,
+        body: {'currentPassword': 'secret', 'newPassword': 'nouveau'});
+    expect(r.statusCode, 200);
+    expect((await json(r))['changed'], true);
+    // L'ancien mot de passe ne marche plus.
+    expect(
+        (await call('POST', 'api/login',
+            body: {'email': 'a@b.com', 'password': 'secret'}))
+            .statusCode,
+        401);
+    // Le nouveau mot de passe marche.
+    expect(
+        (await call('POST', 'api/login',
+            body: {'email': 'a@b.com', 'password': 'nouveau'}))
+            .statusCode,
+        200);
+  });
+
+  test('change password : courant erroné → 401, mot de passe inchangé', () async {
+    final token = await register('a@b.com', 'secret');
+    final r = await call('POST', 'api/password', token: token,
+        body: {'currentPassword': 'wrong', 'newPassword': 'nouveau'});
+    expect(r.statusCode, 401);
+    // Le mot de passe d'origine fonctionne toujours.
+    expect(
+        (await call('POST', 'api/login',
+            body: {'email': 'a@b.com', 'password': 'secret'}))
+            .statusCode,
+        200);
+  });
+
+  test('change password : champs manquants/vides → 400', () async {
+    final token = await register('a@b.com', 'secret');
+    // newPassword manquant.
+    expect(
+        (await call('POST', 'api/password',
+            token: token, body: {'currentPassword': 'secret'}))
+            .statusCode,
+        400);
+    // currentPassword manquant.
+    expect(
+        (await call('POST', 'api/password',
+            token: token, body: {'newPassword': 'nouveau'}))
+            .statusCode,
+        400);
+    // newPassword vide.
+    expect(
+        (await call('POST', 'api/password',
+            token: token,
+            body: {'currentPassword': 'secret', 'newPassword': ''}))
+            .statusCode,
+        400);
+  });
+
+  test('change password : nouveau trop long → 400', () async {
+    final token = await register('a@b.com', 'secret');
+    expect(
+        (await call('POST', 'api/password',
+            token: token,
+            body: {'currentPassword': 'secret', 'newPassword': 'x' * 300}))
+            .statusCode,
+        400);
+  });
+
+  test('change password : non authentifié → 401', () async {
+    await register('a@b.com', 'secret');
+    expect(
+        (await call('POST', 'api/password',
+            body: {'currentPassword': 'secret', 'newPassword': 'nouveau'}))
+            .statusCode,
+        401);
+  });
+
+  test('change password : déconnecte les autres sessions, garde la courante',
+      () async {
+    final token = await register('a@b.com', 'secret');
+    // Une deuxième session (un autre appareil).
+    final login = await call('POST', 'api/login',
+        body: {'email': 'a@b.com', 'password': 'secret'});
+    final otherToken = (await json(login))['token'] as String;
+    expect(otherToken, isNot(token));
+    // Les deux sessions sont valides avant le changement (404 = authentifié,
+    // pas encore de coffre).
+    expect((await call('GET', 'api/vault', token: token)).statusCode, 404);
+    expect((await call('GET', 'api/vault', token: otherToken)).statusCode, 404);
+    // Change le mot de passe depuis la session courante.
+    final r = await call('POST', 'api/password', token: token,
+        body: {'currentPassword': 'secret', 'newPassword': 'nouveau'});
+    expect(r.statusCode, 200);
+    // La session courante reste valide.
+    expect((await call('GET', 'api/vault', token: token)).statusCode, 404);
+    // L'autre session est déconnectée.
+    expect((await call('GET', 'api/vault', token: otherToken)).statusCode, 401);
+  });
+
   test('deux comptes isolés (blobs distincts)', () async {
     final t1 = await register('a@b.com', 'secret1');
     final t2 = await register('c@d.com', 'secret2');
