@@ -13,13 +13,17 @@ dart pub get
 PORT=8888 DB_PATH=./magicpassword_server.db dart run bin/server.dart
 ```
 
-Variables d'environnement :
+Options (lignes de commande, surchargent les variables d'environnement) :
 
-| Variable     | Défaut                     | Rôle                          |
-|---|---|---|
-| `PORT`       | `8888`                 | port d'écoute                 |
-| `DB_PATH`    | `magicpassword_server.db` | chemin de la base SQLite      |
-| `STALE_DAYS` | `360`                  | purger les comptes inactifs depuis plus de N jours (`0` désactive) |
+| Option         | Variable     | Défaut                      | Rôle |
+|---|---|---|---|
+| `--db PATH`    | `DB_PATH`    | `magicpassword_server.db` | chemin de la base SQLite |
+| `--port N`     | `PORT`       | `8888`                    | port d'écoute |
+| `--stale-days N` | `STALE_DAYS` | `360`                   | purger les comptes inactifs depuis plus de N jours (`0` désactive) |
+
+`-h` / `--help` affiche l'aide. Si la base ne peut pas être ouverte
+(répertoire absent ou non accessible en écriture), le serveur s'arrête avec
+une erreur lisible plutôt qu'une trace de pile.
 
 > **Production** : le serveur n'écoute que du HTTP en clair. Le placer derrière
 > un reverse proxy **TLS** (Caddy, nginx, …). Le chiffrement du canal est assuré
