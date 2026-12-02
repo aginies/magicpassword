@@ -252,6 +252,21 @@ et `core/kdbx`, `flutter analyze`/`flutter test`/`flutter build` (web + linux + 
 sur `app`, `dart analyze`/`dart test` sur `server`, et `typecheck`/`test`/`build`/
 `package` (Chrome + Firefox)/`lint:firefox` sur `extension`, à chaque push.
 
+**Publications.** Pousser un tag construit tout et le publie en Release GitHub,
+à condition que tous les jobs soient verts :
+
+```sh
+git tag v0.6.0 && git push origin v0.6.0
+```
+
+La release porte `magicpassword-v0.6.0-web.tar.gz`,
+`magicpassword-v0.6.0-linux-x64.tar.gz`, `magicpassword-v0.6.0.apk`,
+`magicpassword-v0.6.0.aab`, `magicpassword-sync-v0.6.0-linux-x64.tar.gz` (binaire
+serveur autonome + unité systemd durcie), `magicpassword-v0.6.0-chrome.zip`,
+`magicpassword-v0.6.0-firefox.xpi` et `SHA256SUMS` (vérification :
+`sha256sum -c SHA256SUMS`). Un tag contenant un `-` (`v0.6.0-rc1`) est publié en
+pré-release.
+
 ## Limites connues
 
 À lire avant de généraliser au-delà du cœur :

@@ -246,6 +246,21 @@ CI (`.github/workflows/dart.yml`) runs `dart analyze`/`dart test` on `core` and
 `app`, `dart analyze`/`dart test` on `server`, and `typecheck`/`test`/`build`/
 `package` (Chrome + Firefox)/`lint:firefox` on `extension`, on every push.
 
+**Releases.** Pushing a tag builds everything and publishes it as a GitHub
+Release, provided every job is green:
+
+```sh
+git tag v0.6.0 && git push origin v0.6.0
+```
+
+The release carries `magicpassword-v0.6.0-web.tar.gz`,
+`magicpassword-v0.6.0-linux-x64.tar.gz`, `magicpassword-v0.6.0.apk`,
+`magicpassword-v0.6.0.aab`, `magicpassword-sync-v0.6.0-linux-x64.tar.gz` (static
+server binary + hardened systemd unit), `magicpassword-v0.6.0-chrome.zip`,
+`magicpassword-v0.6.0-firefox.xpi` and `SHA256SUMS` (check with
+`sha256sum -c SHA256SUMS`). A tag containing a `-` (`v0.6.0-rc1`) is published
+as a pre-release.
+
 ## Known limitations
 
 Read this before generalising beyond the core:

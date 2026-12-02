@@ -10,9 +10,19 @@ name: Dart CI
 #
 # Un job `docs` vérifie en plus la synchronisation de la documentation bilingue
 # (anglais par défaut dans `X.md`, français dans `X.fr.md`).
+#
+# Sur un tag `vX.Y.Z` (`git tag v0.6.0 && git push origin v0.6.0`), les mêmes
+# jobs construisent **en plus** les artefacts de publication et le job `release`
+# crée la Release GitHub et y attache tout (web, linux, apk, aab, serveur,
+# extension Chrome/Firefox, SHA256SUMS). Un tag contenant `-` (v0.6.0-rc1) est
+# publié en pré-release.
 on:
   push:
   pull_request:
+
+# Lecture seule par défaut : seul le job `release` écrit (permissions locales).
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -141,6 +151,44 @@ jobs:
           flutter build apk --release
           flutter build appbundle --release
 
+      # ── Artefacts de publication ────────────────────
+      # Seulement sur un tag : le job `release` les télécharge tous et les
+      # attache à la Release GitHub. Nommage `magicpassword-<tag>-<cible>`.
+      - name: Package web (tag)
+        if: startsWith(github.ref, 'refs/tags/')
+        working-directory: app
+        run: tar -C build/web -czf "${RUNNER_TEMP}/magicpassword-${GITHUB_REF_NAME}-web.tar.gz" .
+
+      - name: Package linux (tag)
+        if: startsWith(github.ref, 'refs/tags/')
+        working-directory: app
+        run: tar -C build/linux/x64/release/bundle -czf "${RUNNER_TEMP}/magicpassword-${GITHUB_REF_NAME}-linux-x64.tar.gz" .
+
+      # Le chemin de l'APK a changé selon les versions de Flutter
+      # (`outputs/flutter-apk` puis `outputs/apk/release`) : on prend celui qui
+      # existe.
+      - name: Package android (tag)
+        if: startsWith(github.ref, 'refs/tags/')
+        working-directory: app
+        run: |
+          set -eu
+          apk=$(ls build/app/outputs/flutter-apk/app-release.apk \
+                   build/app/outputs/apk/release/app-release.apk 2>/dev/null | head -1)
+          aab=build/app/outputs/bundle/release/app-release.aab
+          test -f "$apk" && test -f "$aab"
+          cp "$apk" "${RUNNER_TEMP}/magicpassword-${GITHUB_REF_NAME}.apk"
+          cp "$aab" "${RUNNER_TEMP}/magicpassword-${GITHUB_REF_NAME}.aab"
+
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          name: app-release
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/magicpassword-*.tar.gz
+            ${{ runner.temp }}/magicpassword-*.apk
+            ${{ runner.temp }}/magicpassword-*.aab
+
   server:
     name: server — analyze + test
     runs-on: ubuntu-latest
@@ -165,6 +213,31 @@ jobs:
       - name: Test server
         working-directory: server
         run: dart test
+
+      # ── Artefacts de publication (tag uniquement) ────────────────────────
+      # Binaire autonome + unité systemd durcie, dans une archive prête à
+      # déposer sur la machine (`INSTALL.md`).
+      - name: Build server (tag)
+        if: startsWith(github.ref, 'refs/tags/')
+        working-directory: server
+        run: dart compile exe bin/server.dart -o "${RUNNER_TEMP}/magicpassword-sync-server"
+
+      - name: Package server (tag)
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          set -eu
+          dir="${RUNNER_TEMP}/magicpassword-sync-${GITHUB_REF_NAME}"
+          mkdir -p "$dir"
+          cp "${RUNNER_TEMP}/magicpassword-sync-server" "$dir/"
+          cp server/systemd/magicpassword-sync.service "$dir/"
+          tar -C "${RUNNER_TEMP}" -czf "$dir-linux-x64.tar.gz" "$(basename "$dir")"
+
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          name: server-release
+          if-no-files-found: error
+          path: ${{ runner.temp }}/magicpassword-sync-*-linux-x64.tar.gz
 
   extension:
     name: extension — typecheck + test + build + package (Chrome + Firefox)
@@ -212,3 +285,79 @@ jobs:
       - name: Lint Firefox
         working-directory: extension
         run: npm run lint:firefox
+
+      # ── Artefacts de publication (tag uniquement) ────────────────────────
+      # magicpassword-<version>-chrome.zip et -firefox.xpi, produits ci-dessus.
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          name: extension-release
+          if-no-files-found: error
+          path: |
+            extension/dist-artifacts/*.zip
+            extension/dist-artifacts/*.xpi
+
+  # Création de la Release GitHub à partir des artefacts des jobs ci-dessus.
+  # Ne s'exécute que si tout le reste est vert, et seulement sur un tag.
+  release:
+    name: release — Release GitHub (tag vX.Y.Z)
+    needs: [docs, core, kdbx-fork, app, server, extension]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist-release
+          merge-multiple: true
+
+      # Les paquets extension portent la version du manifeste ; on les aligne
+      # sur le tag pour que tous les fichiers publiés soient homogènes.
+      - name: Normaliser les noms d'artefacts
+        run: |
+          set -eu
+          shopt -s nullglob
+          cd dist-release
+          tag="${GITHUB_REF_NAME}"
+          for f in magicpassword-*-chrome.zip; do
+            [ "$f" = "magicpassword-${tag}-chrome.zip" ] && continue
+            mv "$f" "magicpassword-${tag}-chrome.zip"
+          done
+          for f in magicpassword-*-firefox.xpi; do
+            [ "$f" = "magicpassword-${tag}-firefox.xpi" ] && continue
+            mv "$f" "magicpassword-${tag}-firefox.xpi"
+          done
+          ls -1
+
+      # Sommes de contrôle à côté des fichiers : `sha256sum -c SHA256SUMS`.
+      # Seulement les fichiers (pas les répertoires d'artefacts décompressés).
+      - name: Sommes de contrôle
+        run: |
+          cd dist-release
+          find . -maxdepth 1 -type f ! -name SHA256SUMS -print0 \
+            | sort -z | xargs -0 sha256sum > SHA256SUMS
+          cat SHA256SUMS
+
+      # `gh` (préinstallé sur les runners) : création, ou mise à jour si la
+      # Release existe déjà (re-run d'un job après correction).
+      - name: Publier la Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          tag="${GITHUB_REF_NAME}"
+          pre=""
+          case "$tag" in
+            *-*) pre="--prerelease" ;;
+          esac
+          if gh release view "$tag" >/dev/null 2>&1; then
+            # `edit` ne connaît pas `--generate-notes` : on ne met à jour que
+            # le titre, la pré-release et les fichiers.
+            gh release upload "$tag" dist-release/* --clobber
+            gh release edit "$tag" --title "$tag" $pre
+          else
+            gh release create "$tag" dist-release/* \
+              --title "$tag" --generate-notes $pre
+          fi
