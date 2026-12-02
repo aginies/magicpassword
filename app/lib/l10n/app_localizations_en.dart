@@ -673,6 +673,66 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get trash => 'Trash';
+
+  @override
+  String trashCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count deleted entries',
+      one: '1 deleted entry',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get trashEmpty => 'Trash is empty';
+
+  @override
+  String get trashEmptyHint =>
+      'Deleted entries appear here. You can restore them or delete them forever.';
+
+  @override
+  String trashWasIn(Object group) {
+    return 'Was in: $group';
+  }
+
+  @override
+  String get trashRestore => 'Restore';
+
+  @override
+  String get trashRestored => 'Entry restored';
+
+  @override
+  String get trashDeleteForever => 'Delete forever';
+
+  @override
+  String trashDeleteForeverConfirm(Object title) {
+    return '“$title” will be deleted forever. This action is irreversible.';
+  }
+
+  @override
+  String get trashDeleted => 'Entry deleted forever';
+
+  @override
+  String get trashEmptyAction => 'Empty trash';
+
+  @override
+  String trashEmptyConfirm(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count entries will be deleted forever.',
+      one: '1 entry will be deleted forever.',
+    );
+    return '$_temp0 This action is irreversible.';
+  }
+
+  @override
+  String get trashEmptied => 'Trash emptied';
+
+  @override
   String get address => 'Address';
 
   @override

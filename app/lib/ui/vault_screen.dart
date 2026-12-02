@@ -6,6 +6,7 @@ import '../l10n/app_localizations.dart';
 import '../state/vault_controller.dart';
 import 'entry_detail_screen.dart';
 import 'entry_edit_screen.dart';
+import 'trash_screen.dart';
 import 'widgets/entry_tile.dart';
 import 'widgets/entry_type_filter.dart';
 import 'widgets/sync_status.dart';
@@ -230,6 +231,19 @@ class _VaultScreenState extends State<VaultScreen> {
         actions: [
           const SyncNowButton(),
           const SyncStatusIndicator(),
+          // Corbeille : les entrées supprimées (restaurables). Le badge
+          // indique le nombre d'entrées en attente (masqué à zéro).
+          IconButton(
+            icon: Badge(
+              isLabelVisible: vault.trashCount > 0,
+              label: Text('${vault.trashCount}'),
+              child: const Icon(Icons.delete_outline),
+            ),
+            tooltip: l10n.trash,
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const TrashScreen()),
+            ),
+          ),
           IconButton(
             icon: const Icon(Icons.lock_outline),
             tooltip: l10n.lock,

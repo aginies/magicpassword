@@ -688,6 +688,66 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
+  String get trash => 'Corbeille';
+
+  @override
+  String trashCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count entrées supprimées',
+      one: '1 entrée supprimée',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get trashEmpty => 'Corbeille vide';
+
+  @override
+  String get trashEmptyHint =>
+      'Les entrées supprimées apparaissent ici. Vous pouvez les restaurer ou les supprimer définitivement.';
+
+  @override
+  String trashWasIn(Object group) {
+    return 'Était dans : $group';
+  }
+
+  @override
+  String get trashRestore => 'Restaurer';
+
+  @override
+  String get trashRestored => 'Entrée restaurée';
+
+  @override
+  String get trashDeleteForever => 'Supprimer définitivement';
+
+  @override
+  String trashDeleteForeverConfirm(Object title) {
+    return '« $title » sera supprimée définitivement. Cette action est irréversible.';
+  }
+
+  @override
+  String get trashDeleted => 'Entrée supprimée définitivement';
+
+  @override
+  String get trashEmptyAction => 'Vider la corbeille';
+
+  @override
+  String trashEmptyConfirm(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count entrées seront supprimées définitivement.',
+      one: '1 entrée sera supprimée définitivement.',
+    );
+    return '$_temp0 Cette action est irréversible.';
+  }
+
+  @override
+  String get trashEmptied => 'Corbeille vidée';
+
+  @override
   String get address => 'Adresse';
 
   @override

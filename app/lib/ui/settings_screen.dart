@@ -13,6 +13,7 @@ import '../sync/sync_format.dart';
 import '../sync/sync_service.dart';
 import 'csv_export.dart';
 import 'import_screen.dart';
+import 'trash_screen.dart';
 import 'widgets/pqc_info.dart';
 
 /// Écran de réglages : apparence (thème, langue), sécurité (biométrie,
@@ -626,6 +627,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<Settings>();
+    final vault = context.watch<VaultController>();
     final l10n = AppLocalizations.of(context);
     final scheme = Theme.of(context).colorScheme;
 
@@ -772,6 +774,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 subtitle: Text(l10n.exportDataHint),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: _exportCsv,
+              ),
+              // Corbeille : les entrées supprimées, à restaurer ou supprimer
+              // définitivement (compte identique au badge de l'écran principal).
+              ListTile(
+                leading: const Icon(Icons.delete_outline),
+                title: Text(l10n.trash),
+                subtitle: Text(
+                  vault.trashCount > 0
+                      ? l10n.trashCount(vault.trashCount)
+                      : l10n.trashEmpty,
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const TrashScreen()),
+                ),
               ),
             ],
           ),
