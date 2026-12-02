@@ -14,9 +14,15 @@ import 'sync_client.dart';
 /// Le sync opère sur le **blob chiffré** (enveloppe MPQ1), pas sur le contenu :
 /// - [pullIfNeeded] / [pullNow] : remplacent le fichier local si le serveur est
 ///   plus récent (avant le déverrouillage, aucun mot de passe maître requis) ;
-/// - [pushAfterSave] : pousse le blob après chaque sauvegarde locale ; à la
-///   connexion, le coffre local est aussi poussé si le serveur n'a rien de
-///   plus récent (premier appareil connecté).
+/// - [pushAfterSave] : pousse le blob **immédiatement après chaque sauvegarde
+///   locale** ; à la connexion, le coffre local est aussi poussé si le serveur
+///   n'a rien de plus récent (premier appareil connecté).
+///
+/// La minuterie de synchro automatique ne fait que des **pulls** — jamais de
+/// push périodique. Seul un push déclenché par une sauvegarde mais **échoué**
+/// (hors ligne, timeout) est rejoué au tick suivant / au retour au premier
+/// plan : toute modification finit par atteindre le serveur sans attendre la
+/// prochaine édition. Voir [_pullThenRetryPush].
 ///
 /// État persisté (SharedPreferences) : `sync.serverUrl`, `sync.email`,
 /// `sync.version`, `sync.timestamp`, `sync.token`, et la dernière
@@ -74,6 +80,12 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   String? _error;
   bool _serverNewer = false;
 
+  /// Un push déclenché par une sauvegarde a échoué (réseau, session expirée) :
+  /// le blob local n'est pas sur le serveur. Rejoué au prochain tick / retour
+  /// au premier plan (après le pull), puis effacé dès qu'un push aboutit ou
+  /// qu'un pull remplace le local.
+  bool _pushPending = false;
+
   // --- synchro automatique -------------------------------------------------
 
   /// État de verrouillage du coffre, communiqué par l'app via [setVaultUnlocked].
@@ -122,6 +134,10 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Le serveur a une version plus récente que le local (conflit non résolu).
   bool get serverHasNewer => _serverNewer;
+
+  /// Une modification locale attend d'être poussée (push échoué, en attente
+  /// de rejouabilité). `false` dès que le serveur a la dernière version.
+  bool get pushPending => _pushPending;
 
   /// Synchro automatique activée (défaut : oui).
   bool get autoSyncEnabled => _prefs.getBool(_kAutoSync) ?? true;
@@ -198,13 +214,25 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     _autoSyncTimer = null;
   }
 
-  /// Tick de la minuterie : tire un coffre serveur plus récent, sans rien
-  /// d'autre (les push ont lieu après chaque sauvegarde locale). Gardes-fous :
-  /// synchro auto activée, session active, coffre déverrouillé, rien d'autre en
-  /// cours.
+  /// Tick de la minuterie : **pull** d'un coffre serveur plus récent, puis
+  /// rejeu d'un push de sauvegarde échoué le cas échéant (jamais de push
+  /// périodique : les push appartiennent aux sauvegardes, le tick ne fait
+  /// qu'achever celui qui n'a pas pu partir). Gardes-fous : synchro auto
+  /// activée, session active, coffre déverrouillé, rien d'autre en cours.
   void _autoSyncTick() {
     if (!autoSyncEnabled || !isAuthenticated || _busy || !_vaultUnlocked) return;
-    unawaited(pullIfNeeded(blocking: false));
+    unawaited(_pullThenRetryPush());
+  }
+
+  /// Pull d'abord ; si rien n'a remplacé le local et qu'un push de sauvegarde
+  /// est en attente (échec réseau précédent), le rejouer. C'est le seul
+  /// « push » de la synchro automatique — il achève une sauvegarde, il ne
+  /// pousse jamais rien de neuf périodiquement.
+  Future<void> _pullThenRetryPush() async {
+    final pulled = await pullIfNeeded(blocking: false);
+    if (!pulled && _pushPending && isAuthenticated && !_busy) {
+      await pushLocalVault();
+    }
   }
 
   // --- cycle de vie : pull au retour au premier plan -----------------------
@@ -235,8 +263,8 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     final now = DateTime.now().millisecondsSinceEpoch;
     if (now - _lastResumePullAt < _resumePullMinInterval.inMilliseconds) return;
     _lastResumePullAt = now;
-    // pullIfNeeded gère ses propres erreurs (pas de rethrow).
-    pullIfNeeded(blocking: false);
+    // Pull (+ rejeu d'un push échoué) ; gère ses propres erreurs.
+    unawaited(_pullThenRetryPush());
   }
 
   @override
@@ -380,6 +408,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     await _prefs.remove(_kLastSyncAt);
     _error = null;
     _serverNewer = false;
+    _pushPending = false;
     notifyListeners();
   }
 
@@ -471,6 +500,10 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
         await _prefs.setInt(_kTimestamp, remote.timestamp);
         await _prefs.setInt(_kLastSyncAt, DateTime.now().millisecondsSinceEpoch);
         _serverNewer = false;
+        // Le local vient d'être remplacé par le serveur : un push en attente
+        // n'a plus lieu d'être (la version serveur gagne, « la plus récente
+        // gagne »).
+        _pushPending = false;
         // Le fichier local vient d'être remplacé : l'app doit recharger le
         // coffre s'il est déverrouillé (sinon l'UI reste sur les vieilles
         // données et le prochain save écraserait le pull).
@@ -511,9 +544,11 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     await pushAfterSave(Uint8List.fromList(file.readAsBytesSync()));
   }
 
-  /// Après une sauvegarde locale : pousse le blob [blob] (le fichier local a
-  /// déjà été écrit par le contrôleur). En cas de conflit (serveur plus
-  /// récent), ne surcharge pas le local et signale [serverHasNewer].
+  /// Après une sauvegarde locale : pousse le blob [blob] **immédiatement** (le
+  /// fichier local a déjà été écrit par le contrôleur). En cas de conflit
+  /// (serveur plus récent), ne surcharge pas le local et signale
+  /// [serverHasNewer]. En cas d'échec réseau/session, marque [pushPending] :
+  /// le push sera rejoué au prochain tick / retour au premier plan.
   Future<void> pushAfterSave(Uint8List blob) async {
     final client = _client;
     final token = _token;
@@ -533,13 +568,26 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
         await _prefs.setInt(_kTimestamp, result.timestamp);
         await _prefs.setInt(_kLastSyncAt, DateTime.now().millisecondsSinceEpoch);
         _serverNewer = false;
+        _pushPending = false;
         _error = null;
       } on SyncConflictException {
         // Le serveur a une version plus récente : on ne surcharge pas le local.
+        // La résolution est un pull (qui effacera pushPending en remplaçant le
+        // local) — pas un rejeu du push.
         _serverNewer = true;
+        _pushPending = false;
       }
       notifyListeners();
+    } on SyncAuthException catch (e) {
+      // Jeton expiré : même traitement que le pull — session perdue, config
+      // conservée. Le push reste en attente : la reconnexion poussera le local.
+      await _clearSession();
+      _pushPending = true;
+      _error = e.message;
+      notifyListeners();
     } on SyncException catch (e) {
+      // Réseau/timeout : la modification n'est pas sur le serveur → à rejouer.
+      _pushPending = true;
       _error = e.message;
       notifyListeners();
     } finally {
@@ -563,6 +611,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
         await _prefs.setInt(_kTimestamp, remote.timestamp);
         await _prefs.setInt(_kLastSyncAt, DateTime.now().millisecondsSinceEpoch);
         _serverNewer = false;
+        _pushPending = false;
         _error = null;
         // Voir pullIfNeeded : recharge le coffre déverrouillé côté app.
         await onLocalReplaced?.call();
