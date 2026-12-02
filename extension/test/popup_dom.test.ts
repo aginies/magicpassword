@@ -103,6 +103,8 @@ interface Env {
   storage: Record<string, unknown>;
   /** Messages envoyés au background (assertable : CLIPBOARD_COPIED…). */
   sent: Array<{ type: string }>;
+  /** URLs passées à `windows.create` (assertable : page de configuration). */
+  windowsCreated: string[];
   run(): void;
 }
 
@@ -128,6 +130,7 @@ function makeEnv(opts: {
   const clipboard: string[] = [];
   const storage: Record<string, unknown> = { ...(opts.storage ?? {}) };
   const sent: Array<{ type: string }> = [];
+  const windowsCreated: string[] = [];
   const noop = () => {};
   // État du coffre côté background : OPEN_VAULT le fait passer à ouvert.
   let open = opts.open;
@@ -194,7 +197,7 @@ function makeEnv(opts: {
       },
       onChanged: { addListener: noop },
     },
-    windows: { create: asyncStub(() => undefined) },
+    windows: { create: asyncStub((o: unknown) => { windowsCreated.push((o as { url?: string })?.url ?? ''); }) },
     commands: { getAll: asyncStub(() => []) },
     i18n: {
       getMessage: () => '',
@@ -227,6 +230,7 @@ function makeEnv(opts: {
     clipboard,
     storage,
     sent,
+    windowsCreated,
     run(): void {
       const sandbox: Record<string, unknown> = {
         window: windowStub,
@@ -607,6 +611,28 @@ async function main(): Promise<void> {
     check(
       'liste principale complète (2 entrées)',
       env.document.querySelectorAll('#entryList .entry').length === 2,
+    );
+  }
+
+  // ── 9. Mode en ligne non configuré : configuration accessible au verrouillage ──
+  console.log('mode en ligne non configuré :');
+  {
+    const env = makeEnv({ view: 'popup', entries: [], open: false, vaultSource: 'online' });
+    env.run();
+    await tick();
+    check('formulaire en ligne affiché', env.document.getElementById('onlineBox').hidden === false);
+    check('hint « non configuré » visible', env.document.getElementById('onlineNotConfigured').hidden === false);
+    const btn = env.document.getElementById('onlineConfigBtn');
+    check(
+      'bouton de configuration présent dans la vue verrouillée',
+      !!btn && btn.closest('#onlineNotConfigured') !== null,
+    );
+    btn.dispatchEvent(new env.window.Event('click', { bubbles: true }));
+    await tick();
+    check(
+      'clic → ouvre la page de configuration',
+      env.windowsCreated.some((u) => u.includes('welcome.html')),
+      JSON.stringify(env.windowsCreated),
     );
   }
 

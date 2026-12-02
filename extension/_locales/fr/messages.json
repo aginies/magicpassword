@@ -55,6 +55,10 @@
   "openConfig": {
     "message": "Configuration"
   },
+  "configureServer": {
+    "message": "⚙️ Configurer le serveur",
+    "description": "Bouton du popup verrouillé, mode en ligne non configuré."
+  },
   "serverUrl": {
     "message": "Adresse du serveur"
   },
