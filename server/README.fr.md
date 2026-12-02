@@ -37,9 +37,9 @@ une unité durcie prête à installer : compte système `magicpassword` dédié,
 bac à sable (`ProtectSystem=strict`, filtre d'appels système, aucun privilège).
 
 Les étapes d'installation sont dans [INSTALL.fr.md](../INSTALL.fr.md). Les
-réglages propres à la machine vont dans un drop-in systemd
-(`sudo systemctl edit magicpassword-sync`, en réécrivant `ExecStart=`) plutôt
-que dans l'unité, pour que les mises à jour ne les écrasent jamais.
+réglages propres à la machine vont dans `/etc/default/magicpassword-sync`
+(mêmes variables `PORT`, `DB_PATH`, `STALE_DAYS`) plutôt que dans l'unité, pour
+que les mises à jour ne les écrasent jamais.
 
 ## API
 
