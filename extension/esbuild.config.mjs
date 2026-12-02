@@ -13,6 +13,7 @@ import { cpSync, mkdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { argon2BrowserStubPlugin } from './scripts/esbuild-shared.mjs';
+import { filterManifestForBrowser } from './scripts/manifest-filter.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const watch = process.argv.includes('--watch');
@@ -58,13 +59,12 @@ const options = {
 
 async function copyStatic() {
   mkdirSync('dist', { recursive: true });
-  // Manifeste filtré par navigateur (voir `browser` plus haut) : la source
+  // Manifeste filtré par navigateur (scripts/manifest-filter.mjs) : la source
   // unique reste manifest.json, les tests la lisent telle quelle.
-  const manifest = JSON.parse(readFileSync('manifest.json', 'utf8'));
-  if (browser === 'firefox') {
-    manifest.permissions = manifest.permissions.filter((p) => p !== 'offscreen');
-    delete manifest.background.service_worker;
-  }
+  const manifest = filterManifestForBrowser(
+    JSON.parse(readFileSync('manifest.json', 'utf8')),
+    browser,
+  );
   writeFileSync(join('dist', 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
   cpSync('popup.html', join('dist', 'popup.html'));
   cpSync('welcome.html', join('dist', 'welcome.html'));
