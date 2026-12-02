@@ -1,12 +1,11 @@
-import 'dart:io' show Platform;
-
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:local_auth/local_auth.dart';
 import 'package:provider/provider.dart';
 
 import '../app_version.dart';
 import '../l10n/app_localizations.dart';
+import '../platform/biometric_backend.dart';
+import '../platform/biometric_factory.dart';
 import '../state/settings.dart';
 import '../state/vault_controller.dart';
 
@@ -26,38 +25,42 @@ class _UnlockScreenState extends State<UnlockScreen> {
 
   bool _isCreating = false;
   bool _vaultExists = false;
-  bool _biometricAvailable = false;
+  BiometricAvailability _biometricAvailability =
+      BiometricAvailability.unavailable;
   bool _obscure = true;
   bool _busy = false;
   String? _error;
 
+  /// Indice de position du doigt (fprintd), affiché pendant l'authentification.
+  String? _hint;
+
   static const _storage = FlutterSecureStorage();
+
+  /// Backend biométrique de la plateforme (fprintd sur Linux, local_auth
+  /// ailleurs). Créé une fois ; `cancel()` est appelé dans `dispose()`.
+  late final BiometricBackend _biometric;
 
   @override
   void initState() {
     super.initState();
+    _biometric = createBiometricBackend();
     _init();
   }
 
   Future<void> _init() async {
     final exists = await VaultController.vaultExists();
-    bool bio = false;
-    try {
-      final la = LocalAuthentication();
-      bio = await la.canCheckBiometrics;
-    } catch (_) {
-      bio = false;
-    }
+    final availability = await _biometric.availability();
     if (!mounted) return;
     setState(() {
       _vaultExists = exists;
       _isCreating = !exists;
-      _biometricAvailable = bio;
+      _biometricAvailability = availability;
     });
   }
 
   @override
   void dispose() {
+    _biometric.cancel();
     _passwordCtrl.dispose();
     _confirmCtrl.dispose();
     super.dispose();
@@ -103,35 +106,45 @@ class _UnlockScreenState extends State<UnlockScreen> {
 
   Future<void> _biometricUnlock() async {
     final vault = context.read<VaultController>();
-    final la = LocalAuthentication();
     final l10n = AppLocalizations.of(context);
 
     setState(() {
       _busy = true;
       _error = null;
+      // Indice initial (fprintd) : le lecteur n'émet de statut que quand
+      // le doigt est posé.
+      _hint = l10n.fprintPlacingFinger;
     });
 
     try {
-      final ok = await la.authenticate(
-        localizedReason: l10n.biometricReason,
-        // Windows Hello ne supporte pas biometricOnly (le plugin lève
-        // UnsupportedError) : le PIN peut servir de repli — comportement de
-        // la plateforme. Biométrie stricte ailleurs (Android/iOS/macOS).
-        biometricOnly: !Platform.isWindows,
+      final result = await _biometric.authenticate(
+        reason: l10n.biometricReason,
+        onHint: (hint) {
+          if (mounted) setState(() => _hint = _hintText(hint, l10n));
+        },
       );
-      if (!ok) {
-        if (mounted) setState(() => _error = l10n.biometricDenied);
+      if (result != BiometricResult.success) {
+        if (mounted) {
+          setState(() {
+            _hint = null;
+            _error = _biometricErrorMessage(result, l10n);
+          });
+        }
         return;
       }
       final stored = await _storage.read(key: 'master_password');
       if (stored == null) {
         if (mounted) {
-          setState(() => _error = l10n.biometricNoPassword);
+          setState(() {
+            _hint = null;
+            _error = l10n.biometricNoPassword;
+          });
         }
         return;
       }
       await vault.unlock(stored);
       if (vault.isUnlocked && mounted) {
+        _hint = null;
         _passwordCtrl.clear();
       }
     } on Exception catch (e) {
@@ -139,6 +152,79 @@ class _UnlockScreenState extends State<UnlockScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Bouton biométrique : déblocage si prêt, sinon dialogue d'enregistrement
+  /// (aucune empreinte enregistrée sur Linux).
+  void _onBiometricButton() {
+    if (_biometricAvailability == BiometricAvailability.ready) {
+      _biometricUnlock();
+    } else {
+      _showEnrollHintDialog();
+    }
+  }
+
+  /// Texte localisé d'un statut non terminal de fprintd (position du doigt).
+  String _hintText(String status, AppLocalizations l10n) {
+    return switch (status) {
+      'verify-retry-scan' => l10n.fprintRetryScan,
+      'verify-swipe-too-short' => l10n.fprintSwipeTooShort,
+      'verify-finger-not-centered' => l10n.fprintNotCentered,
+      'verify-remove-and-retry' => l10n.fprintRemoveAndRetry,
+      _ => l10n.fprintPlacingFinger,
+    };
+  }
+
+  /// Message localisé d'un échec biométrique.
+  String _biometricErrorMessage(
+    BiometricResult result,
+    AppLocalizations l10n,
+  ) {
+    return switch (result) {
+      BiometricResult.noMatch => l10n.fprintNoMatch,
+      BiometricResult.noReader => l10n.fprintNoDevice,
+      BiometricResult.busy => l10n.fprintBusy,
+      BiometricResult.denied => l10n.fprintDenied,
+      BiometricResult.deviceError => l10n.fprintDeviceError,
+      // Annulation / timeout / local_auth (échec non caractérisé).
+      _ => l10n.biometricDenied,
+    };
+  }
+
+  /// Dialogue affiché quand aucune empreinte n'est enregistrée (Linux) :
+  /// oriente vers les réglages système, avec un bouton « Revérifier ».
+  Future<void> _showEnrollHintDialog() async {
+    final l10n = AppLocalizations.of(context);
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l10n.fprintEnrollHint),
+        content: SizedBox(
+          width: 320,
+          child: Text(l10n.fprintEnrollWhere),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () async {
+              Navigator.pop(ctx);
+              await _recheckBiometric();
+            },
+            child: Text(l10n.fprintRecheck),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Relance la vérification de disponibilité (après enregistrement d'une
+  /// empreinte dans les réglages système).
+  Future<void> _recheckBiometric() async {
+    final availability = await _biometric.availability();
+    if (mounted) setState(() => _biometricAvailability = availability);
   }
 
   /// Texte localisé du statut d'avancement (clé → chaîne).
@@ -291,13 +377,30 @@ class _UnlockScreenState extends State<UnlockScreen> {
                       ),
                     ),
                     if (_vaultExists &&
-                        _biometricAvailable &&
-                        settings.biometricEnabled) ...[
+                        settings.biometricEnabled &&
+                        _biometricAvailability !=
+                            BiometricAvailability.unavailable) ...[
                       const SizedBox(height: 12),
                       OutlinedButton.icon(
-                        onPressed: _busy ? null : _biometricUnlock,
+                        onPressed: _busy ? null : _onBiometricButton,
                         icon: const Icon(Icons.fingerprint),
-                        label: Text(l10n.biometricUnlock),
+                        label: Text(
+                          _biometricAvailability ==
+                                  BiometricAvailability.ready
+                              ? l10n.biometricUnlock
+                              : l10n.fprintSetup,
+                        ),
+                      ),
+                    ],
+                    // Indice de position du doigt (fprintd) pendant la
+                    // vérification en cours.
+                    if (_busy && _hint != null) ...[
+                      const SizedBox(height: 16),
+                      Text(
+                        _hint!,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
                       ),
                     ],
                     // Statut d'avancement (chargement, déchiffrement, …) :

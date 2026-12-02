@@ -2,10 +2,11 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:local_auth/local_auth.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/app_localizations.dart';
+import '../platform/biometric_backend.dart';
+import '../platform/biometric_factory.dart';
 import '../state/settings.dart';
 import '../state/vault_controller.dart';
 import '../sync/sync_client.dart' show SyncException;
@@ -26,7 +27,12 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  bool _biometricAvailable = false;
+  BiometricAvailability _biometricAvailability =
+      BiometricAvailability.unavailable;
+
+  /// Backend biométrique de la plateforme (fprintd sur Linux, local_auth
+  /// ailleurs) — utilisé pour la vérification de disponibilité.
+  late final BiometricBackend _biometric;
 
   /// Stockage du mot de passe maître pour le déblocage biométrique (même
   /// clé et même stockage que l'écran de déblocage).
@@ -35,15 +41,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
+    _biometric = createBiometricBackend();
     _checkBiometric();
   }
 
   Future<void> _checkBiometric() async {
-    try {
-      final la = LocalAuthentication();
-      final can = await la.canCheckBiometrics;
-      if (mounted) setState(() => _biometricAvailable = can);
-    } catch (_) {}
+    final availability = await _biometric.availability();
+    if (mounted) setState(() => _biometricAvailability = availability);
+  }
+
+  /// Sous-titre de l'interrupteur biométrique.
+  String _biometricSubtitle(AppLocalizations l10n) {
+    return switch (_biometricAvailability) {
+      BiometricAvailability.ready => l10n.biometricHint,
+      BiometricAvailability.notEnrolled => l10n.fprintNotEnrolled,
+      BiometricAvailability.unavailable => l10n.biometricUnavailable,
+    };
   }
 
   List<Widget> _buildSyncTiles(BuildContext context) {
@@ -703,13 +716,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
               SwitchListTile(
                 secondary: const Icon(Icons.fingerprint),
                 title: Text(l10n.biometric),
-                subtitle: Text(
-                  _biometricAvailable
-                      ? l10n.biometricHint
-                      : l10n.biometricUnavailable,
-                ),
-                value: settings.biometricEnabled && _biometricAvailable,
-                onChanged: _biometricAvailable
+                subtitle: Text(_biometricSubtitle(l10n)),
+                value: settings.biometricEnabled &&
+                    _biometricAvailability !=
+                        BiometricAvailability.unavailable,
+                onChanged: _biometricAvailability !=
+                        BiometricAvailability.unavailable
                     ? (v) => settings.biometricEnabled = v
                     : null,
               ),

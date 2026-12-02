@@ -1405,6 +1405,96 @@ abstract class AppLocalizations {
   /// **'Aucun mot de passe stocké pour la biométrie.'**
   String get biometricNoPassword;
 
+  /// No description provided for @fprintNoDevice.
+  ///
+  /// In fr, this message translates to:
+  /// **'Aucun lecteur d\'empreintes détecté.'**
+  String get fprintNoDevice;
+
+  /// No description provided for @fprintNotEnrolled.
+  ///
+  /// In fr, this message translates to:
+  /// **'Aucune empreinte enregistrée.'**
+  String get fprintNotEnrolled;
+
+  /// No description provided for @fprintSetup.
+  ///
+  /// In fr, this message translates to:
+  /// **'Configurer l\'empreinte'**
+  String get fprintSetup;
+
+  /// No description provided for @fprintBusy.
+  ///
+  /// In fr, this message translates to:
+  /// **'Lecteur d\'empreintes occupé.'**
+  String get fprintBusy;
+
+  /// No description provided for @fprintDenied.
+  ///
+  /// In fr, this message translates to:
+  /// **'Accès au lecteur refusé.'**
+  String get fprintDenied;
+
+  /// No description provided for @fprintNoMatch.
+  ///
+  /// In fr, this message translates to:
+  /// **'Empreinte non reconnue.'**
+  String get fprintNoMatch;
+
+  /// No description provided for @fprintDeviceError.
+  ///
+  /// In fr, this message translates to:
+  /// **'Erreur du lecteur d\'empreintes.'**
+  String get fprintDeviceError;
+
+  /// No description provided for @fprintPlacingFinger.
+  ///
+  /// In fr, this message translates to:
+  /// **'Placez votre doigt sur le lecteur…'**
+  String get fprintPlacingFinger;
+
+  /// No description provided for @fprintRetryScan.
+  ///
+  /// In fr, this message translates to:
+  /// **'Veuillez réessayer.'**
+  String get fprintRetryScan;
+
+  /// No description provided for @fprintSwipeTooShort.
+  ///
+  /// In fr, this message translates to:
+  /// **'Balayage trop court, réessayez.'**
+  String get fprintSwipeTooShort;
+
+  /// No description provided for @fprintNotCentered.
+  ///
+  /// In fr, this message translates to:
+  /// **'Doigt mal centré, réessayez.'**
+  String get fprintNotCentered;
+
+  /// No description provided for @fprintRemoveAndRetry.
+  ///
+  /// In fr, this message translates to:
+  /// **'Retirez votre doigt et réessayez.'**
+  String get fprintRemoveAndRetry;
+
+  /// No description provided for @fprintEnrollHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Enregistrez une empreinte dans les paramètres système.'**
+  String get fprintEnrollHint;
+
+  /// No description provided for @fprintEnrollWhere.
+  ///
+  /// In fr, this message translates to:
+  /// **'GNOME : Paramètres → Système → Utilisateurs → Empreinte\nKDE : Configuration du système → Empreinte digitale\nou en terminal : fprintd-enroll [-f doigt]'**
+  String get fprintEnrollWhere;
+
+  /// No description provided for @fprintRecheck.
+  ///
+  /// In fr, this message translates to:
+  /// **'Revérifier'**
+  String get fprintRecheck;
+
   /// No description provided for @strengthVeryWeak.
   ///
   /// In fr, this message translates to:
