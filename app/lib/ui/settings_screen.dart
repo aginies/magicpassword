@@ -641,8 +641,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     final settings = context.watch<Settings>();
     final vault = context.watch<VaultController>();
+    final sync = context.watch<SyncService>();
     final l10n = AppLocalizations.of(context);
     final scheme = Theme.of(context).colorScheme;
+    // Serveur configuré mais session expirée : l'utilisateur doit se
+    // reconnecter. On le signale dans le titre de la section Sync (rouge).
+    final needsReconnect = sync.isConfigured && !sync.isAuthenticated;
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.settings)),
@@ -704,6 +708,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ],
                 ),
               ),
+              SwitchListTile(
+                secondary: const Icon(Icons.contrast),
+                title: Text(l10n.amoled),
+                subtitle: Text(l10n.amoledHint),
+                value: settings.amoled,
+                onChanged: (v) => settings.amoled = v,
+              ),
             ],
           ),
           const SizedBox(height: 12),
@@ -756,15 +767,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _SectionCard(
             title: l10n.sync,
             icon: Icons.cloud_sync_outlined,
+            trailing: needsReconnect
+                ? Text(
+                    l10n.syncNeedReconnect,
+                    style: const TextStyle(
+                      color: Colors.red,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  )
+                : null,
             children: _buildSyncTiles(context),
-          ),
-          const SizedBox(height: 12),
-
-          // PQC (info)
-          _SectionCard(
-            title: l10n.encryptionPqc,
-            icon: Icons.science_outlined,
-            children: const [PqcInfoRows()],
           ),
           const SizedBox(height: 12),
 
@@ -804,6 +817,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
             ],
           ),
+          const SizedBox(height: 12),
+
+          // PQC (info) — en dernier, après les données.
+          _SectionCard(
+            title: l10n.encryptionPqc,
+            icon: Icons.science_outlined,
+            children: const [PqcInfoRows()],
+          ),
           const SizedBox(height: 8),
           Center(
             child: Text(
@@ -825,11 +846,16 @@ class _SectionCard extends StatelessWidget {
     required this.title,
     required this.icon,
     required this.children,
+    this.trailing,
   });
 
   final String title;
   final IconData icon;
   final List<Widget> children;
+
+  /// Contenu facultatif affiché à droite du titre (ex. avertissement
+  /// « se reconnecter » en rouge).
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -847,12 +873,18 @@ class _SectionCard extends StatelessWidget {
                   color: Theme.of(context).colorScheme.primary,
                 ),
                 const SizedBox(width: 8),
-                Text(
-                  title,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+                Flexible(
+                  child: Text(
+                    title,
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
+                if (trailing != null) ...[
+                  const SizedBox(width: 8),
+                  trailing!,
+                ],
               ],
             ),
             const Divider(height: 16),
