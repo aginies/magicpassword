@@ -13,6 +13,12 @@ analyzer:
     # imports `flutter_localizations` ou `material_ui` selon le Flutter — donc
     # les éditer à la main est vain : `gen-l10n` les réécrit au build suivant.
     # Les délégués réellement utilisés sont dans `lib/l10n/delegates.dart`.
+    #
+    # Cet `exclude` ne suffit pas à les mettre à l'abri : ils sont importés par
+    # `delegates.dart`, et l'analyseur visite alors les fichiers exclus. Le vrai
+    # garde-fou est le `header:` de `l10n.yaml`, qui ajoute
+    # `// ignore_for_file: deprecated_member_use` (les SDK ≥ 3.47 déprécient les
+    # `Global*Localizations` copiés de `flutter_localizations`).
     - lib/l10n/app_localizations*.dart
   language:
     strict-casts: true
