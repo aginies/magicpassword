@@ -95,19 +95,28 @@
     /* Section Favoris : repliée par défaut (remplace l'ancien tableau 2FA). */
     .fav-section { margin: 12px 0 0; }
     .fav-section summary {
-      cursor: pointer; font-size: 12px; font-weight: 600; color: var(--muted);
-      padding: 6px 4px; list-style: none; display: flex; align-items: center; gap: 6px;
+      cursor: pointer; font-size: 13px; font-weight: 600; color: var(--text);
+      padding: 6px 4px; list-style: none; display: flex; align-items: center; gap: 8px;
     }
     .fav-section summary::-webkit-details-marker { display: none; }
-    .fav-section summary::before { content: '▸'; font-size: 10px; transition: transform .15s ease; }
-    .fav-section[open] summary::before { transform: rotate(90deg); }
+    .fav-section summary:hover { color: var(--accent); }
+    /* Chevron explicite (16 px, couleur d'accent) : le marqueur natif et un
+       simple glyphe ▸ 10 px étaient trop petits pour être vus. */
+    .fav-chevron {
+      flex: none; width: 16px; height: 16px; display: block;
+      color: var(--accent); transition: transform .15s ease;
+    }
+    .fav-section[open] .fav-chevron { transform: rotate(90deg); }
     .fav-section .list { margin-top: 8px; max-height: 200px; }
     /* Code 2FA dans l'entrée : code courant + compte à rebours, clic pour copier. */
+    /* Code 2FA : ligne dédiée sous l'entrée, pleine largeur — lisible et
+       facile à cliquer, au lieu d'être coincé entre infos et boutons. */
     .totp-code {
-      flex: none; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 12px; font-weight: 700; letter-spacing: 1px; color: var(--ok);
+      display: block; width: 100%; margin-top: 8px; text-align: center;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 14px; font-weight: 700; letter-spacing: 1px; color: var(--ok);
       background: var(--panel-2); border: none; border-radius: 6px;
-      padding: 5px 8px; cursor: pointer; white-space: nowrap;
+      padding: 7px 10px; cursor: pointer; white-space: nowrap;
     }
     .totp-code:hover { background: #475569; }
     .totp-code.copied { background: var(--ok); color: #052e1b; }
@@ -139,14 +148,23 @@
     .autofill-quick input { accent-color: var(--accent); margin: 0; }
     .list { list-style: none; margin: 12px 0 0; padding: 0; max-height: 340px; overflow-y: auto; }
     .entry {
-      display: flex; align-items: center; gap: 10px;
       padding: 10px 12px; border-radius: 8px; background: var(--panel);
       margin-bottom: 8px;
     }
+    /* Ligne principale : icône de type, infos, boutons de copie. Le code 2FA
+       éventuel vit sur une ligne dédiée en dessous (voir .totp-code). */
+    .entry-main { display: flex; align-items: center; gap: 10px; }
     .entry .info { flex: 1; min-width: 0; }
     .entry .title { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .entry .user { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .entry .group { font-size: 11px; color: var(--muted); opacity: .8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* Favoris dépliés : fond chaud (teinte ambre, écho de l'étoile ★) pour
+       les distinguer des entrées classiques. Placé avant les règles
+       .totp-code/.copy-btn : leurs états « copied » (spécificité égale,
+       plus tard dans la feuille) gardent la main. */
+    .fav-section .entry { background: #2b2a20; }
+    .fav-section .totp-code, .fav-section .copy-btn { background: #3d3b2b; }
+    .fav-section .totp-code:hover, .fav-section .copy-btn:hover { background: #4c4a36; }
     .entry .type { flex: none; }
     .entry .fav { color: #fbbf24; font-size: 12px; }
     .copy-btn {
@@ -249,7 +267,10 @@
       <!-- Favoris : section repliée en haut (remplace l'ancien tableau 2FA).
            Le code 2FA de chaque entrée s'affiche dans l'entrée elle-même. -->
       <details id="favSection" class="fav-section" hidden>
-        <summary data-i18n="favorites">Favoris</summary>
+        <summary>
+          <svg class="fav-chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span data-i18n="favorites">Favoris</span>
+        </summary>
         <ul id="favList" class="list"></ul>
       </details>
       <ul id="entryList" class="list"></ul>
