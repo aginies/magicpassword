@@ -259,7 +259,10 @@
 
       <!-- Mode en ligne : connexion au serveur + mot de passe maître. -->
       <div id="onlineBox" hidden>
-        <p id="onlineNotConfigured" class="hint" hidden data-i18n="onlineNotConfigured">Serveur non configuré. Ouvrez la configuration (⚙️) pour renseigner l'adresse du serveur et l'email.</p>
+        <div id="onlineNotConfigured" hidden>
+          <p class="hint" data-i18n="onlineNotConfigured">Serveur non configuré. Ouvrez la configuration (⚙️) pour renseigner l'adresse du serveur et l'email.</p>
+          <button id="onlineConfigBtn" class="primary-btn" data-i18n="configureServer">⚙️ Configurer le serveur</button>
+        </div>
         <div id="onlineConfigured">
           <label for="onlineServerUrl" data-i18n="serverUrl">Adresse du serveur</label>
           <input type="text" id="onlineServerUrl" readonly class="readonly">

@@ -92,6 +92,7 @@ const onlineServerField = $('onlineServerField');
 const onlineServerPassword = $('onlineServerPassword') as HTMLInputElement;
 const onlineMasterPassword = $('onlineMasterPassword') as HTMLInputElement;
 const onlineUnlockBtn = $('onlineUnlockBtn') as HTMLButtonElement;
+const onlineConfigBtn = $('onlineConfigBtn') as HTMLButtonElement;
 const configBtn = $('configBtn') as HTMLButtonElement;
 const errorBox = $('error');
 const vaultName = $('vaultName');
@@ -711,6 +712,9 @@ modeOnlineBtn.addEventListener('click', () => void setMode('online'));
 openBtn.addEventListener('click', openVault);
 openWindowBtn.addEventListener('click', () => void openVaultWindow());
 onlineUnlockBtn.addEventListener('click', onlineUnlock);
+// Serveur non configuré : la configuration doit être accessible ICI (vue
+// verrouillée) — le bouton ⚙️ de l'en-tête n'existe qu'une fois déverrouillé.
+onlineConfigBtn.addEventListener('click', () => void openConfig());
 configBtn.addEventListener('click', () => void openConfig());
 passwordInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') void openVault();

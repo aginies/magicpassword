@@ -53,6 +53,10 @@
   "openConfig": {
     "message": "Settings"
   },
+  "configureServer": {
+    "message": "⚙️ Configure the server",
+    "description": "Button in the locked popup, online mode not configured."
+  },
   "serverUrl": {
     "message": "Server address"
   },

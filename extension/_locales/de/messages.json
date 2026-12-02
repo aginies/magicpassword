@@ -53,6 +53,10 @@
   "openConfig": {
     "message": "Einstellungen"
   },
+  "configureServer": {
+    "message": "⚙️ Server konfigurieren",
+    "description": "Schaltfläche im gesperrten Popup, Online-Modus nicht konfiguriert."
+  },
   "serverUrl": {
     "message": "Serveradresse"
   },
