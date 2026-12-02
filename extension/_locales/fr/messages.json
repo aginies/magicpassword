@@ -148,6 +148,12 @@
   "noMatchForSite": {
     "message": "Aucune entrée pour ce site."
   },
+  "searchEntries": {
+    "message": "Rechercher une entrée…"
+  },
+  "noSearchResult": {
+    "message": "Aucune entrée ne correspond."
+  },
   "badgeFilled": {
     "message": "Rempli"
   }

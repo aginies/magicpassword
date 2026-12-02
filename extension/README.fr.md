@@ -77,6 +77,15 @@ ci-dessous.
   mot de passe en clair), le reste derrière un bouton *« Afficher toutes les
   entrées (n) »*. Sans correspondance, le panneau affiche *« Aucune entrée pour
   ce site »* — la liste ne cache jamais silencieusement le contenu du coffre.
+- **Recherche** (`src/search.ts`) : le panneau s'ouvre avec un champ focalisé,
+  donc on tape directement. Les termes portent sur le titre, l'identifiant,
+  l'URL, les tags et le chemin de groupe — jamais le mot de passe — sans tenir
+  compte de la casse **ni des accents** (`cafe` trouve *Café de la Gare*), et
+  plusieurs termes séparés par des espaces doivent tous correspondre
+  (`git ali` → *GitHub / alice*). La recherche porte sur **toutes** les entrées,
+  y compris celles encore repliées derrière « Afficher toutes les entrées ».
+  `↑`/`↓` surlignent, `Entrée` remplit la correspondance surlignée (ou la
+  première), `Échap` referme. La liste du popup utilise le même filtre.
 - **Remplissage** : setter natif + événements `input`/`change`, donc les champs
   contrôlés par React/Vue/Angular acceptent la valeur. Un champ déjà saisi n'est
   jamais écrasé.

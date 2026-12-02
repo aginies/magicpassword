@@ -146,6 +146,12 @@
   "noMatchForSite": {
     "message": "Kein Eintrag für diese Seite."
   },
+  "searchEntries": {
+    "message": "Eintrag suchen…"
+  },
+  "noSearchResult": {
+    "message": "Kein passender Eintrag."
+  },
   "badgeFilled": {
     "message": "Ausgefüllt"
   }

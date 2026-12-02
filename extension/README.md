@@ -74,6 +74,14 @@ below.
   matches an `http` page — no password over plaintext), the rest behind a
   *“Show all entries (n)”* button. With no match the panel says *“No entry for
   this site”* — the list never silently hides what the vault holds.
+- **Search** (`src/search.ts`): the panel opens with a focused field, so you can
+  type straight away. Terms are matched against title, username, URL, tags and
+  group path — not the password — ignoring case **and accents** (`cafe` finds
+  *Café de la Gare*), with several space-separated terms required to all match
+  (`git ali` → *GitHub / alice*). Typing searches **every** entry, including the
+  ones still collapsed behind “Show all entries”. `↑`/`↓` highlight, `Enter`
+  fills the highlighted (or first) match, `Esc` closes. The popup list uses the
+  same filter.
 - **Fill**: native value setter + `input`/`change` events, so React/Vue/Angular
   controlled inputs accept the value. A field you already typed in is never
   overwritten.
