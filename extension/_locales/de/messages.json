@@ -134,6 +134,10 @@
   "autofillOnLoad": {
     "message": "Beim Öffnen der Seite automatisch ausfüllen"
   },
+  "autofillShort": {
+    "message": "Auto-Ausfüllen",
+    "description": "Kompakte Checkbox rechts neben dem Tresornamen (entsperrtes Popup)."
+  },
   "autofillWarning": {
     "message": "⚠️ Der Eintrag, dessen URL zur Seite passt, wird ohne Klick ausgefüllt, sobald das Formular erscheint. Nur für vertrauenswürdige Seiten gedacht."
   },

@@ -128,7 +128,15 @@
       font-size: 13px; color: var(--muted); margin-bottom: 8px;
       display: flex; align-items: center; gap: 6px;
     }
-    .vault-name .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+    .vault-name .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
+    .vault-name #vaultName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    /* Case « remplissage auto » à droite du nom du coffre (accès rapide,
+       synchronisée avec la case des réglages plus bas). */
+    .autofill-quick {
+      display: flex; align-items: center; gap: 5px; margin: 0;
+      font-size: 11px; color: var(--muted); cursor: pointer; white-space: nowrap;
+    }
+    .autofill-quick input { accent-color: var(--accent); margin: 0; }
     .list { list-style: none; margin: 12px 0 0; padding: 0; max-height: 340px; overflow-y: auto; }
     .entry {
       display: flex; align-items: center; gap: 10px;
@@ -229,7 +237,13 @@
 
     <!-- Vue déverrouillé -->
     <section id="unlockedView" hidden>
-      <div class="vault-name"><span class="dot"></span><span id="vaultName"></span></div>
+      <div class="vault-name">
+        <span class="dot"></span><span id="vaultName"></span>
+        <label class="autofill-quick" data-i18n-title="autofillOnLoad">
+          <input type="checkbox" id="autofillQuickChk">
+          <span data-i18n="autofillShort">Remplissage auto</span>
+        </label>
+      </div>
       <input type="search" id="searchInput" data-i18n-placeholder="searchPlaceholder" placeholder="Rechercher (titre, utilisateur, URL)…">
       <button id="generateBtn" class="gen-btn" data-i18n="generatePassword">🔐 Générer un mot de passe</button>
       <!-- Favoris : section repliée en haut (remplace l'ancien tableau 2FA).
