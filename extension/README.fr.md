@@ -8,8 +8,11 @@ automatiquement** sur les pages web.
 
 Le code est **multi-navigateurs** grâce au `webextension-polyfill` (API
 `browser.*` basée sur les Promesses) : le même bundle JS fonctionne dans
-Chrome et Firefox, et le manifeste déclare à la fois `background.scripts`
-(Firefox) et `background.service_worker` (Chrome), comme recommandé par MDN.
+Chrome et Firefox. Le manifeste source déclare à la fois `background.scripts`
+(Firefox) et `background.service_worker` (Chrome), comme recommandé par MDN ;
+le build copie dans `dist/` un **manifeste filtré par navigateur** (`--firefox`
+retire la permission Chrome `offscreen` et `service_worker`, qui font des
+warnings côté Firefox).
 
 ## Architecture
 
@@ -29,12 +32,22 @@ Chrome et Firefox, et le manifeste déclare à la fois `background.scripts`
 - **Background** (service worker) : seul à ouvrir le coffre et à détenir les
   entrées déchiffrées. Elles vivent dans `chrome.storage.session` (mémoire,
   purgée à la fermeture du navigateur) avec un **auto-lock après 5 min**
-  d'inactivité. Le mot de passe maître n'est **jamais persisté**.
+  d'inactivité utilisateur, appliqué par une alarme `vault-lock` (survit aux
+  arrêts du service worker ; l'activité passive d'une page ne le reporte
+  jamais). Le mot de passe maître n'est **jamais persisté**.
+  `GET_ENTRIES` venu d'un content script est **filtré sur l'URL de la frame
+  émettrice** (`sender.url`) : une page ne reçoit passivement que ses propres
+  entrées ; la liste complète exige une action explicite (`GET_ALL_ENTRIES` :
+  « Afficher toutes les entrées » ou recherche dans le panneau). Le raccourci
+  de remplissage diffuse une offre sans secret (`FILL_OFFER`) et n'envoie
+  l'entrée qu'à la frame qui l'accepte, après revalidation de son URL.
 - **Popup** : le popup de la barre d'outils ne peut PAS ouvrir de sélecteur de
   fichiers (le navigateur le referme dès que la boîte de dialogue native prend
   le focus → le fichier choisi est perdu). Il ne fait donc que : déverrouiller
-  en un clic un coffre mémorisé, ouvrir la fenêtre ci-dessous, puis
-  naviguer/rechercher les entrées et copier utilisateur/mot de passe.
+  un coffre mémorisé (copie du fichier conservée, mot de passe redemandé),
+  ouvrir la fenêtre ci-dessous, puis naviguer/rechercher les entrées et copier
+  utilisateur/mot de passe. Les secrets copiés sont effacés du presse-papiers
+  après 45 s (alarme + document offscreen sur Chrome, page de fond sur Firefox).
 - **Fenêtre d'ouverture** (`popup.html?view=window`, même document, ouverte par
   `windows.create({type: 'popup'})`) : le formulaire fichier + mot de passe.
   Le choix du `.mpvault` s'y fait, là où rien ne se referme sous les doigts.
@@ -148,8 +161,9 @@ ci-dessous.
 
 ```bash
 npm install
-npm run build        # → dist/ (manifest + scripts + _locales + icons)
-npm run watch        # build en continu
+npm run build        # → dist/ pour Chrome (manifeste + scripts + _locales + icônes)
+npm run build:firefox # → dist/ pour Firefox (manifeste sans les clés Chrome)
+npm run watch        # build en continu (Chrome ; watch:firefox pour Firefox)
 npm run icons        # redimensionne l'icône de l'app (../icon.png) → icon-{16,32,48,128}.png
 npm test             # tests url_match + totp + search + autofill + content DOM + i18n + interop
 npm run typecheck    # tsc (src + tests)
@@ -219,11 +233,22 @@ présent, `welcome.html` bundlé (`welcome.js`) et copié dans `dist/`, ouvert �
 l'installation seulement, et toutes ses clés `data-i18n` traduites dans toutes
 les langues.
 
-### Warning de lint connu
+### Manifeste par navigateur & lint
 
-`npm run lint:firefox` rapporte un warning, `BACKGROUND_SERVICE_WORKER_IGNORED` :
-`background.service_worker` est une clé Chrome que **Firefox ignore** — c'est
-volontaire, et `background.scripts` fournit le comportement Firefox. Erreurs : 0.
+Le `manifest.json` source déclare les deux mondes, mais chaque navigateur
+rejette en warning les clés de l'autre : Firefox refuse la permission Chrome
+`offscreen` (effacement du presse-papiers sans focus) et ignore
+`background.service_worker`. Le build filtre donc le manifeste copié dans
+`dist/` :
+
+- `node esbuild.config.mjs` (défaut, Chrome) : manifeste tel quel — Chrome
+  ≥ 121 ignore silencieusement `background.scripts`.
+- `node esbuild.config.mjs --firefox` : retire `offscreen` et
+  `background.service_worker`. Firefox efface le presse-papiers depuis sa
+  page de fond (pas besoin de l'API offscreen).
+
+`npm run lint:firefox` construit d'abord la variante Firefox, puis lint :
+**0 erreur, 0 warning**.
 
 ### Empaquetage pour les stores
 
@@ -239,7 +264,7 @@ depuis le `manifest.json`. `dist-artifacts/` est ignoré par git.
 
 ## Charger l'extension (mode développeur)
 
-1. `npm run build` (génère `dist/`)
+1. `npm run build` (Chrome) ou `npm run build:firefox` (Firefox) — génère `dist/`
 
 **Chrome**
 2. Ouvrir `chrome://extensions` → activer le **Mode développeur**.
@@ -253,14 +278,26 @@ depuis le `manifest.json`. `dist-artifacts/` est ignoré par git.
 
 4. Cliquer sur l'icône de l'extension → **« Ouvrir un coffre… »** ouvre une
    petite fenêtre où choisir le `.mpvault` et saisir le mot de passe (cocher
-   « Mémoriser ce coffre » pour un déverrouillage en un clic ensuite).
+   « Mémoriser le fichier du coffre » pour ne plus avoir à le re-sélectionner
+   ensuite — le mot de passe maître reste redemandé à chaque ouverture, il
+   n'est jamais stocké).
 
 ## Sécurité
 
 - Le mot de passe maître est utilisé une fois pour ouvrir l'enveloppe, puis
-  jeté (non stocké, non loggué).
+  jeté (non stocké, non loggué). « Mémoriser » ne conserve qu'une copie du
+  **fichier chiffré** ; les mots de passe persistés par les versions ≤ 0.6
+  sont effacés à la mise à jour.
 - Les entrées déchiffrées sont en `chrome.storage.session` (mémoire seule) et
-  verrouillées après 5 min d'inactivité ou via le bouton « Verrouiller ».
+  verrouillées après 5 min d'inactivité utilisateur (alarme) ou via le bouton
+  « Verrouiller ». L'activité passive d'une page (mutations DOM) ne prolonge
+  jamais le déverrouillage.
+- Exposition minimale : un content script ne reçoit que les entrées
+  correspondant à l'URL de sa propre frame ; le coffre complet ne transite que
+  sur action explicite, et le raccourci de remplissage n'envoie le mot de passe
+  qu'à une seule frame validée — jamais diffusé aux iframes tierces.
+- Les mots de passe / codes TOTP copiés sont effacés du presse-papiers après
+  45 s.
 - Le remplissage s'effectue localement dans la page ; les entrées transitent
   uniquement entre l'extension et elle-même (`chrome.runtime`), jamais sur le
   réseau.

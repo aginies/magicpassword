@@ -6,13 +6,15 @@
   "description": "Extension navigateur MagicPassword (MV3) — lit le coffre PQC + KDBX4 et remplit les formulaires",
   "scripts": {
     "build": "node esbuild.config.mjs",
+    "build:firefox": "node esbuild.config.mjs --firefox",
     "watch": "node esbuild.config.mjs --watch",
+    "watch:firefox": "node esbuild.config.mjs --watch --firefox",
     "icons": "bash scripts/icons.sh",
     "test": "tsx test/url_match.test.ts && tsx test/totp.test.ts && tsx test/search.test.ts && tsx test/autofill.test.ts && tsx test/content_dom.test.ts && tsx test/popup_dom.test.ts && tsx test/i18n.test.ts && tsx test/manifest_csp.test.ts && tsx test/manifest_action.test.ts && tsx test/manifest_version.test.ts && tsx test/argon2_loader.test.ts && tsx test/interop.test.ts",
     "typecheck": "node scripts/generate-wasm-b64.mjs && tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
-    "lint:firefox": "web-ext lint --source-dir dist",
+    "lint:firefox": "node esbuild.config.mjs --firefox && web-ext lint --source-dir dist",
     "package:chrome": "PROD=1 node esbuild.config.mjs && V=$(node -p \"require('./manifest.json').version\") && mkdir -p dist-artifacts && rm -f dist-artifacts/magicpassword-$V-chrome.zip && (cd dist && zip -r -q ../dist-artifacts/magicpassword-$V-chrome.zip .) && echo \"✓ dist-artifacts/magicpassword-$V-chrome.zip\"",
-    "package:firefox": "PROD=1 node esbuild.config.mjs && V=$(node -p \"require('./manifest.json').version\") && mkdir -p dist-artifacts && web-ext build --source-dir dist --artifacts-dir dist-artifacts --filename magicpassword-$V-firefox.xpi --overwrite-dest",
+    "package:firefox": "PROD=1 node esbuild.config.mjs --firefox && V=$(node -p \"require('./manifest.json').version\") && mkdir -p dist-artifacts && web-ext build --source-dir dist --artifacts-dir dist-artifacts --filename magicpassword-$V-firefox.xpi --overwrite-dest",
     "package": "npm run package:chrome && npm run package:firefox"
   },
   "dependencies": {

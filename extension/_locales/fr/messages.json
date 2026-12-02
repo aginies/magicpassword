@@ -32,10 +32,10 @@
     "message": "Rechercher (titre, utilisateur, URL)…"
   },
   "rememberVault": {
-    "message": "Mémoriser ce coffre (fichier + mot de passe)"
+    "message": "Mémoriser le fichier du coffre (jamais le mot de passe)"
   },
   "rememberWarning": {
-    "message": "⚠️ Le fichier et le mot de passe sont stockés localement dans le navigateur. À n'activer que sur un appareil personnel."
+    "message": "⚠️ Seule une copie du fichier chiffré est conservée localement. Le mot de passe maître n'est jamais enregistré : il sera redemandé à chaque ouverture."
   },
   "unlockVault": {
     "message": "🔓 Déverrouiller"
@@ -44,7 +44,7 @@
     "message": "Oublier ce coffre"
   },
   "rememberedHint": {
-    "message": "Coffre mémorisé — un clic pour rouvrir."
+    "message": "Fichier mémorisé — saisissez le mot de passe maître pour rouvrir."
   },
   "openVaultWindow": {
     "message": "🔓 Ouvrir un coffre…"
@@ -188,8 +188,8 @@
   "favorite": {
     "message": "Favori"
   },
-  "totpSection": {
-    "message": "Codes 2FA"
+  "favorites": {
+    "message": "Favoris"
   },
   "totpCopy": {
     "message": "Copier le code"
@@ -208,5 +208,8 @@
   },
   "badgeDragHint": {
     "message": "Glisser pour déplacer · double-clic pour réinitialiser"
+  },
+  "clipboardHint": {
+    "message": "🧹 Le presse-papiers est effacé 45 secondes après la copie d'un mot de passe ou d'un code."
   }
 }

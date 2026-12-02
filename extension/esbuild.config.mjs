@@ -3,9 +3,10 @@
 // Sortie : dist/ (manifest.json + popup.html + welcome.html copiés, scripts
 // bundlés en IIFE).
 // Usage :
-//   node esbuild.config.mjs           # build (avec sourcemaps, pour dev)
-//   PROD=1 node esbuild.config.mjs    # build production (minifié, SANS sourcemaps)
-//   node esbuild.config.mjs --watch   # watch mode
+//   node esbuild.config.mjs            # build Chrome (avec sourcemaps, pour dev)
+//   node esbuild.config.mjs --firefox  # build Firefox (manifeste épuré)
+//   PROD=1 node esbuild.config.mjs     # build production (minifié, SANS sourcemaps)
+//   node esbuild.config.mjs --watch    # watch mode
 
 import * as esbuild from 'esbuild';
 import { cpSync, mkdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
@@ -16,6 +17,21 @@ import { argon2BrowserStubPlugin } from './scripts/esbuild-shared.mjs';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const watch = process.argv.includes('--watch');
 
+/**
+ * Navigateur cible : `--firefox` (ou BROWSER=firefox), sinon Chrome.
+ *
+ * Le manifeste source déclare les deux mondes (comme recommandé par MDN),
+ * mais chaque navigateur rejette en warning les clés de l'autre :
+ * - Firefox : permission « offscreen » inconnue (API Chrome seule) +
+ *   `background.service_worker` ignoré ;
+ * - Chrome (≥ 121) : `background.scripts` ignoré silencieusement.
+ * Le build Firefox retire donc les clés Chrome du manifeste copié dans dist/.
+ */
+const browser =
+  process.argv.includes('--firefox') || process.env.BROWSER === 'firefox'
+    ? 'firefox'
+    : 'chrome';
+
 /** @type {import('esbuild').BuildOptions} */
 const options = {
   entryPoints: {
@@ -23,6 +39,7 @@ const options = {
     content: 'src/content.ts',
     popup: 'src/popup.ts',
     welcome: 'src/welcome.ts',
+    offscreen: 'src/offscreen.ts',
   },
   bundle: true,
   format: 'iife',
@@ -38,9 +55,18 @@ const options = {
 
 async function copyStatic() {
   mkdirSync('dist', { recursive: true });
-  cpSync('manifest.json', join('dist', 'manifest.json'));
+  // Manifeste filtré par navigateur (voir `browser` plus haut) : la source
+  // unique reste manifest.json, les tests la lisent telle quelle.
+  const manifest = JSON.parse(readFileSync('manifest.json', 'utf8'));
+  if (browser === 'firefox') {
+    manifest.permissions = manifest.permissions.filter((p) => p !== 'offscreen');
+    delete manifest.background.service_worker;
+  }
+  writeFileSync(join('dist', 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
   cpSync('popup.html', join('dist', 'popup.html'));
   cpSync('welcome.html', join('dist', 'welcome.html'));
+  // Document offscreen (Chrome) : effacement du presse-papiers sans focus.
+  cpSync('offscreen.html', join('dist', 'offscreen.html'));
   // Traductions : browser.i18n les lit depuis `_locales/` du paquet installé.
   cpSync('_locales', join('dist', '_locales'), { recursive: true });
   // Icônes du manifeste (`icons` + `action.default_icon`).
@@ -87,5 +113,5 @@ if (watch) {
   generateWasmB64();
   await esbuild.build(options);
   await copyStatic();
-  console.log('✓ build terminé → dist/');
+  console.log(`✓ build terminé → dist/ (${browser})`);
 }

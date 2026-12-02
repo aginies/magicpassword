@@ -313,6 +313,51 @@ const wiring: Array<[boolean, string, string]> = [
     'content : remplissage automatique sans écrasement (seuls les champs vides)',
     'content.ts remplit automatiquement par-dessus un champ déjà renseigné',
   ],
+  // ── Exposition minimale du coffre (revue de sécurité) ──
+  [
+    /case 'GET_ALL_ENTRIES'/.test(background) && /sender\.url/.test(background),
+    'background : GET_ENTRIES filtré par URL de la frame (sender.url), liste complète sur demande explicite',
+    'background.ts renvoie tout le coffre déchiffré à n’importe quelle page sans filtrage',
+  ],
+  [
+    /case 'FILL_ACCEPT'/.test(background) && /sender\.frameId/.test(background),
+    'background : le raccourci n’envoie l’entrée qu’à la frame acceptante (ciblé)',
+    'background.ts diffuse le mot de passe à toutes les frames (iframes tierces incluses)',
+  ],
+  [
+    /type: 'FILL_OFFER',\s*nonce,/.test(background),
+    'background : l’offre FILL_OFFER ne contient aucun secret',
+    'background.ts joint l’entrée (mot de passe) à l’offre diffusée',
+  ],
+  [
+    /case 'FILL_OFFER'/.test(content) && /type: 'FILL_ACCEPT'/.test(content),
+    'content : répond à l’offre par FILL_ACCEPT (frame principale seulement)',
+    'content.ts n’implémente pas le protocole offre/acceptation',
+  ],
+  // ── Auto-lock dur + presse-papiers ──
+  [
+    /alarms\.onAlarm/.test(background) && /'vault-lock'/.test(background),
+    'background : verrouillage dur par alarme (purge même sans requête)',
+    'background.ts ne purge le coffre qu’à la lecture suivante (auto-lock paresseux)',
+  ],
+  [
+    /case 'CLIPBOARD_COPIED'/.test(background) && /'clipboard-clear'/.test(background),
+    'background : effacement différé du presse-papiers après copie d’un secret',
+    'background.ts ne programme pas l’effacement du presse-papiers',
+  ],
+  [
+    !/password/.test(
+      popupTs.match(/type RememberedVault = \{[\s\S]*?\};/)?.[0] ?? 'password',
+    ),
+    'popup : la mémorisation ne persiste jamais le mot de passe maître',
+    'popup.ts stocke le mot de passe en clair dans storage.local',
+  ],
+  [
+    !/"scripting"/.test(readFileSync('manifest.json', 'utf8')) &&
+      /"alarms"/.test(readFileSync('manifest.json', 'utf8')),
+    'manifeste : permission scripting (inutilisée) retirée, alarms déclarée',
+    'manifest.json : permissions incohérentes avec le code',
+  ],
 ];
 
 for (const [condition, success, failure] of wiring) {

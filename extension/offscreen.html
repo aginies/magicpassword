@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>MagicPassword — presse-papiers</title>
+</head>
+<body>
+  <!--
+    Document offscreen (Chrome MV3) : le service worker n'a pas de DOM et
+    `navigator.clipboard` y exige le focus. Ce document, créé avec la raison
+    CLIPBOARD, efface le presse-papiers 45 s après la copie d'un secret.
+    Voir `src/offscreen.ts` et `clearClipboard()` dans `src/background.ts`.
+  -->
+  <script src="offscreen.js"></script>
+</body>
+</html>

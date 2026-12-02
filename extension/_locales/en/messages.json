@@ -30,10 +30,10 @@
     "message": "Search (title, username, URL)…"
   },
   "rememberVault": {
-    "message": "Remember this vault (file + password)"
+    "message": "Remember the vault file (never the password)"
   },
   "rememberWarning": {
-    "message": "⚠️ The file and password are stored locally in the browser. Only enable on a personal device."
+    "message": "⚠️ Only a copy of the encrypted file is kept locally. The master password is never stored: it will be asked again every time you open the vault."
   },
   "unlockVault": {
     "message": "🔓 Unlock"
@@ -42,7 +42,7 @@
     "message": "Forget this vault"
   },
   "rememberedHint": {
-    "message": "Remembered vault — one click to reopen."
+    "message": "File remembered — enter the master password to reopen."
   },
   "openVaultWindow": {
     "message": "🔓 Open a vault…"
@@ -186,8 +186,8 @@
   "favorite": {
     "message": "Favorite"
   },
-  "totpSection": {
-    "message": "2FA codes"
+  "favorites": {
+    "message": "Favorites"
   },
   "totpCopy": {
     "message": "Copy code"
@@ -206,5 +206,8 @@
   },
   "badgeDragHint": {
     "message": "Drag to move · double-click to reset"
+  },
+  "clipboardHint": {
+    "message": "🧹 The clipboard is cleared 45 seconds after copying a password or a code."
   }
 }

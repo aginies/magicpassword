@@ -8,7 +8,8 @@
  *   popup et détruit la page AVANT l'événement `change` → le fichier choisi
  *   n'arrive jamais (c'était le bug : « je choisis le fichier, le popup se
  *   ferme, et au retour c'est vide »). Le popup ne fait donc que :
- *     · déverrouiller en un clic si le coffre est mémorisé (aucun sélecteur) ;
+ *     · déverrouiller un coffre mémorisé sans sélecteur (copie du fichier
+ *       conservée, mot de passe maître redemandé — jamais stocké) ;
  *     · sinon proposer un bouton qui ouvre la fenêtre ci-dessous ;
  *     · afficher les entrées une fois le coffre ouvert.
  * - **fenêtre dédiée** (`popup.html?view=window`, `browser.windows.create`) —
@@ -18,10 +19,16 @@
  * Le travail crypto est délégué au background ; ce document n'est qu'une vue.
  *
  * Mémorisation (optionnelle, désactivée par défaut) : si l'utilisateur coche
- * « Mémoriser », une COPIE du fichier (chiffré) + le mot de passe sont conservés
- * dans `chrome.storage.local` → au prochain ouverture, un clic rouvre sans
- * ressaisir. « Actualiser » re-choisit le fichier pour rafraîchir la copie ;
- * « Oublier » efface tout.
+ * « Mémoriser », une COPIE du fichier (chiffré) est conservée dans
+ * `chrome.storage.local` → au prochain ouverture, plus de sélecteur de
+ * fichiers : seul le mot de passe maître est redemandé. Le mot de passe n'est
+ * JAMAIS persisté (stocké en clair sur disque, il annulerait le chiffrement du
+ * coffre) ; les versions ≤ 0.6 qui le stockaient sont nettoyées au chargement.
+ * « Actualiser » re-choisit le fichier pour rafraîchir la copie ; « Oublier »
+ * efface tout.
+ *
+ * Presse-papiers : chaque copie d'un secret (mot de passe, code TOTP,
+ * mot de passe généré) est signalée au background, qui l'efface après 45 s.
  *
  * Les libellés viennent de `_locales/<langue>/messages.json` (voir `i18n.ts`) : le
  * HTML porte les versions françaises (langue par défaut) et `applyI18n()` les
@@ -73,6 +80,7 @@ const rememberedBox = $('rememberedBox');
 const rememberedName = $('rememberedName');
 const rememberedMeta = $('rememberedMeta');
 const unlockBtn = $('unlockBtn') as HTMLButtonElement;
+const unlockPasswordInput = $('unlockPasswordInput') as HTMLInputElement;
 const refreshBtn = $('refreshBtn');
 const forgetBtnLocked = $('forgetBtnLocked');
 const openWindowBox = $('openWindowBox');
@@ -82,9 +90,9 @@ const errorBox = $('error');
 const vaultName = $('vaultName');
 const searchInput = $('searchInput') as HTMLInputElement;
 const entryList = $('entryList');
+const favSection = $('favSection') as HTMLDetailsElement;
+const favList = $('favList');
 const generateBtn = $('generateBtn') as HTMLButtonElement;
-const totpSection = $('totpSection');
-const totpList = $('totpList');
 const autofillChk = $('autofillChk') as HTMLInputElement;
 const autofillWarning = $('autofillWarning');
 const shortcutHint = $('shortcutHint');
@@ -102,11 +110,14 @@ let pendingName: string | null = null;
 let refreshingFile = false;
 let remembered: RememberedVault | null = null;
 
-/** Coffre mémorisé dans `chrome.storage.local`. */
+/**
+ * Coffre mémorisé dans `chrome.storage.local` : une copie du fichier chiffré,
+ * JAMAIS le mot de passe maître (en clair sur disque, il annulerait le
+ * chiffrement du coffre). Le déverrouillage redemande le mot de passe.
+ */
 type RememberedVault = {
   name: string;
-  password: string;
-  /** Copie du fichier chiffré (base64) pour le déverrouillage en un clic. */
+  /** Copie du fichier chiffré (base64) pour le déverrouillage sans sélecteur. */
   bytesB64?: string;
   /** Horodatage de la copie (afin de savoir si elle est à jour). */
   savedAt?: number;
@@ -147,49 +158,15 @@ function renderEntries(): void {
   const filtered = filterEntries(entries, query);
   const q = query.length > 0;
 
+  // Les codes 2FA à suivre sont reconstruits à chaque rendu : une même entrée
+  // peut apparaître deux fois (liste principale + section Favoris).
+  totpCodeEls = [];
+
+  // Liste principale : toutes les entrées, filtrées par la recherche.
   entryList.innerHTML = '';
   for (const entry of filtered) {
-    const li = document.createElement('li');
-    li.className = 'entry';
-
-    // Icône de type + étoile favori : même lecture que dans l'application.
-    const meta = entryTypeMeta(entry.entryType);
-    const icon = document.createElement('span');
-    icon.className = 'type';
-    icon.textContent = meta.icon;
-    icon.title = t(meta.labelKey, meta.labelKey);
-
-    const info = document.createElement('div');
-    info.className = 'info';
-    const title = document.createElement('div');
-    title.className = 'title';
-    title.textContent = entry.title || t('untitledEntry', '(sans titre)');
-    if (entry.favorite) {
-      const fav = document.createElement('span');
-      fav.className = 'fav';
-      fav.textContent = ' ★';
-      fav.title = t('favorite', 'Favori');
-      title.appendChild(fav);
-    }
-    const user = document.createElement('div');
-    user.className = 'user';
-    user.textContent = entry.username || entry.url || '—';
-    info.append(title, user);
-    // Chemin du groupe en ligne 3 (coffres organisés en groupes).
-    if (entry.groupPath) {
-      const group = document.createElement('div');
-      group.className = 'group';
-      group.textContent = entry.groupPath;
-      info.appendChild(group);
-    }
-
-    const copyUser = makeCopyBtn(entry.username, t('copyUsername', 'Utilisateur'));
-    const copyPass = makeCopyBtn(entry.password, t('copyPassword', 'Mot de passe'));
-
-    li.append(icon, info, copyUser, copyPass);
-    entryList.appendChild(li);
+    entryList.appendChild(makeEntryLi(entry));
   }
-
   if (filtered.length === 0) {
     const li = document.createElement('li');
     li.className = 'hint';
@@ -198,12 +175,91 @@ function renderEntries(): void {
       : t('emptyVault', 'Coffre vide.');
     entryList.appendChild(li);
   }
+
+  // Favoris : section repliée en haut. Tous les favoris (non filtrés) : c'est
+  // un raccourci d'accès rapide, pas un second résultat de recherche.
+  const favorites = entries.filter((e) => e.favorite);
+  favList.innerHTML = '';
+  for (const entry of favorites) {
+    favList.appendChild(makeEntryLi(entry));
+  }
+  favSection.hidden = favorites.length === 0;
+
+  // (Re)démarre le rafraîchissement des codes 2FA (une passe, sans reconstruire).
+  paintTotpCodes();
+  startTotpTicker();
 }
 
-// ─── Tableau des codes 2FA ───────────────────────────────────────────────────
+/**
+ * Construit la ligne d'une entrée : icône de type, titre (+ étoile favori),
+ * identifiant, chemin de groupe, code 2FA (si l'entrée en porte un) et les
+ * boutons de copie en icône (utilisateur, mot de passe).
+ */
+function makeEntryLi(entry: KdbxEntry): HTMLLIElement {
+  const li = document.createElement('li');
+  li.className = 'entry';
 
-/** Lignes du tableau 2FA : entrée + élément code (mis à jour par le ticker). */
-let totpRows: Array<{ entry: KdbxEntry; codeEl: HTMLElement }> = [];
+  // Icône de type + étoile favori : même lecture que dans l'application.
+  const meta = entryTypeMeta(entry.entryType);
+  const icon = document.createElement('span');
+  icon.className = 'type';
+  icon.textContent = meta.icon;
+  icon.title = t(meta.labelKey, meta.labelKey);
+
+  const info = document.createElement('div');
+  info.className = 'info';
+  const title = document.createElement('div');
+  title.className = 'title';
+  title.textContent = entry.title || t('untitledEntry', '(sans titre)');
+  if (entry.favorite) {
+    const fav = document.createElement('span');
+    fav.className = 'fav';
+    fav.textContent = ' ★';
+    fav.title = t('favorite', 'Favori');
+    title.appendChild(fav);
+  }
+  const user = document.createElement('div');
+  user.className = 'user';
+  user.textContent = entry.username || entry.url || '—';
+  info.append(title, user);
+  // Chemin du groupe en ligne 3 (coffres organisés en groupes).
+  if (entry.groupPath) {
+    const group = document.createElement('div');
+    group.className = 'group';
+    group.textContent = entry.groupPath;
+    info.appendChild(group);
+  }
+
+  li.append(icon, info);
+
+  // Code 2FA : affiché dans l'entrée (plus de tableau en tête), clic pour
+  // copier. Enregistré pour la mise à jour par le ticker (1 s).
+  if (otpFromEntry(entry)) {
+    const codeEl = document.createElement('button');
+    codeEl.type = 'button';
+    codeEl.className = 'totp-code';
+    codeEl.title = t('totpCopy', 'Copier le code');
+    codeEl.addEventListener('click', () => void copyTotpCode(entry, codeEl));
+    li.appendChild(codeEl);
+    totpCodeEls.push({ entry, codeEl });
+  }
+
+  // Boutons de copie en icône (utilisateur, mot de passe) : moins de texte,
+  // plus de place pour le titre et l'identifiant.
+  li.append(
+    makeCopyBtn(entry.username, t('copyUsername', 'Utilisateur'), userIcon(), false),
+    makeCopyBtn(entry.password, t('copyPassword', 'Mot de passe'), keyIcon(), true),
+  );
+  return li;
+}
+
+// ─── Codes 2FA (dans les entrées) ────────────────────────────────────────────
+
+/**
+ * Éléments code 2FA à mettre à jour (une entrée peut apparaître deux fois :
+ * liste principale + section Favoris). Reconstruit à chaque `renderEntries()`.
+ */
+let totpCodeEls: Array<{ entry: KdbxEntry; codeEl: HTMLElement }> = [];
 let totpTimer: number | null = null;
 
 /** Code groupé par trois chiffres : `123 456` se lit plus vite que `123456`. */
@@ -211,42 +267,13 @@ function groupCode(code: string): string {
   return code.replace(/(\d{3})(?=\d)/g, '$1 ');
 }
 
-/**
- * Construit le tableau des codes 2FA : une ligne par entrée portant un secret
- * TOTP, code courant + compte à rebours. Le clic sur une ligne copie le code.
- */
-function renderTotpSection(): void {
-  totpRows = [];
-  totpList.innerHTML = '';
-  for (const entry of entries) {
-    if (!otpFromEntry(entry)) continue;
-    const li = document.createElement('li');
-    li.className = 'totp';
-    li.title = t('totpCopy', 'Copier le code');
-    const info = document.createElement('div');
-    info.className = 'info';
-    const title = document.createElement('div');
-    title.className = 'title';
-    title.textContent = entry.title || t('untitledEntry', '(sans titre)');
-    info.appendChild(title);
-    const codeEl = document.createElement('div');
-    codeEl.className = 'code';
-    li.append(info, codeEl);
-    li.addEventListener('click', () => void copyTotpCode(entry, codeEl));
-    totpList.appendChild(li);
-    totpRows.push({ entry, codeEl });
-  }
-  totpSection.hidden = totpRows.length === 0;
-  paintTotpCodes();
-}
-
 /** Réécrit les codes + comptes à rebours (une passe, sans reconstruire le DOM). */
 function paintTotpCodes(): void {
   const now = Math.floor(Date.now() / 1000);
-  for (const row of totpRows) {
-    const config = otpFromEntry(row.entry);
+  for (const { entry, codeEl } of totpCodeEls) {
+    const config = otpFromEntry(entry);
     if (!config) continue;
-    row.codeEl.textContent = `${groupCode(totpCodeAt(config, now))} · ${totpSecondsLeft(config, now)} s`;
+    codeEl.textContent = `${groupCode(totpCodeAt(config, now))} · ${totpSecondsLeft(config, now)} s`;
   }
 }
 
@@ -256,7 +283,7 @@ function paintTotpCodes(): void {
  */
 function startTotpTicker(): void {
   stopTotpTicker();
-  if (totpRows.length === 0) return;
+  if (totpCodeEls.length === 0) return;
   totpTimer = window.setInterval(paintTotpCodes, 1000);
 }
 
@@ -267,19 +294,14 @@ function stopTotpTicker(): void {
   }
 }
 
-/** Copie le code courant de l'entrée (retour visuel sur la ligne). */
+/** Copie le code courant de l'entrée (retour visuel : fond vert). */
 async function copyTotpCode(entry: KdbxEntry, codeEl: HTMLElement): Promise<void> {
   const config = otpFromEntry(entry);
   if (!config) return;
   const code = totpCodeAt(config, Math.floor(Date.now() / 1000));
-  const ok = await copyToClipboard(code);
-  const original = codeEl.textContent;
-  codeEl.textContent = ok ? t('copied', '✓ Copié') : t('copyFailed', 'Erreur');
+  const ok = await copyToClipboard(code, true);
   codeEl.classList.toggle('copied', ok);
-  setTimeout(() => {
-    codeEl.textContent = original;
-    codeEl.classList.remove('copied');
-  }, 1200);
+  setTimeout(() => codeEl.classList.remove('copied'), 1200);
 }
 
 /**
@@ -287,10 +309,11 @@ async function copyTotpCode(entry: KdbxEntry, codeEl: HTMLElement): Promise<void
  * (contexte non sécurisé, permissions) : on retombe sur un textarea
  * temporaire + `execCommand('copy')`.
  */
-async function copyToClipboard(text: string): Promise<boolean> {
+async function copyToClipboard(text: string, isSecret = false): Promise<boolean> {
+  let ok = false;
   try {
     await navigator.clipboard.writeText(text);
-    return true;
+    ok = true;
   } catch {
     try {
       const ta = document.createElement('textarea');
@@ -298,28 +321,68 @@ async function copyToClipboard(text: string): Promise<boolean> {
       ta.style.cssText = 'position:fixed;opacity:0;pointer-events:none';
       document.body.appendChild(ta);
       ta.select();
-      const ok = document.execCommand('copy');
+      ok = document.execCommand('copy');
       document.body.removeChild(ta);
-      return ok;
     } catch {
-      return false;
+      ok = false;
     }
   }
+  // Secret copié : le background programme l'effacement du presse-papiers
+  // (45 s). Le popup meurt à la perte de focus : le timer doit vivre ailleurs.
+  if (ok && isSecret) void sendRequest({ type: 'CLIPBOARD_COPIED' });
+  return ok;
 }
 
-function makeCopyBtn(value: string, label: string): HTMLButtonElement {
+// ─── Icônes (SVG) des boutons de copie ───────────────────────────────────────
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/**
+ * Construit une icône SVG (24×24, tracé Material Design) en `currentColor` :
+ * elle suit la couleur du bouton (texte par défaut, foncée sur fond vert).
+ */
+function svgIcon(path: string): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('width', '16');
+  svg.setAttribute('height', '16');
+  svg.setAttribute('fill', 'currentColor');
+  const pathEl = document.createElementNS(SVG_NS, 'path');
+  pathEl.setAttribute('d', path);
+  svg.appendChild(pathEl);
+  return svg;
+}
+
+/** Icône « utilisateur » (silhouette). */
+function userIcon(): SVGSVGElement {
+  return svgIcon(
+    'M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z',
+  );
+}
+
+/** Icône « mot de passe » (clé). */
+function keyIcon(): SVGSVGElement {
+  return svgIcon(
+    'M12.65 10C11.83 7.67 9.61 6 7 6c-3.31 0-6 2.69-6 6s2.69 6 6 6c2.61 0 4.83-1.67 5.65-4H17v4h4v-4h2v-4H12.65zM7 14c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z',
+  );
+}
+
+/**
+ * Bouton de copie en icône (utilisateur, mot de passe). Le libellé sert de
+ * nom accessible (`aria-label`) et d'infobulle ; l'icône est décorative.
+ */
+function makeCopyBtn(value: string, label: string, icon: SVGElement, isSecret = false): HTMLButtonElement {
   const btn = document.createElement('button');
-  btn.className = 'copy-btn';
-  btn.textContent = label;
+  btn.type = 'button';
+  btn.className = 'copy-btn icon-btn';
+  btn.title = label;
+  btn.setAttribute('aria-label', label);
+  icon.setAttribute('aria-hidden', 'true');
+  btn.appendChild(icon);
   btn.addEventListener('click', async () => {
-    const ok = await copyToClipboard(value);
-    const original = btn.textContent;
-    btn.textContent = ok ? t('copied', '✓ Copié') : t('copyFailed', 'Erreur');
+    const ok = await copyToClipboard(value, isSecret);
     btn.classList.toggle('copied', ok);
-    setTimeout(() => {
-      btn.textContent = original;
-      btn.classList.remove('copied');
-    }, 1200);
+    setTimeout(() => btn.classList.remove('copied'), 1200);
   });
   return btn;
 }
@@ -339,17 +402,12 @@ function showLocked(): void {
   firstOpenBox.hidden = !IS_WINDOW;
   openWindowBox.hidden = IS_WINDOW || canAutoUnlock;
 
-  if (remembered) {
-    if (canAutoUnlock) {
-      rememberedName.textContent = remembered.name;
-      rememberedMeta.textContent = remembered.savedAt
-        ? new Date(remembered.savedAt).toLocaleString()
-        : '';
-    } else {
-      // Copie du fichier absente (quota) : on pré-remplit le mot de passe
-      // (masqué) dans la fenêtre, l'utilisateur re-sélectionne le fichier.
-      passwordInput.value = remembered.password;
-    }
+  unlockPasswordInput.value = '';
+  if (canAutoUnlock && remembered) {
+    rememberedName.textContent = remembered.name;
+    rememberedMeta.textContent = remembered.savedAt
+      ? new Date(remembered.savedAt).toLocaleString()
+      : '';
   }
 }
 
@@ -359,9 +417,9 @@ function showUnlocked(name: string): void {
   lockBtn.hidden = false;
   forgetBtn.hidden = !remembered; // « Oublier » seulement si le coffre est mémorisé
   vaultName.textContent = `${name} (${entries.length})`;
+  // Section Favoris repliée à chaque ouverture du coffre.
+  favSection.open = false;
   renderEntries();
-  renderTotpSection();
-  startTotpTicker();
 }
 
 // ─── Mémorisation (chrome.storage.local) ─────────────────────────────────────
@@ -369,31 +427,34 @@ function showUnlocked(name: string): void {
 async function loadRemembered(): Promise<RememberedVault | null> {
   try {
     const { rememberedVault } = await browser.storage.local.get(STORAGE_KEY);
-    return (rememberedVault as RememberedVault) ?? null;
+    const v = rememberedVault as
+      | (RememberedVault & { password?: string })
+      | undefined;
+    if (!v) return null;
+    // Migration défensive (le background nettoie aussi à la mise à jour) :
+    // une version ≤ 0.6 a pu laisser le mot de passe en clair sur disque.
+    if ('password' in v) {
+      delete v.password;
+      if (v.bytesB64) await browser.storage.local.set({ [STORAGE_KEY]: v });
+      else await browser.storage.local.remove(STORAGE_KEY);
+    }
+    // Sans copie du fichier, la mémorisation n'apporte rien.
+    return v.bytesB64 ? v : null;
   } catch {
     return null;
   }
 }
 
 /**
- * Stocke la mémorisation. Si le coffre est trop grand pour la copie (quota),
- * on ne garde que le mot de passe. Renvoie `true` si la copie du fichier est
- * bien stockée.
+ * Stocke la mémorisation (copie du fichier chiffré uniquement). Si le coffre
+ * est trop grand pour le quota, rien n'est mémorisé — jamais de repli qui
+ * persisterait un secret. Renvoie `true` si la copie est bien stockée.
  */
 async function saveRemembered(v: RememberedVault): Promise<boolean> {
   try {
     await browser.storage.local.set({ [STORAGE_KEY]: v });
     return true;
   } catch {
-    if (v.bytesB64) {
-      try {
-        await browser.storage.local.set({
-          [STORAGE_KEY]: { name: v.name, password: v.password },
-        });
-      } catch {
-        /* échec total : rien stocké */
-      }
-    }
     return false;
   }
 }
@@ -449,7 +510,7 @@ async function openVaultWindow(): Promise<void> {
     await browser.windows.create({
       url: browser.runtime.getURL(WINDOW_PAGE),
       type: 'popup',
-      width: 400,
+      width: 440,
       height: 620,
     });
   } catch (e) {
@@ -489,13 +550,25 @@ async function handleFile(file: File): Promise<void> {
       const b64 = bytesToB64(bytes);
       const v: RememberedVault = {
         name: file.name,
-        password: remembered.password,
         bytesB64: b64,
         savedAt: Date.now(),
       };
       const stored = await saveRemembered(v);
-      remembered = stored ? v : { name: v.name, password: v.password };
-      await openWithBytes(b64, v.password);
+      if (stored) {
+        // Copie rafraîchie : il ne reste qu'à saisir le mot de passe maître
+        // (jamais stocké) pour ouvrir la nouvelle version du fichier.
+        remembered = v;
+        showLocked();
+        unlockPasswordInput.focus();
+      } else {
+        // Quota : pas de mémorisation possible, on bascule sur le flux
+        // « première ouverture » avec le fichier déjà chargé.
+        remembered = null;
+        pendingB64 = b64;
+        pendingName = file.name;
+        fileName.textContent = file.name;
+        showLocked();
+      }
     } catch (e) {
       showError((e as Error).message);
       showLocked();
@@ -561,14 +634,14 @@ async function openVault(): Promise<void> {
     });
     if (resp?.ok) {
       if (rememberChk.checked) {
+        // Mémorisation = copie du fichier chiffré uniquement. Le mot de passe
+        // n'est jamais persisté ; en cas d'échec (quota), rien n'est gardé.
         const v: RememberedVault = {
           name: pendingName ?? '',
-          password,
           bytesB64: pendingB64,
           savedAt: Date.now(),
         };
-        const stored = await saveRemembered(v);
-        remembered = stored ? v : { name: v.name, password: v.password };
+        remembered = (await saveRemembered(v)) ? v : null;
       }
       passwordInput.value = ''; // on ne laisse pas le mot de passe affiché
       await refresh();
@@ -583,18 +656,27 @@ async function openVault(): Promise<void> {
   }
 }
 
-/** Déverrouillage en un clic à partir de la copie stockée du fichier. */
+/**
+ * Déverrouillage à partir de la copie stockée du fichier : plus de sélecteur,
+ * mais le mot de passe maître est redemandé (il n'est jamais stocké).
+ */
 async function unlockRemembered(): Promise<void> {
   if (!remembered?.bytesB64) {
     showLocked();
     return;
   }
   clearError();
+  const password = unlockPasswordInput.value;
+  if (!password) {
+    showError(t('errorEnterPassword', 'Saisissez le mot de passe maître.'));
+    return;
+  }
   unlockBtn.disabled = true;
   const original = unlockBtn.textContent;
   unlockBtn.textContent = t('openingVault', 'Ouverture…');
   try {
-    await openWithBytes(remembered.bytesB64, remembered.password);
+    const opened = await openWithBytes(remembered.bytesB64, password);
+    if (opened) unlockPasswordInput.value = '';
   } catch (e) {
     showError((e as Error).message);
   } finally {
@@ -615,7 +697,7 @@ function refreshFile(): void {
   fileInput.click();
 }
 
-/** Efface la mémorisation (fichier + mot de passe) et repasse en saisie manuelle. */
+/** Efface la mémorisation (copie du fichier) et repasse en saisie manuelle. */
 async function forgetVault(): Promise<void> {
   await clearRemembered();
   remembered = null;
@@ -625,6 +707,7 @@ async function forgetVault(): Promise<void> {
   fileName.textContent = t('chooseVaultFile', 'Choisir un fichier .mpvault…');
   fileInput.value = '';
   passwordInput.value = '';
+  unlockPasswordInput.value = '';
   rememberChk.checked = false;
   clearError();
   showLocked();
@@ -687,11 +770,15 @@ forgetBtnLocked.addEventListener('click', forgetVault);
 passwordInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') void openVault();
 });
+unlockPasswordInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') void unlockRemembered();
+});
 lockBtn.addEventListener('click', async () => {
   await sendRequest({ type: 'LOCK' });
   entries = [];
   refreshingFile = false;
   passwordInput.value = '';
+  unlockPasswordInput.value = '';
   stopTotpTicker();
   // Dans la fenêtre, on garde le fichier choisi : re-déverrouiller ne demande
   // alors que le mot de passe.
@@ -706,9 +793,9 @@ lockBtn.addEventListener('click', async () => {
 searchInput.addEventListener('input', renderEntries);
 generateBtn.addEventListener('click', async () => {
   // Générateur local (même famille que l'application) : le mot de passe est
-  // copié, jamais stocké ni transmis.
+  // copié (effacé du presse-papiers après 45 s), jamais stocké ni transmis.
   const pw = generatePassword();
-  const ok = await copyToClipboard(pw);
+  const ok = await copyToClipboard(pw, true);
   const original = generateBtn.textContent;
   generateBtn.textContent = ok ? t('copied', '✓ Copié') : t('copyFailed', 'Erreur');
   generateBtn.classList.toggle('copied', ok);

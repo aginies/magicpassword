@@ -38,7 +38,10 @@
  * jamais celle de la page qui l'héberge : une iframe tierce ne peut donc pas
  * recevoir le mot de passe du site qui l'a embarquée.
  *
- * Aucune donnée n'est stockée ici : les entrées viennent du background.
+ * Aucune donnée n'est stockée ici : les entrées viennent du background,
+ * **filtrées par lui sur l'URL de cette frame** (`sender.url`). Le reste du
+ * coffre n'est demandé (`GET_ALL_ENTRIES`) que sur action explicite : clic sur
+ * « Afficher toutes les entrées » ou recherche dans le panneau.
  *
  * Les libellés suivent la langue du navigateur (`_locales/<langue>/messages.json`).
  */
@@ -766,7 +769,14 @@ let flashTimer: number | undefined;
  */
 interface PanelState {
   matched: KdbxEntry[];
-  others: KdbxEntry[];
+  /**
+   * Autres entrées du coffre : `null` = pas encore demandées. Elles ne
+   * transitent vers cette frame que sur action explicite de l'utilisateur
+   * (« Afficher toutes les entrées » ou recherche) — jamais passivement.
+   */
+  others: KdbxEntry[] | null;
+  /** Nombre d'autres entrées (connu dès `GET_ENTRIES`, sans les charger). */
+  othersCount: number;
   query: string;
   showAll: boolean;
   /** Conteneur des entrées (redessiné à chaque frappe). */
@@ -946,7 +956,7 @@ function renderGenerateRow(): void {
  * recherche est tapée, le filtre porte sur **toutes** les entrées (y compris
  * celles encore repliées) : c'est ce qui rend la recherche utile.
  */
-function renderPanel({ matched, others }: EntryPartition): void {
+function renderPanel({ matched, others }: EntryPartition, othersCount: number): void {
   clearOtpTimer();
   otpEntry = null;
   selectedIndex = -1;
@@ -957,7 +967,17 @@ function renderPanel({ matched, others }: EntryPartition): void {
   // Sur un site à plusieurs comptes, la dernière utilisée d'abord (l'historique
   // vient du background via `storage.local`) ; sans historique, ordre du coffre.
   const ordered = orderMatched(matched, lastUsedBySite ?? undefined);
-  panelState = { matched: ordered, others, query: '', showAll: false, list };
+  // Le background ne renvoie normalement que les entrées correspondantes
+  // (`others` vide, `othersCount` = le reste du coffre). Si la réponse contient
+  // déjà d'autres entrées, elles sont là : pas de re-demande.
+  panelState = {
+    matched: ordered,
+    others: others.length > 0 ? others : null,
+    othersCount: Math.max(othersCount, others.length),
+    query: '',
+    showAll: false,
+    list,
+  };
 
   const header = document.createElement('header');
   const headerTitle = document.createElement('span');
@@ -983,6 +1003,13 @@ function renderPanel({ matched, others }: EntryPartition): void {
     panelState.query = search.value;
     selectedIndex = -1;
     renderList();
+    // Chercher est une action explicite : la recherche porte alors sur tout
+    // le coffre (les entrées non correspondantes sont demandées au background).
+    if (search.value.trim() && !panelState.others) {
+      void ensureAllEntries().then(() => {
+        if (panelState) renderList();
+      });
+    }
   });
   search.addEventListener('keydown', (ev: KeyboardEvent) => {
     // La page ne doit pas voir les frappes : beaucoup de sites écoutent les
@@ -1035,9 +1062,26 @@ function renderPanel({ matched, others }: EntryPartition): void {
 function shownEntries(): KdbxEntry[] {
   const state = panelState;
   if (!state) return [];
-  const all = [...state.matched, ...state.others];
+  const all = state.others ? [...state.matched, ...state.others] : state.matched;
   if (state.query.trim()) return filterEntries(all, state.query);
   return state.showAll ? all : state.matched.slice();
+}
+
+/**
+ * Charge les entrées non correspondantes — uniquement sur action explicite
+ * (recherche ou « Afficher toutes les entrées »). Le background les renvoie
+ * alors sans filtrage (`GET_ALL_ENTRIES`) ; on re-partitionne ici avec l'URL
+ * de cette frame (défense en profondeur, même invariant que `GET_ENTRIES`).
+ */
+async function ensureAllEntries(): Promise<void> {
+  const state = panelState;
+  if (!state || state.others) return;
+  const resp = await sendRequest<GetEntriesResponse>({ type: 'GET_ALL_ENTRIES' });
+  if (!resp?.entries || !panelState) return;
+  const part = partitionEntries(resp.entries, PAGE_URL);
+  panelState.matched = orderMatched(part.matched, lastUsedBySite ?? undefined);
+  panelState.others = part.others;
+  panelState.othersCount = part.others.length;
 }
 
 /** (Re)dessine la liste des entrées et le bouton « Afficher toutes ». */
@@ -1052,11 +1096,12 @@ function renderList(): void {
   const searching = state.query.trim().length > 0;
   const shown = shownEntries();
 
+  const othersKnown = state.others?.length ?? state.othersCount;
   if (shown.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'empty';
     if (searching) empty.textContent = t('noSearchResult', 'Aucune entrée ne correspond.');
-    else if (state.matched.length === 0 && state.others.length === 0)
+    else if (state.matched.length === 0 && othersKnown === 0)
       empty.textContent = t('emptyVault', 'Coffre vide.');
     else empty.textContent = t('noMatchForSite', 'Aucune entrée pour ce site.');
     list.appendChild(empty);
@@ -1069,14 +1114,19 @@ function renderList(): void {
   });
 
   // Le dépliage n'a plus de sens quand on cherche : tout est déjà filtré.
-  if (!searching && !state.showAll && state.others.length > 0) {
+  if (!searching && !state.showAll && othersKnown > 0) {
     const showAll = document.createElement('button');
     showAll.className = 'more';
-    showAll.textContent = `${t('showAllEntries', 'Afficher toutes les entrées')} (${state.others.length})`;
+    showAll.textContent = `${t('showAllEntries', 'Afficher toutes les entrées')} (${othersKnown})`;
     showAll.addEventListener('click', () => {
-      if (!panelState) return;
-      panelState.showAll = true;
-      renderList();
+      // Action explicite : c'est seulement maintenant que les autres entrées
+      // transitent vers cette frame.
+      void (async () => {
+        await ensureAllEntries();
+        if (!panelState) return;
+        panelState.showAll = true;
+        renderList();
+      })();
     });
     panel.appendChild(showAll);
   }
@@ -1156,12 +1206,16 @@ async function showPanel(): Promise<void> {
   positionPanel();
 
   const resp = await sendRequest<GetEntriesResponse>({ type: 'GET_ENTRIES' });
-  // Coffre verrouillé entre-temps : on renvoie le badge.
-  if (!resp || (resp.entries.length === 0 && (await isLocked()))) {
+  // Coffre verrouillé entre-temps : on renvoie le badge. (Le background ne
+  // renvoie que les entrées correspondantes ; `othersCount` compte le reste.)
+  if (
+    !resp ||
+    (resp.entries.length === 0 && (resp.othersCount ?? 0) === 0 && (await isLocked()))
+  ) {
     hidePanel();
     return;
   }
-  renderPanel(partitionEntries(resp.entries, PAGE_URL));
+  renderPanel(partitionEntries(resp.entries, PAGE_URL), resp.othersCount ?? 0);
 }
 
 function hidePanel(): void {
@@ -1334,10 +1388,27 @@ browser.runtime.onMessage.addListener(
       case 'PING_FORM':
         return Promise.resolve({ hasForm: hasFillTarget() });
 
-      // Raccourci clavier : le background diffuse l'entrée à toutes les frames,
-      // seule la frame principale remplit — et seulement si l'entrée correspond
-      // à l'URL de cette frame (le background n'a validé que l'onglet : dans une
-      // iframe tierce, remplir reviendrait à donner le mot de passe à un tiers).
+      // Raccourci clavier, phase 1 : offre **sans secret** diffusée aux frames.
+      // Seule la frame principale avec un formulaire accepte ; le background
+      // revalide alors l'URL de cette frame (sender.url) et lui envoie l'entrée
+      // ciblée (phase 2, FILL_ENTRY). Aucun mot de passe ne traverse une frame
+      // qui n'en a pas besoin.
+      case 'FILL_OFFER': {
+        if (!isPrimaryFrame || !msg.nonce) return undefined;
+        if (!hasFillTarget()) return Promise.resolve({ accepted: false });
+        return (async () => {
+          const resp = await sendRequest<{ ok: boolean }>({
+            type: 'FILL_ACCEPT',
+            nonce: msg.nonce,
+          });
+          return { accepted: !!resp?.ok };
+        })();
+      }
+
+      // Raccourci clavier, phase 2 : entrée envoyée à la seule frame acceptante.
+      // On revérifie quand même : frame principale + correspondance d'URL avec
+      // cette frame (défense en profondeur — dans une iframe tierce, remplir
+      // reviendrait à donner le mot de passe à un tiers).
       case 'FILL_ENTRY':
         if (!isPrimaryFrame || !msg.entry) {
           return Promise.resolve({ filled: false });

@@ -193,6 +193,8 @@ interface Env {
   shadowRoots: any[];
   /** Contenu de `storage.local` simulé (assertable après exécution). */
   storage: Record<string, unknown>;
+  /** Messages envoyés au background par le script (assertable). */
+  sent: Array<{ type: string; nonce?: string }>;
   run(): void;
   /** Déclenche les `MutationObserver` enregistrés (simule un changement de DOM). */
   pokeMutation(): void;
@@ -273,6 +275,8 @@ function makeEnv(opts: {
   };
 
   const noop = () => {};
+  /** Messages envoyés au background (assertable : protocole offre/acceptation). */
+  const sent: Array<{ type: string; nonce?: string }> = [];
   /** `storage.local` simulé : une vraie map en mémoire, assertable. */
   const storage: Record<string, unknown> = {
     autofillOnLoad: opts.autofill,
@@ -283,15 +287,20 @@ function makeEnv(opts: {
       id: 'test',
       onMessage: { addListener: (fn: (msg: unknown) => never) => listeners.push(fn) },
       sendMessage: asyncStub((msgRaw: unknown) => {
-        const msg = msgRaw as { type: string };
+        const msg = msgRaw as { type: string; nonce?: string };
+        sent.push(msg);
         switch (msg.type) {
           case 'GET_ENTRIES':
+            return { entries: opts.entries };
+          case 'GET_ALL_ENTRIES':
             return { entries: opts.entries };
           case 'GET_STATE':
             return { open: true, name: 'Test', count: opts.entries.length };
           case 'TOP_FRAME_HAS_FORM':
             return { hasForm: false };
           case 'NOTE_USED':
+            return { ok: true };
+          case 'FILL_ACCEPT':
             return { ok: true };
           default:
             return { ok: false, error: 'unknown message' };
@@ -359,6 +368,7 @@ function makeEnv(opts: {
     listeners,
     shadowRoots,
     storage,
+    sent,
     pokeMutation(): void {
       for (const fire of observers) fire();
     },
@@ -477,6 +487,18 @@ async function main(): Promise<void> {
 
     const ping = (await env.listeners[0]?.({ type: 'PING_FORM' })) as { hasForm?: boolean };
     check('PING_FORM répond hasForm', ping?.hasForm === true, JSON.stringify(ping));
+
+    // Raccourci clavier, phase 1 : offre sans secret → la frame principale
+    // accepte via FILL_ACCEPT (le background renvoie alors l'entrée, ciblée).
+    const offer = (await env.listeners[0]?.({ type: 'FILL_OFFER', nonce: 'n-test' })) as {
+      accepted?: boolean;
+    };
+    check('FILL_OFFER → offre acceptée', offer?.accepted === true, JSON.stringify(offer));
+    check(
+      'FILL_ACCEPT envoyé avec le nonce de l’offre',
+      env.sent.some((m) => m.type === 'FILL_ACCEPT' && m.nonce === 'n-test'),
+      JSON.stringify(env.sent.filter((m) => m.type === 'FILL_ACCEPT')),
+    );
   }
 
   // ── 2. Remplissage automatique activé, site inconnu ──────────────────────

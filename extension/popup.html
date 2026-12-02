@@ -17,7 +17,7 @@
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      width: 380px;
+      width: 420px;
       font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
       background: var(--bg);
       color: var(--text);
@@ -92,21 +92,31 @@
     }
     .gen-btn:hover { background: #475569; }
     .gen-btn.copied { background: var(--ok); color: #052e1b; }
-    .totp-list { list-style: none; margin: 4px 0 0; padding: 0; }
-    .totp {
-      display: flex; align-items: center; gap: 10px;
-      background: var(--panel); border-radius: 8px; padding: 8px 12px;
-      margin-bottom: 6px; cursor: pointer;
+    /* Section Favoris : repliée par défaut (remplace l'ancien tableau 2FA). */
+    .fav-section { margin: 12px 0 0; }
+    .fav-section summary {
+      cursor: pointer; font-size: 12px; font-weight: 600; color: var(--muted);
+      padding: 6px 4px; list-style: none; display: flex; align-items: center; gap: 6px;
     }
-    .totp:hover { background: var(--panel-2); }
-    .totp .info { flex: 1; min-width: 0; }
-    .totp .title { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .totp .code {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 15px; font-weight: 700; letter-spacing: 1px; color: var(--ok);
-      white-space: nowrap;
+    .fav-section summary::-webkit-details-marker { display: none; }
+    .fav-section summary::before { content: '▸'; font-size: 10px; transition: transform .15s ease; }
+    .fav-section[open] summary::before { transform: rotate(90deg); }
+    .fav-section .list { margin-top: 8px; max-height: 200px; }
+    /* Code 2FA dans l'entrée : code courant + compte à rebours, clic pour copier. */
+    .totp-code {
+      flex: none; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px; font-weight: 700; letter-spacing: 1px; color: var(--ok);
+      background: var(--panel-2); border: none; border-radius: 6px;
+      padding: 5px 8px; cursor: pointer; white-space: nowrap;
     }
-    .totp .code.copied { color: var(--accent); }
+    .totp-code:hover { background: #475569; }
+    .totp-code.copied { background: var(--ok); color: #052e1b; }
+    /* Boutons de copie en icône : compacts pour libérer de la place au texte. */
+    .copy-btn.icon-btn {
+      flex: none; width: 30px; height: 30px; padding: 6px;
+      display: inline-flex; align-items: center; justify-content: center;
+    }
+    .copy-btn.icon-btn svg { width: 16px; height: 16px; display: block; }
     .drop-hint { margin-top: 8px; font-size: 11px; color: var(--accent); text-align: center; }
     body.dragover .file-row { border-color: var(--accent); background: rgba(56,189,248,.08); }
     .error {
@@ -171,16 +181,18 @@
 
     <!-- Vue verrouillé -->
     <section id="lockedView">
-      <!-- Coffre mémorisé : un clic pour déverrouiller -->
+      <!-- Coffre mémorisé : fichier déjà là, seul le mot de passe est redemandé -->
       <div id="rememberedBox" hidden>
         <div class="remembered-name" id="rememberedName"></div>
         <div class="remembered-meta" id="rememberedMeta"></div>
+        <label for="unlockPasswordInput" data-i18n="masterPassword">Mot de passe maître</label>
+        <input type="password" id="unlockPasswordInput" placeholder="••••••••••" autocomplete="off">
         <button id="unlockBtn" class="primary-btn" data-i18n="unlockVault">🔓 Déverrouiller</button>
         <div class="remembered-actions">
           <button id="refreshBtn" class="link-btn" data-i18n="refreshFile">↻ Actualiser le fichier</button>
           <button id="forgetBtnLocked" class="link-btn danger" data-i18n="forgetVault">Oublier ce coffre</button>
         </div>
-        <p class="hint" data-i18n="rememberedHint">Coffre mémorisé — un clic pour rouvrir.</p>
+        <p class="hint" data-i18n="rememberedHint">Fichier mémorisé — saisissez le mot de passe maître pour rouvrir.</p>
       </div>
 
       <!-- Popup, aucun coffre mémorisé : le choix du fichier se fait dans une
@@ -204,13 +216,15 @@
 
         <label class="remember-row">
           <input type="checkbox" id="rememberChk">
-          <span data-i18n="rememberVault">Mémoriser ce coffre (fichier + mot de passe)</span>
+          <span data-i18n="rememberVault">Mémoriser le fichier du coffre (jamais le mot de passe)</span>
         </label>
 
         <button id="openBtn" class="primary-btn" data-i18n="openVault">Ouvrir le coffre</button>
-        <div id="error" class="error" hidden></div>
-        <p class="hint" data-i18n="rememberWarning">⚠️ Le fichier et le mot de passe sont stockés localement dans le navigateur. À n'activer que sur un appareil personnel.</p>
+        <p class="hint" data-i18n="rememberWarning">⚠️ Seule une copie du fichier chiffré est conservée localement. Le mot de passe maître n'est jamais enregistré : il sera redemandé à chaque ouverture.</p>
       </div>
+
+      <!-- Erreurs de la vue verrouillée (ouverture ET déverrouillage mémorisé) -->
+      <div id="error" class="error" hidden></div>
     </section>
 
     <!-- Vue déverrouillé -->
@@ -218,11 +232,12 @@
       <div class="vault-name"><span class="dot"></span><span id="vaultName"></span></div>
       <input type="search" id="searchInput" data-i18n-placeholder="searchPlaceholder" placeholder="Rechercher (titre, utilisateur, URL)…">
       <button id="generateBtn" class="gen-btn" data-i18n="generatePassword">🔐 Générer un mot de passe</button>
-      <!-- Codes 2FA du coffre : code courant + compte à rebours, clic pour copier. -->
-      <div id="totpSection" hidden>
-        <label data-i18n="totpSection">Codes 2FA</label>
-        <ul id="totpList" class="totp-list"></ul>
-      </div>
+      <!-- Favoris : section repliée en haut (remplace l'ancien tableau 2FA).
+           Le code 2FA de chaque entrée s'affiche dans l'entrée elle-même. -->
+      <details id="favSection" class="fav-section" hidden>
+        <summary data-i18n="favorites">Favoris</summary>
+        <ul id="favList" class="list"></ul>
+      </details>
       <ul id="entryList" class="list"></ul>
     </section>
 
@@ -236,6 +251,7 @@
         ⚠️ L'entrée dont l'URL correspond à la page est remplie sans clic, dès que le formulaire apparaît.
       </p>
       <p class="hint" id="shortcutHint" hidden></p>
+      <p class="hint" data-i18n="clipboardHint">🧹 Le presse-papiers est effacé 45 secondes après la copie d'un mot de passe ou d'un code.</p>
     </div>
   </main>
 

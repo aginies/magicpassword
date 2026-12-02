@@ -16,8 +16,9 @@
   "permissions": [
     "storage",
     "activeTab",
-    "scripting",
-    "clipboardWrite"
+    "clipboardWrite",
+    "alarms",
+    "offscreen"
   ],
   "host_permissions": [
     "http://*/*",

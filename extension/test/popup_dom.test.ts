@@ -4,9 +4,11 @@
  * avec des stubs d'API d'extension.
  *
  * Ce qui est couvert :
- * - le tableau des codes 2FA (rendu, code courant, compte à rebours,
+ * - le code 2FA dans l'entrée (rendu, code courant, compte à rebours,
  *   clic → copie) ;
- * - la liste d'entrées : icône de type, étoile favori, chemin de groupe ;
+ * - la section Favoris repliée en haut ;
+ * - la liste d'entrées : icône de type, étoile favori, chemin de groupe,
+ *   boutons de copie en icône ;
  * - le générateur de mot de passe (copie presse-papiers) ;
  * - le glisser-déposer du fichier `.mpvault` (mode fenêtre).
  *
@@ -99,6 +101,8 @@ interface Env {
   clipboard: string[];
   /** Contenu de `storage.local` simulé (assertable après exécution). */
   storage: Record<string, unknown>;
+  /** Messages envoyés au background (assertable : CLIPBOARD_COPIED…). */
+  sent: Array<{ type: string }>;
   run(): void;
 }
 
@@ -112,23 +116,35 @@ function makeEnv(opts: {
   view: 'window' | 'popup';
   entries: KdbxEntry[];
   open: boolean;
+  /** Contenu initial de `storage.local` (migration, coffre mémorisé…). */
+  storage?: Record<string, unknown>;
 }): Env {
   const { window, document } = parseHTML(POPUP_HTML);
   const clipboard: string[] = [];
-  const storage: Record<string, unknown> = {};
+  const storage: Record<string, unknown> = { ...(opts.storage ?? {}) };
+  const sent: Array<{ type: string }> = [];
   const noop = () => {};
+  // État du coffre côté background : OPEN_VAULT le fait passer à ouvert.
+  let open = opts.open;
 
   const api = {
     runtime: {
       id: 'test',
       sendMessage: asyncStub((msgRaw: unknown) => {
         const msg = msgRaw as { type: string };
+        sent.push(msg);
         switch (msg.type) {
           case 'GET_STATE':
-            return { open: opts.open, name: 'Test', count: opts.entries.length };
+            return { open, name: 'Test', count: opts.entries.length };
           case 'GET_ENTRIES':
             return { entries: opts.entries };
+          case 'OPEN_VAULT':
+            open = true;
+            return { ok: true, name: 'Test', count: opts.entries.length };
           case 'LOCK':
+            open = false;
+            return { ok: true };
+          case 'CLIPBOARD_COPIED':
             return { ok: true };
           default:
             return { ok: false, error: 'unknown message' };
@@ -192,6 +208,7 @@ function makeEnv(opts: {
     document,
     clipboard,
     storage,
+    sent,
     run(): void {
       const sandbox: Record<string, unknown> = {
         window: windowStub,
@@ -258,30 +275,33 @@ async function bundlePopup(): Promise<string> {
 async function main(): Promise<void> {
   POPUP_BUNDLE = await bundlePopup();
 
-  // ── 1. Déverrouillé : tableau des codes 2FA ────────────────────────────
-  console.log('codes 2FA :');
+  // ── 1. Déverrouillé : code 2FA dans l'entrée ────────────────────────────
+  console.log('codes 2FA (dans l’entrée) :');
   {
     const env = makeEnv({ view: 'popup', entries: [ENTRY_WEB, ENTRY_PLAIN], open: true });
     env.run();
     await tick();
-    const section = env.document.getElementById('totpSection');
-    check('section visible (une entrée porte un TOTP)', section.hidden === false);
-    const rows = env.document.querySelectorAll('#totpList .totp');
-    check('une ligne par entrée TOTP', rows.length === 1, `rows=${rows.length}`);
-    check('titre de la ligne', /Banque/.test(rows[0]?.textContent ?? ''));
+    // Le code 2FA n'est plus dans un tableau en tête : il vit dans l'entrée
+    // qui le porte (ENTRY_WEB). ENTRY_PLAIN n'en a pas.
+    const codes = env.document.querySelectorAll('#entryList .entry .totp-code');
+    check('un code 2FA par entrée qui en porte un', codes.length === 1, `codes=${codes.length}`);
+    check(
+      'le code est dans l’entrée « Banque »',
+      /Banque/.test(codes[0]?.parentElement?.textContent ?? ''),
+    );
 
     // Code courant : recalculé ici avec le même module (vérification croisée
     // du rendu, pas de la crypto).
     const config = parseOtp(ENTRY_WEB.otp);
     const now = Math.floor(Date.now() / 1000);
     const code = totpCodeAt(config!, now);
-    const codeText = rows[0]?.querySelector('.code')?.textContent ?? '';
+    const codeText = codes[0]?.textContent ?? '';
     // Le code est groupé par trois chiffres (« 704 502 ») pour la lecture.
     check('code courant affiché', codeText.includes(groupCode(code)), `code=${code} affiché=${codeText}`);
     check('compte à rebours affiché', /\d+ s/.test(codeText), codeText);
 
-    // Clic sur la ligne → copie du code.
-    rows[0].dispatchEvent(new env.window.Event('click', { bubbles: true }));
+    // Clic sur le code → copie.
+    codes[0].dispatchEvent(new env.window.Event('click', { bubbles: true }));
     await tick();
     check('clic → code copié', env.clipboard[0] === code, `clipboard=${env.clipboard[0]}`);
   }
@@ -301,6 +321,26 @@ async function main(): Promise<void> {
     // ENTRY_PLAIN : ni étoile ni groupe.
     check('pas d’étoile si non favori', items[1]?.querySelector('.fav') === null);
     check('pas de groupe si vide', items[1]?.querySelector('.group') === null);
+  }
+
+  // ── 2b. Déverrouillé : section Favoris (repliée en haut) ────────────────
+  console.log('section Favoris :');
+  {
+    const env = makeEnv({ view: 'popup', entries: [ENTRY_WEB, ENTRY_PLAIN], open: true });
+    env.run();
+    await tick();
+    const section = env.document.getElementById('favSection');
+    check('section visible (une entrée est favorite)', section.hidden === false);
+    check('repliée par défaut', section.open === false);
+    const favs = env.document.querySelectorAll('#favList .entry');
+    check('un favori listé (ENTRY_WEB)', favs.length === 1, `favs=${favs.length}`);
+    check('le favori est « Banque »', /Banque/.test(favs[0]?.textContent ?? ''));
+
+    // Aucun favori → section masquée.
+    const env2 = makeEnv({ view: 'popup', entries: [ENTRY_PLAIN], open: true });
+    env2.run();
+    await tick();
+    check('masquée sans favori', env2.document.getElementById('favSection').hidden === true);
   }
 
   // ── 3. Déverrouillé : générateur de mot de passe ───────────────────────
@@ -350,6 +390,104 @@ async function main(): Promise<void> {
       env.document.getElementById('fileName').textContent,
     );
     check('surbrillance retirée', !env.document.body.classList.contains('dragover'));
+  }
+
+  // ── 5. Mémorisation : copie du fichier, JAMAIS le mot de passe ─────────
+  console.log('mémorisation (fenêtre) :');
+  {
+    const env = makeEnv({ view: 'window', entries: [], open: false });
+    env.run();
+    await tick();
+
+    // Dépôt du fichier, saisie du mot de passe, case « Mémoriser » cochée.
+    const file = {
+      name: 'coffre.mpvault',
+      arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer,
+    };
+    const drop = new env.window.Event('drop', { bubbles: true, cancelable: true });
+    drop.dataTransfer = { files: [file] };
+    env.document.dispatchEvent(drop);
+    await tick();
+    env.document.getElementById('passwordInput').value = 'mot-de-passe-maître';
+    env.document.getElementById('rememberChk').checked = true;
+    env.document.getElementById('openBtn').dispatchEvent(new env.window.Event('click'));
+    await tick();
+
+    const v = env.storage.rememberedVault as
+      | { name?: string; bytesB64?: string; password?: string }
+      | undefined;
+    check('copie du fichier mémorisée', !!v?.bytesB64, JSON.stringify(v));
+    check(
+      'mot de passe JAMAIS persisté',
+      !!v && !('password' in v) && !JSON.stringify(env.storage).includes('mot-de-passe-maître'),
+      JSON.stringify(env.storage),
+    );
+    check('champ mot de passe vidé après ouverture', env.document.getElementById('passwordInput').value === '');
+  }
+
+  // ── 6. Migration : un mot de passe persisté par ≤ 0.6 est effacé ────────
+  console.log('migration de la mémorisation :');
+  {
+    const env = makeEnv({
+      view: 'popup',
+      entries: [],
+      open: false,
+      storage: {
+        rememberedVault: { name: 'v', password: 'secret-clair', bytesB64: 'AAEC' },
+      },
+    });
+    env.run();
+    await tick();
+    const v = env.storage.rememberedVault as { password?: string; bytesB64?: string };
+    check('mot de passe hérité effacé', !!v && !('password' in v), JSON.stringify(v));
+    check('copie du fichier conservée', v?.bytesB64 === 'AAEC');
+    check('déverrouillage mémorisé proposé', env.document.getElementById('rememberedBox').hidden === false);
+    // Sans mot de passe saisi, pas d'ouverture.
+    env.document.getElementById('unlockBtn').dispatchEvent(new env.window.Event('click'));
+    await tick();
+    check(
+      'déverrouillage sans mot de passe → erreur',
+      env.document.getElementById('error').hidden === false,
+    );
+    check(
+      'aucun OPEN_VAULT sans mot de passe',
+      !env.sent.some((m) => m.type === 'OPEN_VAULT'),
+    );
+  }
+  {
+    // Mot de passe seul (quota, ≤ 0.6) : rien à conserver, entrée supprimée.
+    const env = makeEnv({
+      view: 'popup',
+      entries: [],
+      open: false,
+      storage: { rememberedVault: { name: 'v', password: 'secret-clair' } },
+    });
+    env.run();
+    await tick();
+    check('mémorisation sans fichier supprimée', !('rememberedVault' in env.storage));
+  }
+
+  // ── 7. Copie d'un secret → effacement différé programmé ────────────────
+  console.log('presse-papiers :');
+  {
+    const env = makeEnv({ view: 'popup', entries: [ENTRY_PLAIN], open: true });
+    env.run();
+    await tick();
+    const copyBtns = env.document.querySelectorAll('#entryList .copy-btn');
+    // Boutons : [utilisateur, mot de passe]. L'utilisateur n'est pas un secret.
+    copyBtns[0].dispatchEvent(new env.window.Event('click', { bubbles: true }));
+    await tick();
+    check(
+      'copie de l’identifiant → pas d’effacement programmé',
+      !env.sent.some((m) => m.type === 'CLIPBOARD_COPIED'),
+    );
+    copyBtns[1].dispatchEvent(new env.window.Event('click', { bubbles: true }));
+    await tick();
+    check(
+      'copie du mot de passe → CLIPBOARD_COPIED envoyé',
+      env.sent.some((m) => m.type === 'CLIPBOARD_COPIED'),
+      JSON.stringify(env.sent),
+    );
   }
 
   if (failures > 0) {
