@@ -10,7 +10,7 @@ from source.
 | Component | Needed for |
 |---|---|
 | Flutter (stable) + Dart | app, server |
-| `clang`, `cmake`, `ninja`, `libgtk-3-dev` | Linux build only |
+| `clang`, `cmake`, `ninja`, `pkg-config`, `libgtk-3-dev`, `libsecret-1-dev`, `liblzma-dev` | Linux build only |
 | JDK 17 + Android SDK (`ANDROID_HOME`) | Android build only |
 | Node 22 + npm | extension only |
 
