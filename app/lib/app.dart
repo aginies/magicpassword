@@ -38,16 +38,60 @@ class MagicPasswordApp extends StatelessWidget {
 }
 
 /// Coquille racine : déblocage ou coffre déverrouillé.
-class RootShell extends StatelessWidget {
+///
+/// Elle surveille le passage déverrouillé → verrouillé pour refermer les
+/// surfaces modales vivant **au-dessus** d'elle : `showDialog`,
+/// `showModalBottomSheet` et les menus poussent leur route sur le navigateur
+/// **racine**, pas dans la coquille. Sans ce nettoyage, un dialogue
+/// (changement de mot de passe, connexion au serveur, confirmation de
+/// suppression…) resterait affiché par-dessus l'écran de déverrouillage après
+/// un auto-verrouillage. Les routes poussées *dans* la coquille (détail,
+/// édition) sont, elles, détruites avec `UnlockedShell`.
+class RootShell extends StatefulWidget {
   const RootShell({super.key});
 
   @override
+  State<RootShell> createState() => _RootShellState();
+}
+
+class _RootShellState extends State<RootShell> {
+  VaultController? _vault;
+  bool _wasUnlocked = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final vault = context.read<VaultController>();
+    if (identical(vault, _vault)) return;
+    _vault?.removeListener(_onVaultChanged);
+    _vault = vault;
+    _wasUnlocked = vault.isUnlocked;
+    vault.addListener(_onVaultChanged);
+  }
+
+  @override
+  void dispose() {
+    _vault?.removeListener(_onVaultChanged);
+    super.dispose();
+  }
+
+  void _onVaultChanged() {
+    final unlocked = _vault?.isUnlocked ?? false;
+    if (unlocked == _wasUnlocked) return;
+    _wasUnlocked = unlocked;
+    if (unlocked) return;
+    // Verrouillage : refermer les modales du navigateur racine. Au frame
+    // suivant — on peut être au milieu d'une notification ou d'un build.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Navigator.of(context, rootNavigator: true).popUntil((r) => r.isFirst);
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final vault = context.watch<VaultController>();
-    if (!vault.isUnlocked) {
-      return const UnlockScreen();
-    }
-    return const UnlockedShell();
+    final unlocked = context.watch<VaultController>().isUnlocked;
+    return unlocked ? const UnlockedShell() : const UnlockScreen();
   }
 }
 

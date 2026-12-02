@@ -385,6 +385,74 @@ void main() {
       expect(find.text('Mot de passe maître'), findsOneWidget);
     });
 
+    testWidgets('le verrouillage referme les dialogues ouverts', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final settings = await Settings.load();
+      settings.autoLockMinutes = 0; // verrouillage manuel, pas de minuterie
+      settings.locale = const Locale('fr');
+
+      await pumpApp(tester, settings);
+
+      // Comme tout `showDialog` de l'app : la route est poussée sur le
+      // navigateur RACINE, donc au-dessus de la coquille.
+      showDialog<void>(
+        context: tester.element(find.byType(VaultScreen)),
+        builder: (_) => const AlertDialog(title: Text('Dialogue de test')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Dialogue de test'), findsOneWidget);
+
+      // Auto-verrouillage (ou bouton « verrouiller ») : le dialogue ne doit pas
+      // rester affiché par-dessus la demande de mot de passe.
+      vault.lock();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Dialogue de test'), findsNothing);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('Mot de passe maître'), findsOneWidget);
+    });
+
+    testWidgets('le verrouillage referme aussi une feuille modale', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final settings = await Settings.load();
+      settings.autoLockMinutes = 0;
+      settings.locale = const Locale('fr');
+
+      await pumpApp(tester, settings);
+
+      showModalBottomSheet<void>(
+        context: tester.element(find.byType(VaultScreen)),
+        builder: (_) => const SizedBox(
+          height: 120,
+          child: Center(child: Text('Feuille de test')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Feuille de test'), findsOneWidget);
+
+      vault.lock();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Feuille de test'), findsNothing);
+      expect(find.text('Mot de passe maître'), findsOneWidget);
+    });
+
+    testWidgets('verrouiller sans dialogue ne casse rien', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final settings = await Settings.load();
+      settings.autoLockMinutes = 0;
+      settings.locale = const Locale('fr');
+
+      await pumpApp(tester, settings);
+      vault.lock();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Mot de passe maître'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('bascule d’onglet fonctionne (scaffold du sous-navigateur)', (
       tester,
     ) async {
