@@ -1,4 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Biométrie (local_auth / BiometricPrompt). Le plugin la déclare déjà
+         (fusion de manifestes) ; explicite ici pour la lisibilité. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC"/>
     <application
         android:label="magicpassword"
         android:name="${applicationName}"
