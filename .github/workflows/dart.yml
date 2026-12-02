@@ -308,6 +308,15 @@ jobs:
     permissions:
       contents: write
     steps:
+      # Historique complet : `gh release create --generate-notes` a besoin des
+      # commits entre le tag précédent et celui-ci pour rédiger les notes.
+      # Sans ce checkout le job n'a pas de `.git` et `gh` échoue sur
+      # « not a git repository » (les autres commandes `gh` du job se contentent
+      # de GITHUB_REPOSITORY, seule la génération des notes invoque git).
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
       - uses: actions/download-artifact@v4
         with:
           path: dist-release
