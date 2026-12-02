@@ -45,6 +45,8 @@
   "theme": "Theme",
   "themeSystem": "System",
   "themeLight": "Light",
+  "amoled": "AMOLED dark",
+  "amoledHint": "Pure black surfaces (OLED screens). Applies in dark mode.",
   "themeDark": "Dark",
   "language": "Language",
   "languageSystem": "System",
@@ -291,6 +293,7 @@
   "syncSessionExpired":
       "Session expired — sign in again from settings.",
   "syncReconnect": "Reconnect",
+  "syncNeedReconnect": "need to reconnect",
   "syncReconnectHint": "Your session has expired. Enter your password to reconnect.",
   "syncDeleteAccount": "Delete account",
   "syncDeleteAccountHint": "Deletes the account and the vault stored on the server.",

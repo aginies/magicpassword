@@ -142,6 +142,13 @@ class AppLocalizationsFr extends AppLocalizations {
   String get themeLight => 'Clair';
 
   @override
+  String get amoled => 'Sombre AMOLED';
+
+  @override
+  String get amoledHint =>
+      'Surfaces noires (écrans OLED). S\'applique en mode sombre.';
+
+  @override
   String get themeDark => 'Sombre';
 
   @override
@@ -956,6 +963,9 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get syncReconnect => 'Se reconnecter';
+
+  @override
+  String get syncNeedReconnect => 'reconnexion requise';
 
   @override
   String get syncReconnectHint =>
