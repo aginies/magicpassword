@@ -490,6 +490,33 @@ async function main(): Promise<void> {
     );
   }
 
+  // ── 8. Case « remplissage auto » en tête de liste (accès rapide) ───────
+  console.log('remplissage auto (accès rapide) :');
+  {
+    const env = makeEnv({ view: 'popup', entries: [ENTRY_PLAIN], open: true });
+    env.run();
+    await tick();
+    const quick = env.document.getElementById('autofillQuickChk');
+    const settings = env.document.getElementById('autofillChk');
+    check('case rapide présente à côté du nom du coffre', !!quick && quick.closest('.vault-name') !== null);
+    check('désactivée par défaut', quick.checked === false && settings.checked === false);
+
+    // Cocher la case rapide → réglage persisté + case des réglages synchronisée.
+    quick.checked = true;
+    quick.dispatchEvent(new env.window.Event('change', { bubbles: true }));
+    await tick();
+    check('cocher → autofillOnLoad = true', env.storage.autofillOnLoad === true, JSON.stringify(env.storage.autofillOnLoad));
+    check('case des réglages synchronisée', settings.checked === true);
+    check('avertissement affiché', env.document.getElementById('autofillWarning').hidden === false);
+
+    // Décocher depuis la case des réglages → la case rapide suit.
+    settings.checked = false;
+    settings.dispatchEvent(new env.window.Event('change', { bubbles: true }));
+    await tick();
+    check('décocher → autofillOnLoad = false', env.storage.autofillOnLoad === false);
+    check('case rapide synchronisée', quick.checked === false);
+  }
+
   if (failures > 0) {
     console.error(`\n${failures} échec(s)`);
     process.exit(1);

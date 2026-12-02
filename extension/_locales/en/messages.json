@@ -134,6 +134,10 @@
   "autofillOnLoad": {
     "message": "Fill in automatically when the page opens"
   },
+  "autofillShort": {
+    "message": "Autofill",
+    "description": "Compact checkbox to the right of the vault name (unlocked popup)."
+  },
   "autofillWarning": {
     "message": "⚠️ The entry whose URL matches the page is filled without a click, as soon as the form appears. Keep it for trusted sites only."
   },

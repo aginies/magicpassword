@@ -136,6 +136,10 @@
   "autofillOnLoad": {
     "message": "Remplissage automatique à l'ouverture de la page"
   },
+  "autofillShort": {
+    "message": "Remplissage auto",
+    "description": "Case compacte à droite du nom du coffre (popup déverrouillé)."
+  },
   "autofillWarning": {
     "message": "⚠️ L'entrée dont l'URL correspond à la page est remplie sans clic, dès que le formulaire apparaît. À réserver aux sites de confiance."
   },
