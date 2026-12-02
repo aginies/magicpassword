@@ -792,6 +792,12 @@ class AppLocalizationsFr extends AppLocalizations {
   String get syncNow => 'Synchroniser maintenant';
 
   @override
+  String get syncAuto => 'Synchro automatique';
+
+  @override
+  String get syncAutoInterval => 'Intervalle de synchro';
+
+  @override
   String get syncInProgress => 'Synchronisation en cours…';
 
   @override

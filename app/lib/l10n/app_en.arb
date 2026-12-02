@@ -236,6 +236,8 @@
   "syncConnected": "Connected to server",
   "syncServerNewer": "Server has newer data",
   "syncNow": "Sync now",
+  "syncAuto": "Auto-sync",
+  "syncAutoInterval": "Sync interval",
   "syncInProgress": "Syncing…",
   "syncPulledNewer": "Vault updated from the server",
   "syncUpToDate": "Vault already up to date",

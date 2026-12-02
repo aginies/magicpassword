@@ -781,6 +781,12 @@ class AppLocalizationsDe extends AppLocalizations {
   String get syncNow => 'Jetzt synchronisieren';
 
   @override
+  String get syncAuto => 'Automatische Synchronisierung';
+
+  @override
+  String get syncAutoInterval => 'Synchronisationsintervall';
+
+  @override
   String get syncInProgress => 'Synchronisierung läuft…';
 
   @override

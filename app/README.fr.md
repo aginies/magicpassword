@@ -27,12 +27,15 @@ Dart pur [`../core`](../core) ; cette app est une couche Flutter fine au-dessus
 - **Synchronisation E2E** : le blob chiffré (enveloppe MPQ1) est poussé/tiré
   vers le [`../server`](../server) — le serveur ne voit jamais le contenu
   (« le plus récent gagne », offline-first). Le coffre local est téléversé
-  dès que le serveur n'a rien de plus récent (à la connexion et au démarrage).
+  dès que le serveur n'a rien de plus récent (à la connexion et à l’ouverture).
   La topbar affiche le dernier sync
-  (date + heure) et un **bouton de synchronisation** ; un pull automatique a
-  lieu au retour au premier plan, et un voile modal bloque l'UI pendant un
-  pull / une connexion (un coffre déverrouillé est rechargé après un pull —
-  jamais de données périmées).
+  (date + heure) et un **bouton de synchronisation**. La synchro automatique
+  (on/off + intervalle 1/2/5/10 min, réglable dans les Réglages) tire à
+  l’ouverture, à intervalle régulier et au retour au premier plan — mais
+  uniquement si le coffre est **déverrouillé** : pas de sync sur l’écran de
+  déblocage (saisie du mot de passe maître). Un voile modal bloque l'UI
+  pendant un pull / une connexion bloquants (un coffre déverrouillé est
+  rechargé après un pull — jamais de données périmées).
 - **Import / export CSV** : importe les exports de mots de passe des navigateurs
   (Chrome/Edge/Brave, Firefox, Safari, Bitwarden, KeePass) avec un plan de
   fusion ligne à ligne (ajout / doublon / conflit) ; exporte au format CSV de

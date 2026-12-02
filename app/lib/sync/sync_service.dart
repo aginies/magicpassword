@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -35,6 +36,9 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
 
   static SyncClient _defaultClientFactory(String url) => SyncClient(url);
 
+  /// Intervalles proposés pour la synchro automatique (minutes) : 1, 2, 5, 10.
+  static const List<int> autoSyncIntervalOptions = [1, 2, 5, 10];
+
   static const _kServerUrl = 'sync.serverUrl';
   static const _kEmail = 'sync.email';
   static const _kVersion = 'sync.version';
@@ -46,6 +50,11 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   // de passe). Effacées uniquement à la suppression du compte.
   static const _kLastUrl = 'sync.lastUrl';
   static const _kLastEmail = 'sync.lastEmail';
+  // Synchro automatique : activée par défaut, à un intervalle réglable
+  // (1/2/5/10 min). Ne s'exécute que si le coffre est déverrouillé (pas de
+  // sync quand il faut saisir le mot de passe maître).
+  static const _kAutoSync = 'sync.autoSync';
+  static const _kAutoSyncInterval = 'sync.autoSyncInterval';
 
   final String _vaultPath;
   final SharedPreferences _prefs;
@@ -64,6 +73,19 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   bool _blocking = false;
   String? _error;
   bool _serverNewer = false;
+
+  // --- synchro automatique -------------------------------------------------
+
+  /// État de verrouillage du coffre, communiqué par l'app via [setVaultUnlocked].
+  /// La synchro automatique (minuterie + retour au premier plan) ne s'exécute
+  /// que si le coffre est déverrouillé : pas de sync quand il faut saisir le
+  /// mot de passe maître.
+  bool _vaultUnlocked = false;
+
+  /// Minuterie de la synchro automatique (intervalle réglable). Créée quand la
+  /// synchro auto est activée ET qu'une session est active ET que le coffre est
+  /// déverrouillé ; annulée dans les autres cas.
+  Timer? _autoSyncTimer;
 
   // --- état --------------------------------------------------------------
 
@@ -101,6 +123,90 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   /// Le serveur a une version plus récente que le local (conflit non résolu).
   bool get serverHasNewer => _serverNewer;
 
+  /// Synchro automatique activée (défaut : oui).
+  bool get autoSyncEnabled => _prefs.getBool(_kAutoSync) ?? true;
+
+  /// Intervalle de la synchro automatique, en minutes (défaut : 5).
+  /// Valeurs proposées par l'UI : 1, 2, 5, 10.
+  int get autoSyncIntervalMinutes => _prefs.getInt(_kAutoSyncInterval) ?? 5;
+
+  /// Active/désactive la synchro automatique et fixe son intervalle (minutes).
+  /// Persiste les deux réglages, redémarre la minuterie et notifie l'UI.
+  Future<void> setAutoSync(bool enabled, int intervalMinutes) async {
+    await _prefs.setBool(_kAutoSync, enabled);
+    await _prefs.setInt(_kAutoSyncInterval, intervalMinutes);
+    _syncAutoSyncTimer();
+    notifyListeners();
+  }
+
+  /// Informe le service de l'état de verrouillage du coffre (appelé par l'app
+  /// à chaque changement d'état, et une fois au démarrage).
+  ///
+  /// - `true` : si la synchro auto est activée et qu'une session est active,
+  ///   synchronise immédiatement (pull, ou push du local si le serveur est
+  ///   vide) puis démarre la minuterie périodique.
+  /// - `false` : arrête la minuterie — pas de sync quand le coffre est
+  ///   verrouillé (il faut saisir le mot de passe maître).
+  ///
+  /// Idempotent : un appel répété avec la même valeur ne fait rien.
+  void setVaultUnlocked(bool unlocked) {
+    if (unlocked == _vaultUnlocked) return;
+    _vaultUnlocked = unlocked;
+    if (unlocked) {
+      _syncAutoSyncTimer();
+      // Sync immédiat à l'ouverture (pull, ou push du local si le serveur est
+      // vide) — seulement si la synchro auto est activée : sinon l'utilisateur
+      // ne veut que des sync manuels (bouton « Synchroniser »).
+      if (autoSyncEnabled) {
+        unawaited(_syncNow());
+      }
+    } else {
+      _stopAutoSyncTimer();
+    }
+  }
+
+  /// « Synchroniser » de la synchro automatique : tire un coffre serveur plus
+  /// récent, ou pousse le local si le serveur n'a rien de plus récent (premier
+  /// appareil, serveur neuf). Non bloquant, avale les erreurs (le sync auto ne
+  /// doit jamais gêner l'utilisateur) : l'état [error] reste consultable.
+  Future<void> _syncNow() async {
+    if (!isAuthenticated) return;
+    try {
+      final pulled = await pullIfNeeded(blocking: false);
+      if (!pulled && _error == null) {
+        await pushLocalVault();
+      }
+    } catch (_) {
+      // Le sync automatique ne doit jamais faire planter l'app.
+    }
+  }
+
+  /// (Re)démarre la minuterie de la synchro automatique selon l'état courant :
+  /// elle ne « court » que si la synchro auto est activée, qu'une session est
+  /// active et que le coffre est déverrouillé.
+  void _syncAutoSyncTimer() {
+    _stopAutoSyncTimer();
+    if (!autoSyncEnabled || !isAuthenticated || !_vaultUnlocked) return;
+    _autoSyncTimer = Timer.periodic(
+      Duration(minutes: autoSyncIntervalMinutes),
+      (_) => _autoSyncTick(),
+    );
+  }
+
+  void _stopAutoSyncTimer() {
+    _autoSyncTimer?.cancel();
+    _autoSyncTimer = null;
+  }
+
+  /// Tick de la minuterie : tire un coffre serveur plus récent, sans rien
+  /// d'autre (les push ont lieu après chaque sauvegarde locale). Gardes-fous :
+  /// synchro auto activée, session active, coffre déverrouillé, rien d'autre en
+  /// cours.
+  void _autoSyncTick() {
+    if (!autoSyncEnabled || !isAuthenticated || _busy || !_vaultUnlocked) return;
+    unawaited(pullIfNeeded(blocking: false));
+  }
+
   // --- cycle de vie : pull au retour au premier plan -----------------------
 
   bool _observing = false;
@@ -123,12 +229,14 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
-    if (!isAuthenticated || _busy) return;
+    // Synchro automatique : activée, session active, coffre déverrouillé (pas
+    // de sync quand il faut saisir le mot de passe maître).
+    if (!autoSyncEnabled || !isAuthenticated || _busy || !_vaultUnlocked) return;
     final now = DateTime.now().millisecondsSinceEpoch;
     if (now - _lastResumePullAt < _resumePullMinInterval.inMilliseconds) return;
     _lastResumePullAt = now;
     // pullIfNeeded gère ses propres erreurs (pas de rethrow).
-    pullIfNeeded();
+    pullIfNeeded(blocking: false);
   }
 
   @override
@@ -137,6 +245,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
       WidgetsBinding.instance.removeObserver(this);
       _observing = false;
     }
+    _stopAutoSyncTimer();
     super.dispose();
   }
 
@@ -183,6 +292,9 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     // ça, un serveur neuf resterait vide jusqu'à la première modification.
     final pulled = await pullIfNeeded();
     if (!pulled) await pushLocalVault();
+    // Session active : (re)démarre la minuterie de la synchro automatique
+    // (ne « court » que si le coffre est déverrouillé, cf. [_syncAutoSyncTimer]).
+    _syncAutoSyncTimer();
   }
 
   /// Se reconnecte (login) avec le serveur + email déjà configurés, en
@@ -215,6 +327,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     // pousser le coffre local si le serveur n'en a pas de plus récent.
     final pulled = await pullIfNeeded();
     if (!pulled) await pushLocalVault();
+    _syncAutoSyncTimer();
   }
 
   /// Efface la session (jeton) mais PAS la config (serveur + email). Utilisé
@@ -223,6 +336,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> _clearSession() async {
     _client = null;
     _token = null;
+    _stopAutoSyncTimer();
     await _prefs.remove(_kToken);
   }
 
@@ -281,6 +395,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     await disconnect();
     await _prefs.remove(_kLastUrl);
     await _prefs.remove(_kLastEmail);
+    _stopAutoSyncTimer();
     notifyListeners();
   }
 
@@ -293,6 +408,10 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     _client = _clientFactory(url);
     _token = token;
     notifyListeners();
+    // Session restaurée : la minuterie ne « court » que si le coffre est
+    // déverrouillé (ici, au démarrage, il est verrouillé — elle démarrera à
+    // l'ouverture via [setVaultUnlocked]).
+    _syncAutoSyncTimer();
     return true;
   }
 

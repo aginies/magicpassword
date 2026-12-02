@@ -776,6 +776,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get syncNow => 'Sync now';
 
   @override
+  String get syncAuto => 'Auto-sync';
+
+  @override
+  String get syncAutoInterval => 'Sync interval';
+
+  @override
   String get syncInProgress => 'Syncing…';
 
   @override

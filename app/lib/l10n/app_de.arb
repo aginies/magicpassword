@@ -236,6 +236,8 @@
   "syncConnected": "Mit Server verbunden",
   "syncServerNewer": "Der Server hat neuere Daten",
   "syncNow": "Jetzt synchronisieren",
+  "syncAuto": "Automatische Synchronisierung",
+  "syncAutoInterval": "Synchronisationsintervall",
   "syncInProgress": "Synchronisierung läuft…",
   "syncPulledNewer": "Tresor vom Server aktualisiert",
   "syncUpToDate": "Tresor ist bereits aktuell",

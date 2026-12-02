@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:magicpassword_core/magicpassword_core.dart' show StrengthMeter;
@@ -64,6 +62,12 @@ Future<void> main() async {
   // (réception des mises à jour sur un second appareil, sans redémarrage).
   sync.observeAppLifecycle();
 
+  // Informe le service de sync de l'état de verrouillage du coffre à chaque
+  // changement : la synchro automatique (minuterie + retour au premier plan)
+  // ne s'exécute que si le coffre est déverrouillé — pas de sync quand il faut
+  // saisir le mot de passe maître. À l'ouverture, un sync immédiat est lancé.
+  vault.addListener(() => sync.setVaultUnlocked(vault.isUnlocked));
+
   // Restaure la session de sync (local, rapide) avant l'UI.
   await sync.restoreSession();
 
@@ -77,24 +81,4 @@ Future<void> main() async {
       child: const MagicPasswordApp(),
     ),
   );
-
-  // Sync au démarrage EN ARRIÈRE-PLAN (non bloquant) : l'app est utilisable
-  // immédiatement — on peut déverrouiller le coffre hors ligne sans attendre
-  // le réseau. Tire un coffre plus récent, sinon pousse le local (auto-répare
-  // les sessions établies avant la 0.3.1, les serveurs neufs et les éditions
-  // hors ligne). Si pas de réseau, ça échoue vite et l'utilisateur peut
-  // resynchroniser via le bouton « Synchroniser ».
-  unawaited(_startupSync(sync));
-}
-
-/// Sync de démarrage en arrière-plan : ne bloque jamais l'UI, ne crash pas.
-Future<void> _startupSync(SyncService sync) async {
-  try {
-    final pulled = await sync.pullIfNeeded(blocking: false);
-    if (!pulled && sync.error == null) {
-      await sync.pushLocalVault();
-    }
-  } catch (_) {
-    // Le sync de démarrage ne doit jamais bloquer ni crasher l'app.
-  }
 }
