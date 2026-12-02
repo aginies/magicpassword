@@ -150,6 +150,29 @@ async function main(): Promise<void> {
     check('réseau coupé → SyncNetworkError', threw instanceof SyncNetworkError, String(threw));
   }
 
+  // ── URL du serveur : https obligatoire (http localhost toléré) ─────────
+  console.log('URL du serveur :');
+  {
+    const m = mockFetch(() => jsonResponse(200, { token: 't' }));
+    const refused = (url: string): boolean => {
+      try {
+        new SyncClient(url, { fetch: m.fn });
+        return false;
+      } catch {
+        return true;
+      }
+    };
+    check('https accepté', !refused('https://vault.example.com'));
+    check('https avec slash final accepté', !refused('https://vault.example.com/'));
+    check('http distant refusé', refused('http://vault.example.com'));
+    check('http localhost toléré (dev)', !refused('http://localhost:8888'));
+    check('http 127.0.0.1 toléré (dev)', !refused('http://127.0.0.1:8888'));
+    check('URL invalide refusée', refused('pas une url'));
+    check('ftp refusé', refused('ftp://vault.example.com'));
+    // Le mot de passe serveur ne part jamais sur une URL refusée.
+    check('aucun fetch sur URL refusée', m.calls.length === 0);
+  }
+
   if (failures > 0) {
     console.error(`\n${failures} échec(s)`);
     process.exit(1);

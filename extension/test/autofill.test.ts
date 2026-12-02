@@ -365,6 +365,37 @@ const wiring: Array<[boolean, string, string]> = [
     'manifeste : permission scripting (inutilisée) retirée, alarms déclarée',
     'manifest.json : permissions incohérentes avec le code',
   ],
+  // ── Revue de sécurité 0.7.2 : sync durcie, messages sensibles gardés ──
+  [
+    /isAllowedServerUrl/.test(readFileSync('src/sync/sync_client.ts', 'utf8')) &&
+      /u\.protocol === 'https:'/.test(readFileSync('src/sync/sync_client.ts', 'utf8')),
+    'sync : https obligatoire (http toléré sur localhost uniquement)',
+    'sync_client.ts accepte http:// distant → mot de passe serveur et jeton en clair',
+  ],
+  [
+    /checksum/.test(background) && /sha256\(bytes\)/.test(background),
+    'background : checksum du blob vérifié avant déchiffrement (sync)',
+    'background.ts ne vérifie pas le checksum du contrat serveur',
+  ],
+  [
+    /error: 'forbidden'/.test(background) &&
+      /case 'SET_SETTINGS': \{\s*if \(!fromExtensionPage\)/.test(background) &&
+      /case 'SYNC_UNLOCK': \{\s*if \(!fromExtensionPage\)/.test(background),
+    'background : réglages / sync / ouverture / verrouillage réservés aux pages de l’extension',
+    'background.ts accepte les messages sensibles depuis un content script',
+  ],
+  [
+    /SYNC_TOKEN_KEY,\s*LAST_BLOB_KEY,/.test(background) && /hasToken = false;/.test(popupTs),
+    'background+popup : le verrouillage explicite purge le jeton serveur',
+    'LOCK laisse le jeton serveur en session (verrouillage incomplet)',
+  ],
+  [
+    /p\.pathname === ep \|\| p\.pathname\.startsWith\(ep \+ '\/'\)/.test(
+      readFileSync('src/url_match.ts', 'utf8'),
+    ) && /e\.port !== p\.port/.test(readFileSync('src/url_match.ts', 'utf8')),
+    'url_match : frontière de segment + port (pas de préfixe naïf)',
+    'url_match.ts matche /app sur /application ou ignore le port',
+  ],
 ];
 
 for (const [condition, success, failure] of wiring) {

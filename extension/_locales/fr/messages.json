@@ -62,6 +62,10 @@
   "serverUrl": {
     "message": "Adresse du serveur"
   },
+  "serverUrlInvalid": {
+    "message": "⚠️ https:// requis (http:// toléré uniquement sur localhost).",
+    "description": "Erreur de validation de l'URL du serveur (page de configuration)."
+  },
   "serverPassword": {
     "message": "Mot de passe serveur"
   },

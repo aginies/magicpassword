@@ -60,6 +60,10 @@
   "serverUrl": {
     "message": "Server address"
   },
+  "serverUrlInvalid": {
+    "message": "⚠️ https:// required (http:// only allowed on localhost).",
+    "description": "Server URL validation error (configuration page)."
+  },
   "serverPassword": {
     "message": "Server password"
   },

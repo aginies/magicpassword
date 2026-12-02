@@ -299,6 +299,11 @@ depuis le `manifest.json`. `dist-artifacts/` est ignoré par git.
   qu'à une seule frame validée — jamais diffusé aux iframes tierces.
 - Les mots de passe / codes TOTP copiés sont effacés du presse-papiers après
   45 s.
+- Coffre en ligne (sync lecture seule) : **HTTPS obligatoire** (http toléré
+  sur localhost), checksum du blob vérifié avant déchiffrement, jeton serveur
+  en `storage.session` uniquement et purgé au verrouillage explicite ;
+  messages sensibles (ouverture/verrouillage/réglages/sync) acceptés depuis
+  les seules pages de l'extension.
 - Le remplissage s'effectue localement dans la page ; les entrées transitent
   uniquement entre l'extension et elle-même (`chrome.runtime`), jamais sur le
   réseau.

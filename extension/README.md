@@ -281,6 +281,10 @@ Packages are generated in production mode (no sourcemaps) and versioned from
   shortcut sends the password to a single validated frame — never broadcast to
   third-party iframes.
 - Copied passwords / TOTP codes are cleared from the clipboard after 45 s.
+- Online vault (read-only sync): **HTTPS enforced** (http only on localhost),
+  blob checksum verified before decryption, server token kept in
+  `storage.session` only and wiped on explicit Lock; sensitive messages
+  (open/lock/settings/sync) are accepted only from extension pages.
 - Autofill happens locally in the page; entries only travel between the
   extension and itself (`chrome.runtime`), never over the network.
 - No field the user cannot see (`display:none`, `opacity:0`, off-screen,
