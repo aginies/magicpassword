@@ -82,6 +82,18 @@ const REMEMBERED_KEY = 'rememberedVault';
 // ─── Session de synchronisation (storage.session, JAMAIS storage.local) ─────
 /** Jeton serveur (effacé à la fermeture du navigateur). */
 const SYNC_TOKEN_KEY = 'syncToken';
+/**
+ * « Rester connecté » : jeton serveur persisté (`storage.local`), pour ne pas
+ * redemander le mot de passe serveur à chaque redémarrage du navigateur.
+ *
+ * Choix de sécurité : on persiste le JETON, jamais le mot de passe serveur —
+ * le jeton expire côté serveur (TTL 24 h), est révocable (un changement de
+ * mot de passe déconnecte les sessions) et ne permet pas de changer le mot
+ * de passe du compte. Le mot de passe maître reste la seule porte du contenu.
+ * Effacé si le serveur/email change (un jeton ne part jamais vers un autre
+ * serveur) ou si le serveur le refuse (401).
+ */
+const PERSISTED_TOKEN_KEY = 'syncTokenPersisted';
 /** Dernier blob chiffré (repli hors-ligne, dans la session uniquement). */
 const LAST_BLOB_KEY = 'lastBlob';
 
@@ -311,17 +323,27 @@ async function syncUnlock(
 
   const client = new SyncClient(settings.serverUrl);
 
-  // 1) Jeton : re-connexion si mot de passe serveur fourni, sinon session.
+  // 1) Jeton : re-connexion si mot de passe serveur fourni ; sinon session,
+  // puis jeton persisté « rester connecté » (jamais le mot de passe serveur).
   let token: string | undefined;
   if (serverPassword) {
     token = await client.login(settings.email, serverPassword);
     await browser.storage.session.set({ [SYNC_TOKEN_KEY]: token });
+    await browser.storage.local.set({ [PERSISTED_TOKEN_KEY]: token });
   } else {
     const stored = (await browser.storage.session.get(SYNC_TOKEN_KEY)) as Record<
       string,
       string | undefined
     >;
     token = stored[SYNC_TOKEN_KEY];
+    if (!token) {
+      const persisted = (await browser.storage.local.get(PERSISTED_TOKEN_KEY)) as Record<
+        string,
+        string | undefined
+      >;
+      token = persisted[PERSISTED_TOKEN_KEY];
+      if (token) await browser.storage.session.set({ [SYNC_TOKEN_KEY]: token });
+    }
   }
   if (!token) throw new SyncAuthError('connexion requise');
 
@@ -342,8 +364,15 @@ async function syncUnlock(
       } satisfies CachedBlob,
     });
   } catch (e) {
-    // Seul un échec réseau (serveur injoignable) autorise le repli ; un jeton
-    // invalide ou une erreur HTTP ne doit pas masquer le problème.
+    if (e instanceof SyncAuthError) {
+      // Jeton refusé (expiré/révoqué) : session + jeton persisté invalides.
+      // La prochaine connexion redemandera le mot de passe serveur.
+      await browser.storage.session.remove(SYNC_TOKEN_KEY);
+      await browser.storage.local.remove(PERSISTED_TOKEN_KEY);
+      throw e;
+    }
+    // Seul un échec réseau (serveur injoignable) autorise le repli ; une
+    // erreur HTTP ne doit pas masquer le problème.
     if (!(e instanceof SyncNetworkError)) throw e;
     const cached = (await browser.storage.session.get(LAST_BLOB_KEY)) as Record<
       string,
@@ -748,9 +777,10 @@ browser.runtime.onMessage.addListener(
 
           case 'LOCK': {
             if (!fromExtensionPage) return { ok: false, error: 'forbidden' };
-            // Verrouillage explicite = verrouillage complet : le jeton serveur
-            // et le blob caché de session partent aussi (le prochain
-            // déverrouillage en ligne redemandera le mot de passe serveur).
+            // Verrouillage explicite : le coffre, le jeton de session et le
+            // blob caché partent. Le jeton persisté « rester connecté »
+            // survit : il ne donne aucun accès au contenu (le mot de passe
+            // maître reste requis) et expire côté serveur.
             await browser.storage.session.remove([
               VAULT_KEY,
               SYNC_TOKEN_KEY,
@@ -767,23 +797,37 @@ browser.runtime.onMessage.addListener(
               string,
               string | undefined
             >;
+            const persisted = (await browser.storage.local.get(PERSISTED_TOKEN_KEY)) as Record<
+              string,
+              string | undefined
+            >;
             return {
               vaultSource: settings.vaultSource,
               autoLockMinutes: settings.autoLockMinutes,
               serverUrl: settings.serverUrl,
               email: settings.email,
-              hasToken: !!stored[SYNC_TOKEN_KEY],
+              hasToken: !!(stored[SYNC_TOKEN_KEY] || persisted[PERSISTED_TOKEN_KEY]),
             };
           }
 
           case 'SET_SETTINGS': {
             if (!fromExtensionPage) return { ok: false, error: 'forbidden' };
+            const before = await getSettings();
             await setSettings({
               vaultSource: msg.vaultSource,
               autoLockMinutes: msg.autoLockMinutes,
               serverUrl: msg.serverUrl,
               email: msg.email,
             });
+            // Serveur/email changé : les jetons de l'ancien compte ne doivent
+            // JAMAIS partir vers un autre serveur — on les efface.
+            const accountChanged =
+              (msg.serverUrl !== undefined && msg.serverUrl.trim() !== before.serverUrl) ||
+              (msg.email !== undefined && msg.email.trim() !== before.email);
+            if (accountChanged) {
+              await browser.storage.session.remove(SYNC_TOKEN_KEY);
+              await browser.storage.local.remove(PERSISTED_TOKEN_KEY);
+            }
             return { ok: true };
           }
 

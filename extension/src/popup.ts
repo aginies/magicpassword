@@ -495,6 +495,12 @@ async function onlineUnlock(): Promise<void> {
       onlineMasterPassword.value = '';
       await refresh();
     } else {
+      if (resp?.error === 'auth') {
+        // Jeton refusé (expiré/révoqué) : le background l'a effacé — le
+        // mot de passe serveur redevient nécessaire.
+        hasToken = false;
+        renderMode();
+      }
       showError(mapSyncError(resp?.error));
     }
   } catch (e) {
@@ -727,9 +733,10 @@ lockBtn.addEventListener('click', async () => {
   await sendRequest({ type: 'LOCK' });
   entries = [];
   pendingB64 = null;
-  // Le verrouillage explicite purge aussi le jeton serveur côté background :
-  // la reconnexion en ligne redemandera le mot de passe serveur.
-  hasToken = false;
+  // « Rester connecté » : le jeton persisté survit au verrouillage (le mot de
+  // passe maître reste la seule porte du contenu). On recharge l'état réel
+  // plutôt que de forcer la re-saisie du mot de passe serveur.
+  await loadSettings();
   passwordInput.value = '';
   onlineServerPassword.value = '';
   onlineMasterPassword.value = '';

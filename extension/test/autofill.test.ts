@@ -385,9 +385,28 @@ const wiring: Array<[boolean, string, string]> = [
     'background.ts accepte les messages sensibles depuis un content script',
   ],
   [
-    /SYNC_TOKEN_KEY,\s*LAST_BLOB_KEY,/.test(background) && /hasToken = false;/.test(popupTs),
-    'background+popup : le verrouillage explicite purge le jeton serveur',
-    'LOCK laisse le jeton serveur en session (verrouillage incomplet)',
+    /SYNC_TOKEN_KEY,\s*LAST_BLOB_KEY,/.test(background) &&
+      /resp\?\.error === 'auth'/.test(popupTs),
+    'background+popup : verrouillage purge la session ; jeton refusé → re-saisie serveur',
+    'LOCK laisse le jeton de session, ou un jeton refusé ne réaffiche pas le champ serveur',
+  ],
+  // ── « Rester connecté » : jeton persisté, jamais le mot de passe serveur ──
+  [
+    /storage\.local\.set\(\{ \[PERSISTED_TOKEN_KEY\]: token \}\)/.test(background) &&
+      /persisted\[PERSISTED_TOKEN_KEY\]/.test(background),
+    'sync : jeton persisté à la connexion, réutilisé sans mot de passe serveur',
+    'background.ts ne persiste pas le jeton (re-saisie serveur à chaque redémarrage)',
+  ],
+  [
+    /stored\[SYNC_TOKEN_KEY\] \|\| persisted\[PERSISTED_TOKEN_KEY\]/.test(background),
+    'sync : hasToken reflète session OU jeton persisté',
+    'GET_SETTINGS ignore le jeton persisté → champ serveur affiché à tort',
+  ],
+  [
+    /const accountChanged[\s\S]{0,450}PERSISTED_TOKEN_KEY/.test(background) &&
+      /e instanceof SyncAuthError[\s\S]{0,350}PERSISTED_TOKEN_KEY/.test(background),
+    'sync : jetons effacés si serveur/email change ou si le serveur les refuse',
+    'un jeton de l’ancien compte pourrait partir vers un autre serveur',
   ],
   [
     /p\.pathname === ep \|\| p\.pathname\.startsWith\(ep \+ '\/'\)/.test(

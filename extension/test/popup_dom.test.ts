@@ -125,6 +125,8 @@ function makeEnv(opts: {
   serverUrl?: string;
   email?: string;
   hasToken?: boolean;
+  /** `SYNC_UNLOCK` renvoie une erreur 'auth' (jeton expiré/révoqué). */
+  syncAuthFails?: boolean;
 }): Env {
   const { window, document } = parseHTML(POPUP_HTML);
   const clipboard: string[] = [];
@@ -157,6 +159,10 @@ function makeEnv(opts: {
             };
           case 'SET_SETTINGS':
             return { ok: true };
+          case 'SYNC_UNLOCK':
+            return opts.syncAuthFails
+              ? { ok: false, error: 'auth' }
+              : { ok: true, name: 'Test', count: opts.entries.length };
           case 'OPEN_VAULT':
             open = true;
             return { ok: true, name: 'Test', count: opts.entries.length };
@@ -641,7 +647,7 @@ async function main(): Promise<void> {
     );
   }
 
-  // ── 10. Verrouillage explicite : le jeton serveur est oublié ───────────
+  // ── 10. Verrouillage explicite : « rester connecté » (jeton persisté) ───
   console.log('verrouillage explicite (en ligne) :');
   {
     const env = makeEnv({
@@ -659,9 +665,35 @@ async function main(): Promise<void> {
     await tick();
     check('LOCK envoyé', env.sent.some((m) => m.type === 'LOCK'));
     check(
-      'le champ mot de passe serveur réapparaît (jeton oublié)',
+      'stay connected : le champ serveur reste masqué après verrouillage (jeton persisté)',
+      env.document.getElementById('onlineServerField').hidden === true,
+    );
+  }
+
+  // ── 11. Jeton refusé (auth) : le mot de passe serveur redevient nécessaire ──
+  console.log('jeton serveur refusé :');
+  {
+    const env = makeEnv({
+      view: 'popup',
+      entries: [],
+      open: false,
+      vaultSource: 'online',
+      serverUrl: 'https://vault.example.com',
+      email: 'moi@example.com',
+      hasToken: true,
+      syncAuthFails: true,
+    });
+    env.run();
+    await tick();
+    check('champ serveur masqué au départ (jeton)', env.document.getElementById('onlineServerField').hidden === true);
+    env.document.getElementById('onlineMasterPassword').value = 'maître';
+    env.document.getElementById('onlineUnlockBtn').dispatchEvent(new env.window.Event('click', { bubbles: true }));
+    await tick();
+    check(
+      'erreur auth → le champ mot de passe serveur réapparaît',
       env.document.getElementById('onlineServerField').hidden === false,
     );
+    check('erreur affichée', env.document.getElementById('error').hidden === false);
   }
 
   if (failures > 0) {
