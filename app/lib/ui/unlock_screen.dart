@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:local_auth/local_auth.dart';
@@ -112,7 +114,10 @@ class _UnlockScreenState extends State<UnlockScreen> {
     try {
       final ok = await la.authenticate(
         localizedReason: l10n.biometricReason,
-        biometricOnly: true,
+        // Windows Hello ne supporte pas biometricOnly (le plugin lève
+        // UnsupportedError) : le PIN peut servir de repli — comportement de
+        // la plateforme. Biométrie stricte ailleurs (Android/iOS/macOS).
+        biometricOnly: !Platform.isWindows,
       );
       if (!ok) {
         if (mounted) setState(() => _error = l10n.biometricDenied);
