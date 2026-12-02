@@ -149,9 +149,9 @@ below.
 
 ```bash
 npm install
-npm run build        # → dist/ for Chrome (manifest + scripts + _locales + icons)
-npm run build:firefox # → dist/ for Firefox (manifest without Chrome-only keys)
-npm run watch        # continuous build (Chrome; watch:firefox for Firefox)
+npm run build        # → dist/ for Firefox (default; manifest without Chrome-only keys)
+npm run build:chrome # → dist/ for Chrome (full manifest)
+npm run watch        # continuous build (Firefox; watch:chrome for Chrome)
 npm run icons        # resize the app icon (../icon.png) → icon-{16,32,48,128}.png
 npm test             # url_match + totp + search + autofill + content DOM + i18n + interop
 npm run typecheck    # tsc (src + tests)
@@ -227,11 +227,12 @@ the other's keys: Firefox rejects the Chrome-only `offscreen` permission
 (clipboard clearing without focus) and ignores `background.service_worker`.
 The build therefore filters the manifest copied into `dist/`:
 
-- `node esbuild.config.mjs` (default, Chrome): manifest as-is — Chrome ≥ 121
-  silently ignores `background.scripts`.
-- `node esbuild.config.mjs --firefox`: removes `offscreen` and
-  `background.service_worker`. Firefox clears the clipboard from its
+- `node esbuild.config.mjs` (default, **Firefox** — the project's dev browser):
+  removes `offscreen` and `background.service_worker`, so loading `dist/` in
+  Firefox produces no warning. Firefox clears the clipboard from its
   background page instead (no offscreen API needed).
+- `node esbuild.config.mjs --chrome`: manifest as-is — Chrome ≥ 121 silently
+  ignores `background.scripts`.
 
 `npm run lint:firefox` builds the Firefox flavour first, then lints:
 **0 errors, 0 warnings**.
@@ -250,7 +251,7 @@ Packages are generated in production mode (no sourcemaps) and versioned from
 
 ## Load the extension (developer mode)
 
-1. `npm run build` (Chrome) or `npm run build:firefox` (Firefox) — generates `dist/`
+1. `npm run build` (Firefox, default) or `npm run build:chrome` (Chrome) — generates `dist/`
 
 **Chrome**
 2. Open `chrome://extensions` → enable **Developer mode**.

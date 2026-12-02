@@ -3,8 +3,8 @@
 // Sortie : dist/ (manifest.json + popup.html + welcome.html copiés, scripts
 // bundlés en IIFE).
 // Usage :
-//   node esbuild.config.mjs            # build Chrome (avec sourcemaps, pour dev)
-//   node esbuild.config.mjs --firefox  # build Firefox (manifeste épuré)
+//   node esbuild.config.mjs            # build Firefox (défaut ; avec sourcemaps)
+//   node esbuild.config.mjs --chrome   # build Chrome (manifeste complet)
 //   PROD=1 node esbuild.config.mjs     # build production (minifié, SANS sourcemaps)
 //   node esbuild.config.mjs --watch    # watch mode
 
@@ -18,19 +18,22 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const watch = process.argv.includes('--watch');
 
 /**
- * Navigateur cible : `--firefox` (ou BROWSER=firefox), sinon Chrome.
+ * Navigateur cible : `--chrome` (ou BROWSER=chrome), sinon **Firefox** par
+ * défaut (le navigateur de dev du projet — `npm run build` + chargement dans
+ * Firefox ne doit produire aucun warning).
  *
  * Le manifeste source déclare les deux mondes (comme recommandé par MDN),
  * mais chaque navigateur rejette en warning les clés de l'autre :
  * - Firefox : permission « offscreen » inconnue (API Chrome seule) +
  *   `background.service_worker` ignoré ;
  * - Chrome (≥ 121) : `background.scripts` ignoré silencieusement.
- * Le build Firefox retire donc les clés Chrome du manifeste copié dans dist/.
+ * Le build Firefox (défaut) retire donc les clés Chrome du manifeste copié
+ * dans dist/ ; `--chrome` le copie tel quel.
  */
 const browser =
-  process.argv.includes('--firefox') || process.env.BROWSER === 'firefox'
-    ? 'firefox'
-    : 'chrome';
+  process.argv.includes('--chrome') || process.env.BROWSER === 'chrome'
+    ? 'chrome'
+    : 'firefox';
 
 /** @type {import('esbuild').BuildOptions} */
 const options = {

@@ -161,9 +161,9 @@ ci-dessous.
 
 ```bash
 npm install
-npm run build        # → dist/ pour Chrome (manifeste + scripts + _locales + icônes)
-npm run build:firefox # → dist/ pour Firefox (manifeste sans les clés Chrome)
-npm run watch        # build en continu (Chrome ; watch:firefox pour Firefox)
+npm run build        # → dist/ pour Firefox (défaut ; manifeste sans les clés Chrome)
+npm run build:chrome # → dist/ pour Chrome (manifeste complet)
+npm run watch        # build en continu (Firefox ; watch:chrome pour Chrome)
 npm run icons        # redimensionne l'icône de l'app (../icon.png) → icon-{16,32,48,128}.png
 npm test             # tests url_match + totp + search + autofill + content DOM + i18n + interop
 npm run typecheck    # tsc (src + tests)
@@ -241,11 +241,12 @@ rejette en warning les clés de l'autre : Firefox refuse la permission Chrome
 `background.service_worker`. Le build filtre donc le manifeste copié dans
 `dist/` :
 
-- `node esbuild.config.mjs` (défaut, Chrome) : manifeste tel quel — Chrome
-  ≥ 121 ignore silencieusement `background.scripts`.
-- `node esbuild.config.mjs --firefox` : retire `offscreen` et
-  `background.service_worker`. Firefox efface le presse-papiers depuis sa
-  page de fond (pas besoin de l'API offscreen).
+- `node esbuild.config.mjs` (défaut, **Firefox** — le navigateur de dev du
+  projet) : retire `offscreen` et `background.service_worker` ; charger
+  `dist/` dans Firefox ne produit donc aucun warning. Firefox efface le
+  presse-papiers depuis sa page de fond (pas besoin de l'API offscreen).
+- `node esbuild.config.mjs --chrome` : manifeste tel quel — Chrome ≥ 121
+  ignore silencieusement `background.scripts`.
 
 `npm run lint:firefox` construit d'abord la variante Firefox, puis lint :
 **0 erreur, 0 warning**.
@@ -264,7 +265,7 @@ depuis le `manifest.json`. `dist-artifacts/` est ignoré par git.
 
 ## Charger l'extension (mode développeur)
 
-1. `npm run build` (Chrome) ou `npm run build:firefox` (Firefox) — génère `dist/`
+1. `npm run build` (Firefox, défaut) ou `npm run build:chrome` (Chrome) — génère `dist/`
 
 **Chrome**
 2. Ouvrir `chrome://extensions` → activer le **Mode développeur**.
