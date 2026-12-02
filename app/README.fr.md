@@ -39,7 +39,9 @@ Dart pur [`../core`](../core) ; cette app est une couche Flutter fine au-dessus
   Chrome, réimportable par les navigateurs (avertissement « en clair » inclus).
 - **Réglages** : biométrie, auto-verrouillage (inactivité + arrière-plan),
   thème clair/sombre, langue (EN / FR / DE), compte de sync, changement du
-  mot de passe maître, import/export.
+  mot de passe maître, import/export. Le verrouillage referme aussi tout
+  dialogue / feuille modale ouvert (ils vivent sur le navigateur racine,
+  au-dessus de l'écran de déverrouillage).
 - **i18n** : français (gabarit), anglais, allemand.
 
 ## Arborescence

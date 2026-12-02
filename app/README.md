@@ -36,7 +36,8 @@ KDBX4. The crypto core and the data model live in the pure Dart package
   by the browsers (plain-text warning included).
 - **Settings**: biometrics, auto-lock (inactivity + background), light/dark
   theme, language (EN / FR / DE), sync account, master password change,
-  import/export.
+  import/export. Locking also closes every open dialog / modal sheet
+  (they live on the root navigator, above the unlock screen).
 - **i18n**: French (template), English, German.
 
 ## Layout
