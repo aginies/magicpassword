@@ -805,12 +805,13 @@ generateBtn.addEventListener('click', async () => {
   // copié (effacé du presse-papiers après 45 s), jamais stocké ni transmis.
   const pw = generatePassword();
   const ok = await copyToClipboard(pw, true);
-  const original = generateBtn.textContent;
-  generateBtn.textContent = ok ? t('copied', '✓ Copié') : t('copyFailed', 'Erreur');
+  // Bouton icône : retour visuel par fond vert + infobulle (le texte
+  // remplacerait l'icône).
   generateBtn.classList.toggle('copied', ok);
+  generateBtn.title = ok ? t('copied', '✓ Copié') : t('copyFailed', 'Erreur');
   setTimeout(() => {
-    generateBtn.textContent = original;
     generateBtn.classList.remove('copied');
+    generateBtn.title = t('generatePassword', 'Générer un mot de passe');
   }, 1200);
 });
 /**
@@ -842,6 +843,8 @@ browser.storage.onChanged.addListener((changes, area) => {
 document.documentElement.classList.toggle('window-mode', IS_WINDOW);
 
 applyI18n();
+// Bouton icône sans texte visible : libellé accessible localisé.
+generateBtn.setAttribute('aria-label', t('generatePassword', 'Générer un mot de passe'));
 void (async () => {
   remembered = await loadRemembered();
   await loadAutofillSetting();

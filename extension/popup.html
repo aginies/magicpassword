@@ -85,13 +85,17 @@
     }
     .primary-btn:hover { filter: brightness(1.08); }
     .primary-btn:disabled { opacity: .6; cursor: default; }
-    .gen-btn {
-      width: 100%; margin-top: 10px; padding: 9px;
+    /* « Générer un mot de passe » : icône à gauche de la case « Remplissage
+       auto » (ligne du nom du coffre), au lieu d'un bouton pleine largeur. */
+    .gen-icon {
+      flex: none; width: 26px; height: 26px; padding: 4px;
+      display: inline-flex; align-items: center; justify-content: center;
       background: var(--panel-2); color: var(--text); border: none;
-      border-radius: 8px; font-size: 13px; cursor: pointer;
+      border-radius: 6px; cursor: pointer;
     }
-    .gen-btn:hover { background: #475569; }
-    .gen-btn.copied { background: var(--ok); color: #052e1b; }
+    .gen-icon:hover { background: #475569; }
+    .gen-icon.copied { background: var(--ok); color: #052e1b; }
+    .gen-icon svg { width: 16px; height: 16px; display: block; }
     /* Section Favoris : repliée par défaut (remplace l'ancien tableau 2FA). */
     .fav-section { margin: 12px 0 0; }
     .fav-section summary {
@@ -257,13 +261,15 @@
     <section id="unlockedView" hidden>
       <div class="vault-name">
         <span class="dot"></span><span id="vaultName"></span>
+        <button id="generateBtn" class="gen-icon" data-i18n-title="generatePassword">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="5.5" cy="5.5" r="1.1" fill="currentColor"/><circle cx="10.5" cy="5.5" r="1.1" fill="currentColor"/><circle cx="5.5" cy="10.5" r="1.1" fill="currentColor"/><circle cx="10.5" cy="10.5" r="1.1" fill="currentColor"/></svg>
+        </button>
         <label class="autofill-quick" data-i18n-title="autofillOnLoad">
           <input type="checkbox" id="autofillQuickChk">
           <span data-i18n="autofillShort">Remplissage auto</span>
         </label>
       </div>
       <input type="search" id="searchInput" data-i18n-placeholder="searchPlaceholder" placeholder="Rechercher (titre, utilisateur, URL)…">
-      <button id="generateBtn" class="gen-btn" data-i18n="generatePassword">🔐 Générer un mot de passe</button>
       <!-- Favoris : section repliée en haut (remplace l'ancien tableau 2FA).
            Le code 2FA de chaque entrée s'affiche dans l'entrée elle-même. -->
       <details id="favSection" class="fav-section" hidden>
