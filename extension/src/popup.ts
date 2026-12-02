@@ -801,6 +801,9 @@ browser.storage.onChanged.addListener((changes, area) => {
 document.documentElement.classList.toggle('window-mode', IS_WINDOW);
 
 applyI18n();
+// Version du manifeste chargé : visible en bas du popup pour vérifier d'un
+// coup d'œil que le bon build tourne (rechargement de l'extension oublié).
+$('versionHint').textContent = `v${browser.runtime.getManifest().version}`;
 // Bouton icône sans texte visible : libellés accessibles localisés.
 generateBtn.setAttribute('aria-label', t('generatePassword', 'Générer un mot de passe'));
 configBtn.setAttribute('aria-label', t('openConfig', 'Configuration'));

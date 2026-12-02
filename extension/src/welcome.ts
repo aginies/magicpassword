@@ -103,5 +103,8 @@ document.getElementById('close')?.addEventListener('click', () => {
 });
 
 applyI18n();
+// Version du bundle chargé (diagnostic « est-ce le bon build ? »).
+const footer = document.querySelector('footer');
+if (footer) footer.textContent += ` — v${browser.runtime.getManifest().version}`;
 show(IS_FIREFOX ? 'firefoxPin' : 'chromePin');
 void loadConfig();
