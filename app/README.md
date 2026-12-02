@@ -94,7 +94,9 @@ The multi-platform build (web / linux / android) and the phone deployment
 > localization delegates are declared by hand in
 > [`lib/l10n/delegates.dart`](lib/l10n/delegates.dart) — not taken from the
 > generated `AppLocalizations.localizationsDelegates`, whose content depends on
-> the SDK version. Run `dart fix --apply --code=migrate_design_widgets` after
+> the SDK version. The generated `lib/l10n/app_localizations*.dart` files are
+> excluded from analysis and never edited by hand (`gen-l10n` rewrites them on
+> the next build). Run `dart fix --apply --code=migrate_design_widgets` after
 > adding a file that still imports the in-framework library.
 
 > **Version**: the version shown in the app (*About* screen) is pinned in

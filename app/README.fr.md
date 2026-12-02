@@ -98,7 +98,9 @@ chaque push.
 > délégués de localisation sont déclarés à la main dans
 > [`lib/l10n/delegates.dart`](lib/l10n/delegates.dart) — et non repris de
 > `AppLocalizations.localizationsDelegates`, dont le contenu dépend de la version
-> du SDK. Lancer `dart fix --apply --code=migrate_design_widgets` après l'ajout
+> du SDK. Les fichiers générés `lib/l10n/app_localizations*.dart` sont exclus de
+> l'analyse et ne s'éditent jamais à la main (`gen-l10n` les réécrit au build
+> suivant). Lancer `dart fix --apply --code=migrate_design_widgets` après l'ajout
 > d'un fichier important encore la bibliothèque intégrée.
 
 > **Version** : la version affichée dans l'app (écran *À propos*) est figée

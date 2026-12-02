@@ -8,6 +8,12 @@ analyzer:
     - windows/**
     - macos/**
     - linux/**
+    # Fichiers générés par `flutter gen-l10n` (ils portent déjà
+    # `ignore_for_file: type=lint`). Leur contenu suit la version du SDK —
+    # imports `flutter_localizations` ou `material_ui` selon le Flutter — donc
+    # les éditer à la main est vain : `gen-l10n` les réécrit au build suivant.
+    # Les délégués réellement utilisés sont dans `lib/l10n/delegates.dart`.
+    - lib/l10n/app_localizations*.dart
   language:
     strict-casts: true
     strict-inference: true

@@ -11,8 +11,10 @@
 ///
 /// C'est pourquoi on n'utilise pas `AppLocalizations.localizationsDelegates` :
 /// cette liste est générée par `flutter gen-l10n` et son contenu (imports
-/// `flutter/material`.dart` ou `material_ui`, selon la version du SDK) ne doit
-/// pas décider du comportement de l'app.
+/// `flutter_localizations` ou `material_ui`, selon la version du SDK) ne doit
+/// pas décider du comportement de l'app. Les fichiers générés sont d'ailleurs
+/// exclus de l'analyse (voir `analysis_options.yaml`) et ne s'éditent jamais à
+/// la main : `gen-l10n` les réécrit au build suivant.
 library;
 
 import 'package:cupertino_ui/cupertino_ui.dart'
