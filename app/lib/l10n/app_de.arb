@@ -241,6 +241,8 @@
   "syncUpToDate": "Tresor ist bereits aktuell",
   "syncEmail": "E-Mail",
   "syncCreateAccount": "Konto erstellen",
+  "syncRegistrationToken": "Registrierungstoken",
+  "syncRegistrationTokenHint": "falls der Server einen verlangt (REGISTRATION_TOKEN)",
   "syncCheckingServer": "Server wird geprüft…",
   "syncServerOk": "Server erreichbar",
   "syncServerUnreachable": "Server nicht erreichbar",

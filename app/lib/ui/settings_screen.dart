@@ -731,6 +731,7 @@ class _ConnectDialogState extends State<_ConnectDialog> {
   late final TextEditingController _urlCtrl;
   late final TextEditingController _emailCtrl;
   late final TextEditingController _pwCtrl;
+  late final TextEditingController _regTokenCtrl;
   bool _isRegister = false;
   bool _busy = false;
   String? _error;
@@ -749,6 +750,7 @@ class _ConnectDialogState extends State<_ConnectDialog> {
       text: sync.email ?? sync.lastEmail ?? '',
     );
     _pwCtrl = TextEditingController();
+    _regTokenCtrl = TextEditingController();
     // Vérifie le serveur dès l'ouverture (URL pré-remplie).
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _scheduleCheck(_urlCtrl.text);
@@ -761,6 +763,7 @@ class _ConnectDialogState extends State<_ConnectDialog> {
     _urlCtrl.dispose();
     _emailCtrl.dispose();
     _pwCtrl.dispose();
+    _regTokenCtrl.dispose();
     super.dispose();
   }
 
@@ -806,7 +809,9 @@ class _ConnectDialogState extends State<_ConnectDialog> {
       _error = null;
     });
     try {
-      await sync.connect(url, email, pw, register: _isRegister);
+      await sync.connect(url, email, pw,
+          register: _isRegister,
+          registrationToken: _regTokenCtrl.text.trim());
       if (mounted) Navigator.pop(context);
     } on Exception catch (e) {
       // Le dialogue reste ouvert : les champs conservent les valeurs saisies,
@@ -865,6 +870,17 @@ class _ConnectDialogState extends State<_ConnectDialog> {
                   ? null
                   : (v) => setState(() => _isRegister = v ?? false),
             ),
+            if (_isRegister) ...[
+              const SizedBox(height: 8),
+              TextField(
+                controller: _regTokenCtrl,
+                enabled: !_busy,
+                decoration: InputDecoration(
+                  labelText: l10n.syncRegistrationToken,
+                  hintText: l10n.syncRegistrationTokenHint,
+                ),
+              ),
+            ],
             if (_error != null) ...[
               const SizedBox(height: 12),
               Text(

@@ -20,10 +20,17 @@ Options (lignes de commande, surchargent les variables d'environnement) :
 | `--db PATH`    | `DB_PATH`    | `magicpassword_server.db` | chemin de la base SQLite |
 | `--port N`     | `PORT`       | `8888`                    | port d'écoute |
 | `--stale-days N` | `STALE_DAYS` | `360`                   | purger les comptes inactifs depuis plus de N jours (`0` désactive) |
+| `--registration-token T` | `REGISTRATION_TOKEN` | *(vide)* | si défini, `POST /api/register` exige ce jeton ; sinon inscription ouverte |
 
 `-h` / `--help` affiche l'aide. Si la base ne peut pas être ouverte
 (répertoire absent ou non accessible en écriture), le serveur s'arrête avec
 une erreur lisible plutôt qu'une trace de pile.
+
+Limites anti-abus : body limité à 50 Mo, longueurs de champ plafonnées
+(email 254 / mot de passe 256 caractères), au plus 5 sessions vivantes par
+utilisateur. Pour un serveur exposé sur internet, définir un jeton
+d'inscription et ajouter un rate limiting par IP au reverse proxy TLS sur
+`/api/login` et `/api/register`.
 
 > **Production** : le serveur n'écoute que du HTTP en clair. Le placer derrière
 > un reverse proxy **TLS** (Caddy, nginx, …). Le chiffrement du canal est assuré

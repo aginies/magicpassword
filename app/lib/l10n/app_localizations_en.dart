@@ -791,6 +791,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get syncCreateAccount => 'Create account';
 
   @override
+  String get syncRegistrationToken => 'Registration token';
+
+  @override
+  String get syncRegistrationTokenHint =>
+      'if your server requires one (REGISTRATION_TOKEN)';
+
+  @override
   String get syncCheckingServer => 'Checking server…';
 
   @override

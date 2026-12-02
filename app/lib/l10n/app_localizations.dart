@@ -1471,6 +1471,18 @@ abstract class AppLocalizations {
   /// **'Créer un compte'**
   String get syncCreateAccount;
 
+  /// No description provided for @syncRegistrationToken.
+  ///
+  /// In fr, this message translates to:
+  /// **'Jeton d\'inscription'**
+  String get syncRegistrationToken;
+
+  /// No description provided for @syncRegistrationTokenHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'si le serveur l\'exige (REGISTRATION_TOKEN)'**
+  String get syncRegistrationTokenHint;
+
   /// No description provided for @syncCheckingServer.
   ///
   /// In fr, this message translates to:

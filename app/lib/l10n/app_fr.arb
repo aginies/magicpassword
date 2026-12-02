@@ -257,6 +257,8 @@
   "syncUpToDate": "Coffre déjà à jour",
   "syncEmail": "E-mail",
   "syncCreateAccount": "Créer un compte",
+  "syncRegistrationToken": "Jeton d'inscription",
+  "syncRegistrationTokenHint": "si le serveur l'exige (REGISTRATION_TOKEN)",
   "syncCheckingServer": "Vérification du serveur…",
   "syncServerOk": "Serveur joignable",
   "syncServerUnreachable": "Serveur injoignable",

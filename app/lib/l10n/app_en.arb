@@ -241,6 +241,8 @@
   "syncUpToDate": "Vault already up to date",
   "syncEmail": "Email",
   "syncCreateAccount": "Create account",
+  "syncRegistrationToken": "Registration token",
+  "syncRegistrationTokenHint": "if your server requires one (REGISTRATION_TOKEN)",
   "syncCheckingServer": "Checking server…",
   "syncServerOk": "Server reachable",
   "syncServerUnreachable": "Server unreachable",

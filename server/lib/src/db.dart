@@ -152,6 +152,11 @@ class Db {
 
   // --- sessions ----------------------------------------------------------
 
+  /// Nombre maximal de sessions simultanées par utilisateur : au-delà, les
+  /// plus anciennes sont supprimées à la création d'une nouvelle session
+  /// (un compte compromis ne peut pas accumuler des sessions indéfiniment).
+  static const int maxSessionsPerUser = 5;
+
   void createSession(String token, int userId, int nowMs, int expiresAtMs) {
     // Purge des sessions expirées à la création d'une nouvelle session (login /
     // register) plutôt qu'à chaque requête authentifiée, qui est un chemin de
@@ -161,6 +166,19 @@ class Db {
       'INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)',
       [token, userId, nowMs, expiresAtMs],
     );
+    // Ne garde que les [maxSessionsPerUser] sessions les plus récentes de
+    // l'utilisateur (la courante n'est jamais supprimée).
+    _db.execute('''
+      DELETE FROM sessions
+      WHERE user_id = ?
+        AND token <> ?
+        AND rowid IN (
+          SELECT rowid FROM sessions
+          WHERE user_id = ?
+          ORDER BY created_at DESC, token DESC
+          LIMIT -1 OFFSET ?
+        )
+    ''', [userId, token, userId, maxSessionsPerUser]);
   }
 
   /// Renvoie l'id utilisateur du [token] s'il est valide (non expiré), sinon
