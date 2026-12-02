@@ -13,3 +13,16 @@ preferred-supported-locales:
   - fr
   - en
   - de
+
+# En-tête ajouté à chaque fichier généré (`header` de `flutter gen-l10n`).
+#
+# Il neutralise `deprecated_member_use` : le gabarit du SDK écrit toujours des
+# `GlobalMaterialLocalizations` / `GlobalCupertinoLocalizations` venus de
+# `flutter_localizations` dans `AppLocalizations.localizationsDelegates` — liste
+# que l'app n'utilise pas (cf. `lib/l10n/delegates.dart`) et dont les types sont
+# dépréciés par les SDK ≥ 3.47, ce qui fait échouer `flutter analyze` en CI.
+# L'`exclude` de `analysis_options.yaml` ne suffit pas : le fichier est importé
+# par `delegates.dart`, donc l'analyseur le visite quand même.
+header: |
+  // Fichier GÉNÉRÉ par `flutter gen-l10n` — ne jamais l'éditer à la main.
+  // ignore_for_file: deprecated_member_use

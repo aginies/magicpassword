@@ -100,8 +100,13 @@ chaque push.
 > `AppLocalizations.localizationsDelegates`, dont le contenu dépend de la version
 > du SDK. Les fichiers générés `lib/l10n/app_localizations*.dart` sont exclus de
 > l'analyse et ne s'éditent jamais à la main (`gen-l10n` les réécrit au build
-> suivant). Lancer `dart fix --apply --code=migrate_design_widgets` après l'ajout
-> d'un fichier important encore la bibliothèque intégrée.
+> suivant). Comme ils sont importés par `delegates.dart`, l'analyseur les visite
+> quand même : le `header:` de [`l10n.yaml`](l10n.yaml) leur ajoute donc
+> `// ignore_for_file: deprecated_member_use`, les SDK récents dépréciant les
+> `Global*Localizations` que le générateur copie de `flutter_localizations` (sans
+> quoi `flutter analyze` échoue en CI). Lancer
+> `dart fix --apply --code=migrate_design_widgets` après l'ajout d'un fichier
+> important encore la bibliothèque intégrée.
 
 > **Version** : la version affichée dans l'app (écran *À propos*) est figée
 > dans [`lib/app_version.dart`](lib/app_version.dart) ; un test

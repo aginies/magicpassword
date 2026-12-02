@@ -96,8 +96,13 @@ The multi-platform build (web / linux / android) and the phone deployment
 > generated `AppLocalizations.localizationsDelegates`, whose content depends on
 > the SDK version. The generated `lib/l10n/app_localizations*.dart` files are
 > excluded from analysis and never edited by hand (`gen-l10n` rewrites them on
-> the next build). Run `dart fix --apply --code=migrate_design_widgets` after
-> adding a file that still imports the in-framework library.
+> the next build). Because they are imported by `delegates.dart`, the analyzer
+> still visits them, so the `header:` of
+> [`l10n.yaml`](l10n.yaml) adds `// ignore_for_file: deprecated_member_use`:
+> recent SDKs deprecate the `Global*Localizations` that the generator copies
+> from `flutter_localizations`, and `flutter analyze` would fail in CI. Run
+> `dart fix --apply --code=migrate_design_widgets` after adding a file that
+> still imports the in-framework library.
 
 > **Version**: the version shown in the app (*About* screen) is pinned in
 > [`lib/app_version.dart`](lib/app_version.dart); a test

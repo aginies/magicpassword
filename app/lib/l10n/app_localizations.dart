@@ -1,3 +1,6 @@
+// Fichier GÉNÉRÉ par `flutter gen-l10n` — ne jamais l'éditer à la main.
+// ignore_for_file: deprecated_member_use
+
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
