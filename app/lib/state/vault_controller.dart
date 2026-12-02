@@ -50,7 +50,8 @@ class VaultController extends ChangeNotifier {
   String get vaultPath => _vaultPath;
 
   String _searchQuery = '';
-  EntryFilter _filter = EntryFilter.all;
+  // Par défaut, l'écran principal ouvre sur « Favoris » (pas « Tout »).
+  EntryFilter _filter = EntryFilter.favorites;
   EntryType? _typeFilter;
 
   /// Tag filtré (`''` = tous les tags, défaut).
@@ -366,7 +367,7 @@ class VaultController extends ChangeNotifier {
     _vault = null;
     _masterPassword = null;
     _searchQuery = '';
-    _filter = EntryFilter.all;
+    _filter = EntryFilter.favorites;
     _invalidateCaches();
     notifyListeners();
   }

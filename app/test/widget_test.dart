@@ -671,6 +671,9 @@ void main() {
       await file.writeAsBytes(await created.save(), flush: true);
       vault = VaultController(vaultPath: file.path);
       await vault.unlock('master');
+      // L'écran ouvre par défaut sur « Favoris » ; ce groupe teste le filtre
+      // par type, on se place donc sur « Tout ».
+      vault.setFilter(EntryFilter.all);
     });
 
     tearDown(() async {
@@ -851,6 +854,8 @@ void main() {
       await file.writeAsBytes(await created.save(), flush: true);
       vault = VaultController(vaultPath: file.path);
       await vault.unlock('master');
+      // Défaut « Favoris » ; ce groupe teste le filtre par tag → « Tout ».
+      vault.setFilter(EntryFilter.all);
     });
 
     tearDown(() async {
@@ -968,6 +973,8 @@ void main() {
       await file.writeAsBytes(await created.save(), flush: true);
       vault = VaultController(vaultPath: file.path);
       await vault.unlock('master');
+      // Défaut « Favoris » ; ce groupe teste la sélection → « Tout ».
+      vault.setFilter(EntryFilter.all);
     });
 
     tearDown(() async {
