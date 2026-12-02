@@ -53,6 +53,26 @@ void main() {
     expect(await client.register('a@b.com', 'pw'), 'good-token');
   });
 
+  test("register : le jeton d'inscription est envoyé s'il est fourni, sinon absent",
+      () async {
+        Map<String, dynamic>? captured;
+        final mock = MockClient((request) async {
+          if (request.url.path == '/api/register') {
+            captured = jsonDecode(request.body) as Map<String, dynamic>;
+            return json({'token': 'good-token'});
+          }
+          return json({'error': 'not found'}, 404);
+        });
+        final client = SyncClient('http://x', httpClient: mock);
+
+        await client.register('a@b.com', 'pw');
+        expect(captured!.containsKey('registrationToken'), isFalse,
+            reason: 'sans jeton, le champ ne doit pas être envoyé');
+
+        await client.register('a@b.com', 'pw', registrationToken: 'let-me-in');
+        expect(captured!['registrationToken'], 'let-me-in');
+      });
+
   test('login → token', () async {
     final client = SyncClient('http://x', httpClient: makeMock());
     expect(await client.login('a@b.com', 'pw'), 'good-token');

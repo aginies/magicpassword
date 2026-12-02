@@ -807,6 +807,13 @@ class AppLocalizationsFr extends AppLocalizations {
   String get syncCreateAccount => 'Créer un compte';
 
   @override
+  String get syncRegistrationToken => 'Jeton d\'inscription';
+
+  @override
+  String get syncRegistrationTokenHint =>
+      'si le serveur l\'exige (REGISTRATION_TOKEN)';
+
+  @override
   String get syncCheckingServer => 'Vérification du serveur…';
 
   @override

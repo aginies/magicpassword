@@ -11,6 +11,7 @@ import 'db.dart';
 ///
 /// Endpoints :
 /// - `POST /api/register`  `{email, password}` → `{token}`
+///   (si [registrationToken] est configuré, `registrationToken` est exigé)
 /// - `POST /api/login`     `{email, password}` → `{token}`
 /// - `GET  /api/vault`     (auth) → `{blob, version, timestamp, checksum}` ou 404
 /// - `PUT  /api/vault`     (auth) `{blob, version, timestamp, checksum}`
@@ -19,6 +20,10 @@ import 'db.dart';
 ///
 /// Le blob est le coffre déjà encapsulé PQC côté client ; le serveur ne voit
 /// que du chiffré. En production le canal est TLS.
+///
+/// Limites anti-abus : tailles de body (50 Mo), longueurs de champs
+/// (email/mot de passe/checksum), sessions plafonnées par utilisateur
+/// (voir [Db.maxSessionsPerUser]), jeton d'inscription optionnel.
 ///
 /// ## Journal d'audit (debug sync)
 ///
@@ -30,15 +35,22 @@ class SyncServer {
   SyncServer(this._db,
       [Auth? auth,
       Duration sessionTtl = const Duration(hours: 24),
-      void Function(String line)? log])
+      void Function(String line)? log,
+      String registrationToken = ''])
       : _auth = auth ?? Auth(),
         _sessionTtl = sessionTtl,
-        _log = log ?? _stdoutLog;
+        _log = log ?? _stdoutLog,
+        _registrationToken = registrationToken;
 
   final Db _db;
   final Auth _auth;
   final Duration _sessionTtl;
   final void Function(String line) _log;
+
+  /// Si non vide, `POST /api/register` exige `registrationToken` égal à cette
+  /// valeur (comparaison constante en temps) : l'inscription n'est plus
+  /// ouverte à n'importe qui. Vide par défaut = inscription ouverte.
+  final String _registrationToken;
 
   static void _stdoutLog(String line) => stdout.writeln(line);
 
@@ -55,6 +67,19 @@ class SyncServer {
   /// taille raisonnable ; au-delà, on refuse (413) pour éviter un déni de
   /// service par upload massif (`readAsString` seul n'a aucune limite).
   static const int _maxBodyBytes = 50 * 1024 * 1024;
+
+  /// Longueurs maximales des champs stockés en base (anti-déni de service :
+  /// pas de lignes de plusieurs Mo dans SQLite).
+  static const int _maxEmailLength = 254; // RFC 5321 : longueur max d'une adresse
+  static const int _maxPasswordLength = 256;
+  static const int _maxChecksumLength = 128; // le client envoie un SHA-256 hex (64)
+
+  /// Refuse un email/mot de passe anormalement long (400).
+  void _checkCredentialsLength(String email, String password) {
+    if (email.length > _maxEmailLength || password.length > _maxPasswordLength) {
+      throw _ApiError('email or password too long', 400);
+    }
+  }
 
   Handler get handler => _route;
 
@@ -137,6 +162,16 @@ class SyncServer {
     if (email == null || email.isEmpty || password == null || password.isEmpty) {
       throw _ApiError('email and password required', 400);
     }
+    _checkCredentialsLength(email, password);
+    // Jeton d'inscription (si configuré) : vérifié AVANT la recherche en base,
+    // sinon un attaquant sans jeton pourrait deviner quels emails existent
+    // (409 vs 403). Même message « manquant » et « erroné » : pas d'oracle.
+    if (_registrationToken.isNotEmpty &&
+        !_auth.checkRegistrationToken(
+            (body['registrationToken'] as String?) ?? '', _registrationToken)) {
+      _audit('REGISTER', email, '403 registration token');
+      throw _ApiError('invalid registration token', 403);
+    }
     if (_db.userByEmail(email) != null) {
       _audit('REGISTER', email, '409 email already registered');
       throw _ApiError('email already registered', 409);
@@ -158,6 +193,7 @@ class SyncServer {
     if (email == null || password == null) {
       throw _ApiError('email and password required', 400);
     }
+    _checkCredentialsLength(email, password);
     final user = _db.userByEmail(email);
     if (user == null || !_auth.verifyPassword(password, user.$3, user.$2)) {
       _audit('LOGIN', email, '401 invalid credentials');
@@ -200,6 +236,9 @@ class SyncServer {
     final checksum = body['checksum'] as String?;
     if (blobB64 == null || version == null || timestamp == null || checksum == null) {
       throw _ApiError('blob, version, timestamp, checksum required', 400);
+    }
+    if (checksum.length > _maxChecksumLength) {
+      throw _ApiError('checksum too long', 400);
     }
     final Uint8List blob;
     try {

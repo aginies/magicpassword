@@ -33,6 +33,7 @@ PORT=8888 DB_PATH=/var/lib/magicpassword/magicpassword_server.db \
 | `PORT`       | `8888`                      | port d'écoute |
 | `DB_PATH`    | `magicpassword_server.db`   | chemin de la base SQLite |
 | `STALE_DAYS` | `360`                       | purger les comptes inactifs depuis plus de N jours (`0` désactive) |
+| `REGISTRATION_TOKEN` | *(vide)*           | si défini, l'inscription exige ce jeton (ouverte sinon) — recommandé pour un serveur exposé sur internet |
 
 Les mêmes réglages peuvent être passés en ligne de commande — `--db PATH`,
 `--port N`, `--stale-days N` (voir `--help`) — et ils surchargent les

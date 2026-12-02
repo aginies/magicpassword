@@ -56,6 +56,122 @@ void main() {
     expect(r.statusCode, 400);
   });
 
+  test('register : email ou mot de passe trop long → 400', () async {
+    expect(
+        (await call('POST', 'api/register',
+            body: {'email': 'a@${'b' * 300}.com', 'password': 'secret'}))
+            .statusCode,
+        400);
+    expect(
+        (await call('POST', 'api/register',
+            body: {'email': 'a@b.com', 'password': 'x' * 300}))
+            .statusCode,
+        400);
+    // Les bornes elles-mêmes passent.
+    expect(
+        (await call('POST', 'api/register',
+            body: {'email': 'a@${'b' * 247}.com', 'password': 'x' * 256}))
+            .statusCode,
+        200);
+  });
+
+  test('login : email ou mot de passe trop long → 400', () async {
+    await register('a@b.com', 'secret');
+    expect(
+        (await call('POST', 'api/login',
+            body: {'email': 'a@${'b' * 300}.com', 'password': 's'}))
+            .statusCode,
+        400);
+    expect(
+        (await call('POST', 'api/login',
+            body: {'email': 'a@b.com', 'password': 'x' * 300}))
+            .statusCode,
+        400);
+  });
+
+  test('vault : checksum trop long → 400', () async {
+    final token = await register('a@b.com', 'secret');
+    final r = await call('PUT', 'api/vault', token: token, body: {
+      'blob': base64.encode([1]),
+      'version': 1,
+      'timestamp': 1000,
+      'checksum': 'c' * 200,
+    });
+    expect(r.statusCode, 400);
+  });
+
+  test('inscription ouverte par défaut (aucun jeton configuré)', () async {
+    expect(
+        (await call('POST', 'api/register',
+            body: {'email': 'a@b.com', 'password': 'secret'}))
+            .statusCode,
+        200);
+  });
+
+  test('jeton d\'inscription : manquant/erroné → 403, correct → 200', () async {
+    final guarded = SyncServer(db, null, const Duration(hours: 24), null, 'let-me-in');
+
+    Future<Response> reg(Map<String, dynamic> body) async => guarded.handler(
+        Request(
+            'POST',
+            Uri.parse('http://localhost/api/register'),
+            headers: {'content-type': 'application/json'},
+            body: jsonEncode(body)));
+
+    // Jeton manquant.
+    expect((await reg({'email': 'a@b.com', 'password': 'secret'})).statusCode, 403);
+    // Jeton erroné.
+    expect(
+        (await reg(
+                {'email': 'a@b.com', 'password': 'secret', 'registrationToken': 'wrong'}))
+            .statusCode,
+        403);
+    // Jeton correct → compte créé.
+    expect(
+        (await reg(
+                {'email': 'a@b.com', 'password': 'secret', 'registrationToken': 'let-me-in'}))
+            .statusCode,
+        200);
+    // Pas d'oracle : sans jeton valide, un email déjà pris renvoie 403 (pas 409).
+    expect(
+        (await reg(
+                {'email': 'a@b.com', 'password': 'other', 'registrationToken': 'wrong'}))
+            .statusCode,
+        403);
+    // Le login reste accessible sans jeton.
+    final login = await guarded.handler(Request(
+        'POST',
+        Uri.parse('http://localhost/api/login'),
+        headers: {'content-type': 'application/json'},
+        body: jsonEncode({'email': 'a@b.com', 'password': 'secret'})));
+    expect(login.statusCode, 200);
+  });
+
+  test('sessions : plafonnées par utilisateur, les plus anciennes purgées',
+      () async {
+    await register('a@b.com', 'secret');
+    final tokens = <String>[];
+    for (var i = 0; i < Db.maxSessionsPerUser + 3; i++) {
+      // Espacer pour que created_at soit strictement croissant (l'ordre de
+      // purge repose dessus).
+      if (i > 0) await Future<void>.delayed(const Duration(milliseconds: 2));
+      final r = await call('POST', 'api/login',
+          body: {'email': 'a@b.com', 'password': 'secret'});
+      expect(r.statusCode, 200);
+      tokens.add((await json(r))['token'] as String);
+    }
+    // Les 3 plus anciennes sessions sont purgées (401) — y compris celle de
+    // l'inscription, la plus ancienne de toutes.
+    for (final old in tokens.take(3)) {
+      expect((await call('GET', 'api/vault', token: old)).statusCode, 401);
+    }
+    // Les [maxSessionsPerUser] plus récentes restent valides (404 = authentifié,
+    // pas encore de coffre).
+    for (final fresh in tokens.skip(3)) {
+      expect((await call('GET', 'api/vault', token: fresh)).statusCode, 404);
+    }
+  });
+
   test('login correct → token', () async {
     await register('a@b.com', 'secret');
     final r =

@@ -20,10 +20,16 @@ Options (command line, take precedence over environment variables):
 | `--db PATH`    | `DB_PATH`  | `magicpassword_server.db` | path to the SQLite database |
 | `--port N`     | `PORT`     | `8888`                      | listening port |
 | `--stale-days N` | `STALE_DAYS` | `360`                   | purge accounts inactive for more than N days (`0` disables) |
+| `--registration-token T` | `REGISTRATION_TOKEN` | *(empty)* | if set, `POST /api/register` requires this token; open registration otherwise |
 
 `-h` / `--help` prints the usage. If the database cannot be opened (missing
 or non-writable directory), the server exits with a readable error instead of
 a stack trace.
+
+Abuse limits: 50 MB body cap, field length caps (email 254 / password 256
+chars), at most 5 live sessions per user. For a server exposed to the
+internet, set a registration token and add per-IP rate limiting at the TLS
+reverse proxy on `/api/login` and `/api/register`.
 
 > **Production**: the server only speaks plain HTTP. Put it behind a **TLS**
 > reverse proxy (Caddy, nginx, …). Channel encryption is provided by TLS; the

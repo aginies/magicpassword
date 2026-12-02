@@ -51,6 +51,11 @@ class Auth {
     return _constantTimeEquals(actual, expectedHash);
   }
 
+  /// Compare le jeton d'inscription fourni à l'attendu (comparaison
+  /// constante en temps), si un jeton est configuré.
+  bool checkRegistrationToken(String provided, String expected) =>
+      _constantTimeEquals(utf8.encode(provided), utf8.encode(expected));
+
   /// Génère un jeton de session aléatoire (hex, 64 caractères).
   String randomToken() {
     final b = _bytes(32);

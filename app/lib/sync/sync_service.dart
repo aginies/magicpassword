@@ -143,8 +143,11 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   // --- connexion ---------------------------------------------------------
 
   /// Se connecte (login) ou crée un compte (register) sur [serverUrl].
+  ///
+  /// [registrationToken] : jeton d'inscription, utilisé uniquement si
+  /// [register] est vrai et si le serveur l'exige.
   Future<void> connect(String serverUrl, String email, String password,
-      {bool register = false}) async {
+      {bool register = false, String registrationToken = ''}) async {
     _setBusy(true, blocking: true);
     try {
       final client = _clientFactory(serverUrl);
@@ -153,7 +156,8 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
       await _prefs.setString(_kLastUrl, serverUrl);
       await _prefs.setString(_kLastEmail, email);
       final token = register
-          ? await client.register(email, password)
+          ? await client.register(email, password,
+              registrationToken: registrationToken)
           : await client.login(email, password);
       _client = client;
       _token = token;

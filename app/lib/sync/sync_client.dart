@@ -115,8 +115,16 @@ class SyncClient {
       {'authorization': 'Bearer $token', ..._jsonHeaders};
 
   /// Crée un compte et renvoie le jeton de session.
-  Future<String> register(String email, String password) async {
-    final body = jsonEncode({'email': email, 'password': password});
+  ///
+  /// [registrationToken] : exigé si le serveur a un jeton d'inscription
+  /// (`REGISTRATION_TOKEN`) ; ignoré sinon.
+  Future<String> register(String email, String password,
+      {String registrationToken = ''}) async {
+    final body = jsonEncode({
+      'email': email,
+      'password': password,
+      if (registrationToken.isNotEmpty) 'registrationToken': registrationToken,
+    });
     final res = await _post('api/register', body, const {});
     _requireOk(res, isAuth: true);
     return (jsonDecode(res.body) as Map<String, dynamic>)['token'] as String;

@@ -14,6 +14,8 @@ import 'package:magicpassword_server/server.dart';
 /// - `--port N`       : port d'écoute (sinon `PORT`, défaut 8888).
 /// - `--stale-days N` : purger les comptes inactifs depuis plus de N jours
 ///                      (sinon `STALE_DAYS`, défaut 360 ; `0` désactive).
+/// - `--registration-token T` : exiger ce jeton pour créer un compte
+///                      (sinon `REGISTRATION_TOKEN`, défaut vide = inscription ouverte).
 /// - `-h`, `--help`   : afficher l'aide.
 ///
 /// En production, placer derrière un reverse proxy TLS (le serveur n'écoute
@@ -22,6 +24,7 @@ Future<void> main(List<String> args) async {
   String? dbPathArg;
   int? portArg;
   int? staleDaysArg;
+  String? registrationToken;
 
   void usage() {
     stdout.writeln(
@@ -31,6 +34,7 @@ Future<void> main(List<String> args) async {
       '  --db PATH        chemin de la base SQLite (DB_PATH, défaut magicpassword_server.db)\n'
       '  --port N         port d\'écoute (PORT, défaut 8888)\n'
       '  --stale-days N   purger les comptes inactifs depuis plus de N jours (STALE_DAYS, défaut 360 ; 0 désactive)\n'
+      '  --registration-token T  exiger ce jeton pour créer un compte (REGISTRATION_TOKEN, défaut : inscription ouverte)\n'
       '  -h, --help       afficher cette aide\n',
     );
   }
@@ -73,6 +77,13 @@ Future<void> main(List<String> args) async {
         }
         staleDaysArg = s;
         break;
+      case '--registration-token':
+        if (i + 1 >= args.length) {
+          stderr.writeln('Erreur : --registration-token nécessite une valeur.');
+          exit(1);
+        }
+        registrationToken = args[++i];
+        break;
       default:
         stderr.writeln('Erreur : option inconnue « $a ».');
         usage();
@@ -84,6 +95,7 @@ Future<void> main(List<String> args) async {
   final dbPath = dbPathArg ?? Platform.environment['DB_PATH'] ?? 'magicpassword_server.db';
   final port = portArg ?? int.tryParse(Platform.environment['PORT'] ?? '') ?? 8888;
   final staleDays = staleDaysArg ?? int.tryParse(Platform.environment['STALE_DAYS'] ?? '') ?? 360;
+  final regToken = registrationToken ?? Platform.environment['REGISTRATION_TOKEN'] ?? '';
 
   final db = _openDb(dbPath);
 
@@ -106,7 +118,7 @@ Future<void> main(List<String> args) async {
     Timer.periodic(const Duration(days: 1), (_) => purge());
   }
 
-  final server = SyncServer(db);
+  final server = SyncServer(db, null, const Duration(hours: 24), null, regToken);
 
   final s = await io.serve(server.handler, '0.0.0.0', port);
   stdout.writeln(
