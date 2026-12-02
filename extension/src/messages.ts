@@ -34,12 +34,17 @@ export interface GetStateMsg {
  * Entrées du coffre ouvert.
  *
  * Réponse **filtrée par le background** selon l'expéditeur :
- * - popup / fenêtre (pas de `sender.tab`) : toutes les entrées ;
- * - content script (`sender.tab` présent) : uniquement les entrées dont l'URL
- *   correspond à `sender.url` — l'URL de la frame émettrice, jamais celle de
- *   la page hôte. Une page (ou une iframe tierce) ne reçoit donc passivement
- *   que ce qui la concerne ; le reste du coffre n'est jamais transmis sans
- *   action explicite de l'utilisateur (voir [GetAllEntriesMsg]).
+ * - page d'extension (popup, fenêtre dédiée — URL sous l'origine de
+ *   l'extension) : toutes les entrées ;
+ * - content script : uniquement les entrées dont l'URL correspond à
+ *   `sender.url` — l'URL de la frame émettrice, jamais celle de la page hôte.
+ *   Une page (ou une iframe tierce) ne reçoit donc passivement que ce qui la
+ *   concerne ; le reste du coffre n'est jamais transmis sans action explicite
+ *   de l'utilisateur (voir [GetAllEntriesMsg]).
+ *
+ * La distinction se fait sur l'URL de l'expéditeur, pas sur `sender.tab` : la
+ * fenêtre dédiée est une page d'extension ouverte dans un onglet (elle a un
+ * `sender.tab`).
  */
 export interface GetEntriesMsg {
   type: 'GET_ENTRIES';
