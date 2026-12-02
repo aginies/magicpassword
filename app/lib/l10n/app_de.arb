@@ -232,7 +232,7 @@
   "biometricUnlock": "Per Biometrie entsperren",
   "biometricReason": "MagicPassword entsperren",
   "biometricDenied": "Biometrie abgelehnt.",
-  "biometricNoPassword": "Kein Passwort für Biometrie gespeichert.",
+  "biometricNoPassword": "Kein Passwort für Biometrie gespeichert. Einmal mit dem Masterpasswort entsperren, um es zu speichern.",
 
   "fprintNoDevice": "Kein Fingerabdruck-Lesegerät erkannt.",
   "fprintNotEnrolled": "Kein Fingerabdruck registriert.",

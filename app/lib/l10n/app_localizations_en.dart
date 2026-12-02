@@ -775,7 +775,8 @@ class AppLocalizationsEn extends AppLocalizations {
   String get biometricDenied => 'Biometrics denied.';
 
   @override
-  String get biometricNoPassword => 'No password stored for biometrics.';
+  String get biometricNoPassword =>
+      'No password stored for biometrics. Unlock once with your master password to store it.';
 
   @override
   String get fprintNoDevice => 'No fingerprint reader detected.';
