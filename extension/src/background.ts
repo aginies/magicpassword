@@ -466,7 +466,16 @@ browser.runtime.onMessage.addListener(
             // (`sender.url` = URL de la frame, jamais celle de la page hôte).
             // Pas de `touchVault` : l'activité passive d'une page ne reporte
             // pas le verrouillage.
-            if (sender.tab?.id !== undefined) {
+            //
+            // On distingue par l'URL de l'expéditeur, PAS par `sender.tab` :
+            // la fenêtre dédiée (popup.html?view=window) est une page
+            // d'extension ouverte dans un onglet — elle a un sender.tab, et
+            // la filtrer sur son URL moz-extension:// ne renverrait rien
+            // (« Coffre vide » après déverrouillage).
+            const fromExtensionPage = (sender.url ?? '').startsWith(
+              browser.runtime.getURL(''),
+            );
+            if (!fromExtensionPage) {
               const frameUrl = sender.url ?? '';
               const matched = vault.entries.filter((e) => matchesUrl(e.url, frameUrl));
               return {

@@ -320,6 +320,11 @@ const wiring: Array<[boolean, string, string]> = [
     'background.ts renvoie tout le coffre déchiffré à n’importe quelle page sans filtrage',
   ],
   [
+    /startsWith\(\s*browser\.runtime\.getURL\(''\),?\s*\)/.test(background),
+    'background : les pages d’extension (fenêtre dédiée incluse, qui a un sender.tab) reçoivent la liste complète',
+    'background.ts distingue par sender.tab → la fenêtre dédiée est filtrée comme une page web (« Coffre vide »)',
+  ],
+  [
     /case 'FILL_ACCEPT'/.test(background) && /sender\.frameId/.test(background),
     'background : le raccourci n’envoie l’entrée qu’à la frame acceptante (ciblé)',
     'background.ts diffuse le mot de passe à toutes les frames (iframes tierces incluses)',
