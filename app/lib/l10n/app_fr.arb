@@ -248,7 +248,7 @@
   "biometricUnlock": "Déverrouiller par biométrie",
   "biometricReason": "Déverrouiller MagicPassword",
   "biometricDenied": "Biométrie refusée.",
-  "biometricNoPassword": "Aucun mot de passe stocké pour la biométrie.",
+  "biometricNoPassword": "Aucun mot de passe stocké pour la biométrie. Déverrouillez une fois avec votre mot de passe maître pour l'enregistrer.",
 
   "fprintNoDevice": "Aucun lecteur d'empreintes détecté.",
   "fprintNotEnrolled": "Aucune empreinte enregistrée.",

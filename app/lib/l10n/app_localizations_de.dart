@@ -780,7 +780,8 @@ class AppLocalizationsDe extends AppLocalizations {
   String get biometricDenied => 'Biometrie abgelehnt.';
 
   @override
-  String get biometricNoPassword => 'Kein Passwort für Biometrie gespeichert.';
+  String get biometricNoPassword =>
+      'Kein Passwort für Biometrie gespeichert. Einmal mit dem Masterpasswort entsperren, um es zu speichern.';
 
   @override
   String get fprintNoDevice => 'Kein Fingerabdruck-Lesegerät erkannt.';

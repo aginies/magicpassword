@@ -109,6 +109,21 @@ terminal with `fprintd-enroll`. A reader + an enrolled print make the app show
 the normal unlock button; with a reader but no print it shows a "set up
 fingerprint" hint (with a re-check button).
 
+### First-time setup
+
+Biometric unlock reads the master password from the Secret Service, so it must
+be cached there **once**. The first use is:
+
+1. **Settings → Biometric** → enable it.
+2. **Lock** the app (vault screen → *Lock*).
+3. Unlock **with the master password** (not the fingerprint) — this stores the
+   password in the keyring.
+4. **Lock** again.
+5. Now tap the **fingerprint** — it works.
+
+Every later password unlock refreshes the cache, so a changed master password
+is picked up automatically.
+
 > The master password cached for the biometric path lives in the Secret Service
 > (GNOME Keyring / KWallet). If it isn't running, biometric unlock fails with
 > "no password stored" — install the keyring and log in once so it starts and
