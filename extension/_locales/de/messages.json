@@ -154,5 +154,9 @@
   },
   "badgeFilled": {
     "message": "Ausgefüllt"
+  },
+  "otpFill": {
+    "message": "Bestätigungscode ausfüllen",
+    "description": "Panel-Schaltfläche: TOTP-Code des Eintrags über der Liste."
   }
 }

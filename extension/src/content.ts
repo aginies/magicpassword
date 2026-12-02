@@ -1,13 +1,31 @@
 /**
  * Content script : détection des formulaires de connexion + remplissage.
  *
- * - Cherche un champ `input[type=password]` (+ un champ utilisateur proche),
- *   ou, à défaut, un champ « identifiant seul » (étape 1 d'une connexion en
- *   deux temps : le mot de passe n'est pas encore dans le DOM).
- * - Affiche un badge flottant (Shadow DOM, isolé du CSS de la page).
+ * Détection (dans cet ordre) :
+ * - un champ mot de passe — `type=password`, `autocomplete=current-password` ou
+ *   `type=text` masqué par `-webkit-text-security` ;
+ * - à défaut, un champ « identifiant seul » (étape 1 d'une connexion en deux
+ *   temps : le mot de passe n'est pas encore dans le DOM) ;
+ * - et en parallèle un champ de code à usage unique (`one-time-code`).
+ *
+ * Ce qui n'est jamais rempli :
+ * - un champ non affiché — `display:none`, `visibility:hidden`, `opacity:0`,
+ *   hors écran à gauche/haut (honeypot classique), ou dans une iframe non
+ *   rendue : remplir le premier champ trouvé reviendrait à livrer le mot de
+ *   passe à la page sans que l'utilisateur voie quoi que ce soit ;
+ * - un champ de **création** de mot de passe (`autocomplete=new-password` :
+ *   inscription, changement de mot de passe) ;
+ * - un champ désactivé ou en lecture seule.
+ *
+ * La détection traverse les **shadow roots ouverts** : les formulaires en web
+ * components sont invisibles pour `document.querySelectorAll`, donc pour la
+ * plupart des gestionnaires de mots de passe.
+ *
+ * - Affiche un badge flottant (Shadow DOM fermé, isolé du CSS de la page).
  * - Sur clic : liste d'abord les entrées du coffre dont l'URL correspond à la
  *   page, les autres derrière « Afficher toutes les entrées », puis remplit le
- *   formulaire au choix de l'utilisateur.
+ *   formulaire au choix de l'utilisateur — et le code TOTP de l'entrée quand un
+ *   champ de code est présent.
  * - Option `autofillOnLoad` (désactivée par défaut) : remplit directement
  *   l'entrée correspondant à l'URL dès que le formulaire apparaît. Sans
  *   correspondance d'URL, rien n'est rempli.
@@ -41,6 +59,7 @@ import {
 } from './autofill.js';
 import { t } from './i18n.js';
 import { filterEntries } from './search.js';
+import { otpFromEntry, totpCodeAt, totpSecondsLeft } from './totp.js';
 import browser from './browser.js';
 import { matchesUrl } from './url_match.js';
 
@@ -97,29 +116,179 @@ interface LoginForm {
   pass: HTMLInputElement | null;
 }
 
+// ─── Primitives DOM (traversée des shadow roots, visibilité actée) ─────────────
+
+/**
+ * Tous les éléments correspondant au sélecteur, en **descendant dans les shadow
+ * roots ouverts**.
+ *
+ * Les gestionnaires de mots de passe sont aveugles aux formulaires construits en
+ * web components : `document.querySelectorAll` s'arrête au host, les champs
+ * vivent dans `host.shadowRoot`. On descend donc dans toute racine ouverte
+ * (`attachShadow({mode:'closed'})` reste inaccessible — c'est justement le mode
+ * du badge, qui ne doit pas être atteignable par la page).
+ *
+ * Ordre : l'élément, puis son arbre shadow, puis ses enfants light. Une frame
+ * sans web component se comporte exactement comme `querySelectorAll`.
+ */
+function queryDeep(selector: string, root: Node = document): Element[] {
+  const out: Element[] = [];
+  const walk = (parent: Node): void => {
+    const children = (parent as ParentNode).children;
+    if (!children) return;
+    for (let i = 0; i < children.length; i++) {
+      const el = children[i];
+      if (typeof el.matches === 'function' && el.matches(selector)) out.push(el);
+      const shadow = (el as Element & { shadowRoot?: ShadowRoot | null }).shadowRoot;
+      if (shadow) walk(shadow);
+      walk(el);
+    }
+  };
+  walk(root);
+  return out;
+}
+
+/** Jetons de l'attribut `autocomplete` (`username`, `current-password`, …). */
+function autocompleteTokens(el: Element): string[] {
+  return (el.getAttribute('autocomplete') ?? '')
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+/** Le champ est déclaré comme identifiant de connexion par le site. */
+function hasUsernameToken(el: Element): boolean {
+  return autocompleteTokens(el).includes('username');
+}
+
+/**
+ * Le site déclare ce champ comme un **nouveau** mot de passe (inscription,
+ * changement de mot de passe). On n'y écrit jamais une entrée du coffre :
+ * envoyer le mot de passe existant dans « choisissez un mot de passe » échoue
+ * à coup sûr, et le remplit dans un champ que la page compare ensuite à sa
+ * confirmation.
+ */
+function isNewPasswordField(el: Element): boolean {
+  return autocompleteTokens(el).includes('new-password');
+}
+
+/**
+ * Le champ est masqué par CSS alors que `type` vaut `text`.
+ *
+ * Beaucoup de banques et de SPA n'utilisent pas `type=password` (il déclenche
+ * les gestionnaires natifs) et masquent avec `-webkit-text-security: disc`. Sans
+ * cette détection, aucun badge n'apparaît sur ces pages.
+ */
+function maskedByStyle(el: HTMLInputElement): boolean {
+  const view = (el.ownerDocument as Document | null)?.defaultView as
+    | (Window & typeof globalThis)
+    | null
+    | undefined;
+  const compute = view?.getComputedStyle;
+  if (typeof compute !== 'function') return false;
+  try {
+    const style = compute.call(view, el) as CSSStyleDeclaration & {
+      webkitTextSecurity?: string;
+    };
+    const value = String(
+      style.webkitTextSecurity ?? style.getPropertyValue?.('-webkit-text-security') ?? '',
+    )
+      .trim()
+      .toLowerCase();
+    return value !== '' && value !== 'none';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Champ qui contient un mot de passe, quelle que soit sa déclaration :
+ * `type=password` (le cas normal), `autocomplete=current-password` (le site
+ * l'affirme), ou `type=text` masqué par CSS.
+ */
+function isPasswordLike(el: HTMLInputElement): boolean {
+  const type = (el.type || '').toLowerCase();
+  if (type === 'password') return true;
+  if (type !== 'text' && type !== '') return false;
+  if (autocompleteTokens(el).includes('current-password')) return true;
+  return maskedByStyle(el);
+}
+
+/**
+ * L'élément est réellement affiché : c'est la seule protection contre le
+ * formulaire « honeypot ».
+ *
+ * Un site peut poser `<input type=password style="position:absolute;left:-9999px">`
+ * **avant** le vrai champ : remplir le premier trouvé reviendrait à livrer le
+ * mot de passe à la page sans que l'utilisateur voie rien (et à remplir un champ
+ * qu'il ne peut pas corriger). On exige donc :
+ * - `checkVisibility` quand il existe (couvre `display:none`,
+ *   `visibility:hidden`, `opacity:0`, `content-visibility:hidden`) ;
+ * - des rectangles de rendu (un champ dans une iframe non rendue n'en a pas) ;
+ * - un rectangle non dégénéré et pas entièrement hors écran à gauche/haut.
+ *
+ * Un champ sous la ligne de flottaison est valide (l'utilisateur fait défiler) :
+ * seules les positions **négatives** sont refusées.
+ */
+function isRendered(el: Element): boolean {
+  const anyEl = el as Element & {
+    checkVisibility?: (options?: {
+      checkOpacity?: boolean;
+      checkVisibilityCSS?: boolean;
+    }) => boolean;
+  };
+  if (typeof anyEl.checkVisibility === 'function') {
+    try {
+      if (!anyEl.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) {
+        return false;
+      }
+    } catch {
+      // Options non supportées (versions anciennes) : on garde les rectangles.
+    }
+  }
+  // Hors navigateur (tests linkedom) : pas de layout, on ne filtre pas.
+  if (typeof el.getClientRects !== 'function') return true;
+  const rects = el.getClientRects();
+  if (rects.length === 0) return false;
+  const rect = rects[0];
+  if (rect.width <= 1 && rect.height <= 1) return false;
+  return rect.left + rect.width > 0 && rect.top + rect.height > 0;
+}
+
+/** Le remplissage peut-il écrire dans ce champ (affiché, actif, modifiable) ? */
+function isFillable(el: HTMLInputElement): boolean {
+  return !el.disabled && !el.readOnly && isRendered(el);
+}
+
 /** Trouve le champ utilisateur le plus proche d'un champ mot de passe. */
 function findUsernameField(pass: HTMLInputElement): HTMLInputElement | null {
-  const candidates = Array.from(
-    document.querySelectorAll<HTMLInputElement>('input:not([type=password])'),
-  ).filter((el) => {
-    const t = (el.type || 'text').toLowerCase();
-    return ['text', 'email', 'tel', ''].includes(t);
-  });
+  const candidates = (queryDeep('input') as HTMLInputElement[]).filter(
+    (el) =>
+      IDENTIFIER_TYPES.includes((el.type || 'text').toLowerCase()) &&
+      !isPasswordLike(el) &&
+      !el.readOnly &&
+      !el.disabled &&
+      isRendered(el),
+  );
 
-  // 1) Même <form> que le mot de passe, avec un nom/id évocateur.
+  // 1) Le champ déclaré comme identifiant de connexion (`autocomplete=username`),
+  //    dans le même <form> d'abord.
   const form = pass.closest('form');
   const sameForm = form ? candidates.filter((c) => c.closest('form') === form) : [];
+  const explicit = (list: HTMLInputElement[]) => list.find(hasUsernameToken);
+
+  // 2) À défaut, même <form> que le mot de passe, avec un nom/id évocateur.
   const byName = (list: HTMLInputElement[]) =>
     list.find((c) =>
       /user|login|ident|email|mail|name|account|nom|identifiant/i.test(
-        `${c.name} ${c.id} ${c.getAttribute('autocomplete') ?? ''}`,
+        `${c.name} ${c.id}`,
       ),
     );
 
-  const named = byName(sameForm) ?? byName(candidates);
+  const named = explicit(sameForm) ?? explicit(candidates) ?? byName(sameForm) ?? byName(candidates);
   if (named) return named;
 
-  // 2) Sinon, le champ texte le plus proche AVANT le mot de passe
+  // 3) Sinon, le champ texte le plus proche AVANT le mot de passe
   //    (on garde le dernier qui précède `pass` dans l'ordre du document).
   const prev = sameForm.length ? sameForm : candidates;
   let closest: HTMLInputElement | null = null;
@@ -146,13 +315,6 @@ const IDENTIFIER_NAME = /\b(login|identifiant|ident|username|account|compte|pseu
 /** Texte d'un bouton de validation d'étape de connexion. */
 const LOGIN_SUBMIT_TEXT =
   /suivant|continuer|connexion|connecter|valider|s.inscrire|s.identifier|next|continue|sign.?in|log.?in|submit/i;
-
-/** Le champ est visible (pas un formulaire caché dans un menu déroulant). */
-function isVisible(el: HTMLInputElement): boolean {
-  // `getClientRects` absent hors navigateur (tests linkedom) : on ne filtre pas.
-  if (typeof el.getClientRects !== 'function') return true;
-  return el.getClientRects().length > 0;
-}
 
 /** Le formulaire ressemble à une étape de connexion (et non à une recherche). */
 function looksLikeLoginForm(form: Element): boolean {
@@ -182,36 +344,127 @@ function looksLikeLoginForm(form: Element): boolean {
  * Une newsletter (`type=email`, `autocomplete=email`) ou une recherche
  * (`name=q`) ne déclenchent donc rien : ni badge, ni remplissage.
  */
-function findIdentifierField(): HTMLInputElement | null {
-  const candidates = Array.from(
-    document.querySelectorAll<HTMLInputElement>('input'),
-  ).filter((el) => {
-    if (['password', 'hidden'].includes((el.type || '').toLowerCase())) return false;
-    if (!IDENTIFIER_TYPES.includes((el.type || 'text').toLowerCase())) return false;
+function findIdentifierField(inputs: readonly HTMLInputElement[]): HTMLInputElement | null {
+  const candidates = inputs.filter((el) => {
+    const type = (el.type || 'text').toLowerCase();
+    if (!IDENTIFIER_TYPES.includes(type)) return false;
     if (el.readOnly || el.disabled) return false;
-    return isVisible(el);
+    // Un mot de passe masqué en CSS (`type=text` + `-webkit-text-security`) ne
+    // doit jamais être pris pour un identifiant : ce serait écrire le mot de
+    // passe dans le champ « utilisateur ».
+    return !isPasswordLike(el);
   });
 
-  const explicit = candidates.find((el) =>
-    (el.getAttribute('autocomplete') ?? '').toLowerCase().split(/\s+/).includes('username'),
-  );
+  const explicit = candidates.find((el) => hasUsernameToken(el) && isRendered(el));
   if (explicit) return explicit;
 
   return (
     candidates.find((el) => {
       if (!IDENTIFIER_NAME.test(`${el.name} ${el.id}`)) return false;
       const form = el.closest('form');
-      return !!form && looksLikeLoginForm(form);
+      if (!form || !looksLikeLoginForm(form)) return false;
+      return isRendered(el);
     }) ?? null
   );
 }
 
-function findLoginForm(): LoginForm | null {
-  const pass = document.querySelector<HTMLInputElement>('input[type="password"]');
-  if (pass) return { user: findUsernameField(pass), pass };
-  // Étape « identifiant seul » : on ne remplit que le champ utilisateur.
-  const user = findIdentifierField();
+function findLoginForm(
+  inputs: readonly HTMLInputElement[] = queryDeep('input') as HTMLInputElement[],
+): LoginForm | null {
+  // 1) Champ mot de passe réellement remplissable. Sont écartés : les champs
+  //    masqués (honeypot, modale fermée — le badge reviendra à l'ouverture via
+  //    l'observateur), les champs désactivés/lecture seule, et les champs de
+  //    **création** de mot de passe (`autocomplete=new-password` : inscription,
+  //    changement de mot de passe — on n'y verse jamais le mot de passe existant).
+  for (const el of inputs) {
+    if (!isPasswordLike(el)) continue;
+    if (isNewPasswordField(el)) continue;
+    if (!isFillable(el)) continue;
+    return { user: findUsernameField(el), pass: el };
+  }
+
+  // 2) Étape « identifiant seul » : on ne remplit que le champ utilisateur.
+  const user = findIdentifierField(inputs);
   return user ? { user, pass: null } : null;
+}
+
+/**
+ * La page a-t-elle quelque chose à remplir (formulaire de connexion ou champ de
+ * code) ? C'est ce qui décide du badge et du remplissage automatique.
+ */
+function hasFillTarget(): boolean {
+  const inputs = queryDeep('input') as HTMLInputElement[];
+  return !!findLoginForm(inputs) || !!findOtpField(inputs);
+}
+
+// ─── Champ de code à usage unique (2FA) ─────────────────────────────────────
+
+/**
+ * Noms de champ qui désignent un code à usage unique.
+ *
+ * Volontairement étroit (`\b`) : `zipcode`, `promo_code`, `coupon_code` ne
+ * matchent pas — et le mot `code` seul est écarté (champ de code promo dans un
+ * panier), sinon le badge apparaîtrait sur toutes les pages de commande.
+ */
+const OTP_NAME =
+  /\b(otp|totp|2fa|mfa|passcode|one.?time|verification.?code|auth(?:entication)?.?code|security.?code|sms.?code)\b/i;
+
+/**
+ * Champ de code déclaré explicitement par le site : `autocomplete=one-time-code`.
+ *
+ * C'est le seul signal assez sûr pour un remplissage **automatique** : une page
+ * le pose pour demander le code 2FA, point. Le type `tel`/`number` seul ne
+ * suffit pas (un numéro de téléphone dans un formulaire de contact y ressemble).
+ */
+function findExplicitOtpField(
+  inputs: readonly HTMLInputElement[] = queryDeep('input') as HTMLInputElement[],
+): HTMLInputElement | null {
+  return (
+    inputs.find(
+      (el) =>
+        autocompleteTokens(el).includes('one-time-code') &&
+        !isPasswordLike(el) &&
+        isFillable(el),
+    ) ?? null
+  );
+}
+
+/**
+ * Champ de code à usage unique, avec un repli heuristique pour les sites qui
+ * n'utilisent pas `autocomplete` (beaucoup de banques).
+ *
+ * Le repli exige **trois** signaux : un nom/id de code, un champ numérique
+ * (`inputmode=numeric`, `type=tel`, ou 4 à 8 caractères attendus) et un
+ * `<form>` autour. Sert uniquement à afficher le code dans le panneau : le
+ * remplissage automatique, lui, passe par [findExplicitOtpField].
+ */
+function findOtpField(
+  inputs: readonly HTMLInputElement[] = queryDeep('input') as HTMLInputElement[],
+): HTMLInputElement | null {
+  const explicit = findExplicitOtpField(inputs);
+  if (explicit) return explicit;
+  return (
+    inputs.find((el) => {
+      const type = (el.type || 'text').toLowerCase();
+      if (!['text', 'tel', 'number', ''].includes(type)) return false;
+      if (el.readOnly || el.disabled) return false;
+      if (isPasswordLike(el)) return false;
+      const name = `${el.name} ${el.id}`.replace(/[_-]+/g, ' ');
+      if (!OTP_NAME.test(name)) return false;
+      if (!el.closest('form')) return false;
+      // Attributs lus en priorité : `inputMode`/`maxLength` sont des propriétés
+      // DOM absentes de certains moteurs (et de linkedom dans les tests).
+      const inputMode = (el.getAttribute('inputmode') ?? el.inputMode ?? '').toLowerCase();
+      const maxLength = Number(el.getAttribute('maxlength') ?? el.maxLength);
+      const numeric =
+        inputMode === 'numeric' ||
+        type === 'tel' ||
+        type === 'number' ||
+        (maxLength >= 4 && maxLength <= 8);
+      if (!numeric) return false;
+      return isRendered(el);
+    }) ?? null
+  );
 }
 
 /** Champs que le remplissage automatique peut écrire sans rien écraser. */
@@ -234,6 +487,10 @@ const NO_TARGET: FillTargets = { user: false, pass: false };
  */
 function fillTargets(form: LoginForm, entry: KdbxEntry | null): FillTargets {
   if (!entry) return NO_TARGET;
+  // Le formulaire a pu changer entre la détection et le remplissage (SPA) :
+  // on ne réécrit pas dans un champ devenu masqué ou verrouillé.
+  if (form.pass && (!isFillable(form.pass) || isNewPasswordField(form.pass))) return NO_TARGET;
+  if (form.user && !isFillable(form.user)) return NO_TARGET;
   if (form.pass) {
     if (form.pass.value) return NO_TARGET; // jamais par-dessus une saisie
     if (!form.user) return { user: false, pass: true };
@@ -294,6 +551,16 @@ style.textContent = `
     border-top: 1px solid #f1f5f9; text-align: left;
   }
   .more:hover { background: #f1f5f9; }
+  .otp {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    width: 100%; border: none; border-bottom: 1px solid #e2e8f0; background: #f0fdf4;
+    padding: 10px 14px; font-size: 13px; font-weight: 600; color: #065f46;
+    cursor: pointer; text-align: left;
+  }
+  .otp:hover { background: #dcfce7; }
+  .otp code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 15px; letter-spacing: 1px; }
+  .otp .left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .otp .count { font-size: 11px; font-weight: 500; color: #047857; }
 `;
 shadow.appendChild(style);
 
@@ -330,6 +597,45 @@ interface PanelState {
 let panelState: PanelState | null = null;
 /** Entrée surlignée au clavier (flèches) ; -1 = aucune. */
 let selectedIndex = -1;
+/** Entrée dont le code 2FA est proposé au-dessus de la liste. */
+let otpEntry: KdbxEntry | null = null;
+/** Compte à rebours du code affiché (nettoyé à la fermeture du panneau). */
+let otpTimer: number | undefined;
+
+/** Arrête le compte à rebours du code 2FA (sinon il tick dans le vide). */
+function clearOtpTimer(): void {
+  if (otpTimer !== undefined) window.clearInterval(otpTimer);
+  otpTimer = undefined;
+}
+
+/** Code groupé par trois chiffres : `123 456` se lit plus vite que `123456`. */
+function groupCode(code: string): string {
+  return code.replace(/(\d{3})(?=\d)/g, '$1 ');
+}
+
+/** Code TOTP courant de l'entrée, ou `''` si l'entrée n'a pas de secret lisible. */
+function currentCode(entry: KdbxEntry | null): string {
+  const config = otpFromEntry(entry);
+  return config ? groupCode(totpCodeAt(config, Math.floor(Date.now() / 1000))) : '';
+}
+
+/**
+ * Remplit le champ de code à usage unique avec le code courant de l'entrée.
+ *
+ * `onlyEmpty` vient du remplissage automatique : il ne remplace jamais un code
+ * déjà tapé (le code a une durée de vie de 30 s, un code saisi à la main peut
+ * être le bon) et se limite au signal explicite `autocomplete=one-time-code`.
+ * Le clic sur une entrée, lui, écrase un code périmé.
+ */
+function fillOtpField(entry: KdbxEntry, onlyEmpty = false): boolean {
+  const config = otpFromEntry(entry);
+  if (!config) return false;
+  const field = onlyEmpty ? findExplicitOtpField() : findOtpField();
+  if (!field) return false;
+  if (onlyEmpty && field.value) return false;
+  setField(field, totpCodeAt(config, Math.floor(Date.now() / 1000)));
+  return true;
+}
 
 /** Retour visuel après remplissage automatique (2,5 s). */
 function flashFilled(): void {
@@ -359,6 +665,55 @@ function makeItem(entry: KdbxEntry): HTMLElement {
 }
 
 /**
+ * Ligne « code de vérification » du panneau : code TOTP courant de l'entrée du
+ * site, avec son compte à rebours.
+ *
+ * Pourquoi l'afficher et pas seulement le remplir : la moitié des sites n'a pas
+ * de champ `one-time-code` reconnaissable, et un code se recopie à la main (SMS,
+ * application d'authentification). L'afficher est déjà le service rendu ; le clic
+ * remplit quand un champ existe.
+ */
+function renderOtpRow(entry: KdbxEntry | null): void {
+  const config = otpFromEntry(entry);
+  if (!entry || !config) return;
+  otpEntry = entry;
+
+  const row = document.createElement('button');
+  row.type = 'button';
+  row.className = 'otp';
+  row.setAttribute('aria-label', t('otpFill', 'Remplir le code de vérification'));
+  const left = document.createElement('span');
+  left.className = 'left';
+  const glyph = document.createElement('span');
+  glyph.textContent = '🔢';
+  const code = document.createElement('code');
+  const count = document.createElement('span');
+  count.className = 'count';
+  left.append(glyph, code);
+  row.append(left, count);
+
+  const paint = (): void => {
+    const now = Math.floor(Date.now() / 1000);
+    code.textContent = groupCode(totpCodeAt(config, now));
+    count.textContent = `${totpSecondsLeft(config, now)} s`;
+  };
+  paint();
+  clearOtpTimer();
+  otpTimer = window.setInterval(paint, 1000);
+
+  row.addEventListener('click', () => {
+    const target = otpEntry;
+    if (!target) return;
+    if (fillOtpField(target)) {
+      flashFilled();
+      hidePanel();
+    }
+  });
+
+  panel.appendChild(row);
+}
+
+/**
  * Rendu du panneau : champ de recherche en haut, puis la liste.
  *
  * Ordre par défaut : entrées correspondant à la page d'abord, le reste derrière
@@ -368,6 +723,8 @@ function makeItem(entry: KdbxEntry): HTMLElement {
  * celles encore repliées) : c'est ce qui rend la recherche utile.
  */
 function renderPanel({ matched, others }: EntryPartition): void {
+  clearOtpTimer();
+  otpEntry = null;
   selectedIndex = -1;
   panel.innerHTML = '';
 
@@ -430,6 +787,12 @@ function renderPanel({ matched, others }: EntryPartition): void {
     }
   });
   panel.appendChild(search);
+
+  if (findOtpField()) {
+    const entry = matched.find((e) => !!otpFromEntry(e)) ?? null;
+    renderOtpRow(entry);
+  }
+
   panel.appendChild(list);
 
   renderList();
@@ -512,17 +875,35 @@ function setField(el: HTMLInputElement, value: string): void {
  * laissé tel quel. Le clic sur une entrée (choix explicite) écrase au contraire
  * ce qui est là, comme avant.
  */
+/**
+ * Remplit le formulaire. Renvoie `false` si aucun formulaire n'est présent.
+ *
+ * `onlyEmpty` : mode remplissage automatique — chaque champ déjà renseigné est
+ * laissé tel quel. Le clic sur une entrée (choix explicite) écrase au contraire
+ * ce qui est là, comme avant.
+ *
+ * Le champ de code (2FA) est rempli dans le même mouvement quand l'entrée a un
+ * secret TOTP : la troisième étape de la connexion ne demande rien de plus à
+ * l'utilisateur.
+ */
 function fillForm(entry: KdbxEntry, onlyEmpty = false): boolean {
   // Re-détecte le formulaire au moment du remplissage (SPA : la page peut
   // avoir changé depuis l'affichage du badge).
   const form = findLoginForm() ?? currentForm;
-  if (!form) return false;
-  if (entry.username && form.user && (!onlyEmpty || !form.user.value)) {
-    setField(form.user, entry.username);
+  let filled = false;
+  if (form) {
+    filled = true;
+    if (entry.username && form.user && (!onlyEmpty || !form.user.value)) {
+      setField(form.user, entry.username);
+    }
+    if (form.pass && (!onlyEmpty || !form.pass.value)) {
+      setField(form.pass, entry.password);
+    }
   }
-  if (form.pass && (!onlyEmpty || !form.pass.value)) {
-    setField(form.pass, entry.password);
-  }
+  // Étape « code de vérification » : le formulaire d'identifiant/mot de passe
+  // peut avoir disparu (une page ne montre que le champ de code).
+  const otpFilled = fillOtpField(entry, onlyEmpty);
+  if (!filled && !otpFilled) return false;
   hidePanel();
   // Retient l'entrée utilisée pour le raccourci clavier (URL + identifiant
   // seulement : le mot de passe ne quitte jamais le background).
@@ -533,7 +914,8 @@ function fillForm(entry: KdbxEntry, onlyEmpty = false): boolean {
 async function showPanel(): Promise<void> {
   // Re-détecte le formulaire (SPA) avant d'afficher le panneau.
   currentForm = findLoginForm();
-  if (!currentForm) {
+  // Une page peut n'exposer qu'un champ de code (2FA) : le panneau reste utile.
+  if (!currentForm && !findOtpField()) {
     refreshBadge();
     return;
   }
@@ -554,6 +936,8 @@ function hidePanel(): void {
   panel.style.display = 'none';
   panelState = null;
   selectedIndex = -1;
+  clearOtpTimer();
+  otpEntry = null;
   if (isPrimaryFrame) badge.style.display = 'flex';
 }
 
@@ -613,15 +997,26 @@ async function tryAutofill(): Promise<void> {
   if (Date.now() < autofillRetryAfter) return;
   // Raccourci : inutile d'interroger le background pour une URL déjà traitée.
   if (autofillTriedFor === PAGE_URL) return;
+  // Onglet en arrière-plan / page en prérendu : le layout n'est pas fiable et
+  // remplir une page que personne ne regarde n'a aucun intérêt.
+  if (document.visibilityState === 'hidden') return;
 
-  const form = findLoginForm();
+  const inputs = queryDeep('input') as HTMLInputElement[];
+  const form = findLoginForm(inputs);
+  // Page « code de vérification » seule (deuxième étape d'une connexion) : le
+  // formulaire d'identifiant a disparu. Seul le signal explicite
+  // (`autocomplete=one-time-code`) autorise un remplissage automatique.
+  const otpOnly = form ? null : findExplicitOtpField(inputs);
+  if (!form && !otpOnly) return;
+
   // Garde-fou bon marché avant l'IPC : rien de vide → rien à remplir (une
   // saisie en cours n'est jamais écrasée).
-  if (!form || (form.pass ? !!form.pass.value : !!form.user?.value)) return;
+  if (form && (form.pass ? !!form.pass.value : !!form.user?.value)) return;
+  if (otpOnly?.value) return;
   // Étape « identifiant seul » déjà servie pour cette URL : on attend que le
   // champ mot de passe apparaisse (pas de re-remplissage si la page vide le
   // champ, sinon on se battrait avec le site).
-  if (!form.pass && usernameFilledFor === PAGE_URL) return;
+  if (form && !form.pass && usernameFilledFor === PAGE_URL) return;
 
   autofillInFlight = true;
   try {
@@ -640,11 +1035,13 @@ async function tryAutofill(): Promise<void> {
     const stillThere = findLoginForm();
     const entry = pickAutofill(resp.entries, PAGE_URL);
     const targets = stillThere ? fillTargets(stillThere, entry) : NO_TARGET;
+    // Une page qui n'affiche plus que le champ de code : c'est lui la cible.
+    const otpTarget = !stillThere && otpFromEntry(entry) ? findExplicitOtpField() : null;
     const ctx = {
       enabled: autofillEnabled,
       primaryFrame: isPrimaryFrame,
       alreadyFilled: false,
-      fieldsEmpty: targets.user || targets.pass,
+      fieldsEmpty: targets.user || targets.pass || (!!otpTarget && !otpTarget.value),
       entry,
     };
     if (!entry || !shouldAutofill(ctx)) {
@@ -656,8 +1053,10 @@ async function tryAutofill(): Promise<void> {
     }
     fillForm(entry, true);
     flashFilled();
-    if (stillThere?.pass) {
-      autofillTriedFor = PAGE_URL; // terminé : mot de passe rempli
+    if (stillThere?.pass || !stillThere) {
+      // Mot de passe rempli, ou code de vérification rempli : terminé pour
+      // cette URL (le formulaire va se soumettre).
+      autofillTriedFor = PAGE_URL;
     } else {
       // Identifiant seul : une nouvelle tentative aura lieu quand le mot de
       // passe apparaîtra, plus loin dans la même page.
@@ -679,7 +1078,7 @@ browser.runtime.onMessage.addListener(
       // Sonde envoyée par une sous-frame via le background : cette frame a-t-elle
       // un formulaire ? (réponse synchrone, aucun accès au coffre)
       case 'PING_FORM':
-        return Promise.resolve({ hasForm: !!findLoginForm() });
+        return Promise.resolve({ hasForm: hasFillTarget() });
 
       // Raccourci clavier : le background diffuse l'entrée à toutes les frames,
       // seule la frame principale remplit — et seulement si l'entrée correspond
@@ -703,16 +1102,23 @@ browser.runtime.onMessage.addListener(
 // ─── Initialisation ──────────────────────────────────────────────────────────
 
 /**
- * Affiche/masque le badge selon la présence d'un formulaire de connexion.
+ * Affiche/masque le badge selon la présence d'un formulaire de connexion (ou
+ * d'un champ de code à usage unique).
  * Appelé au démarrage et à chaque changement de DOM observé (les SPA
  * changent de page sans rechargement : le formulaire peut apparaître ou
  * disparaître — voir `startObserving`).
+ *
+ * Un formulaire de connexion caché (modale fermée, onglet inactif) ne compte
+ * pas : le badge apparaît à l'ouverture, 150 ms plus tard, et pas avant — c'est
+ * ce qui empêche de proposer un remplissage dans un champ que personne ne voit.
  */
 function refreshBadge(): void {
   if (!document.body) return; // document sans <body> (XML, about:…)
-  const form = findLoginForm();
+  const inputs = queryDeep('input') as HTMLInputElement[];
+  const form = findLoginForm(inputs);
   currentForm = form;
-  if (form && isPrimaryFrame) {
+  const hasTarget = !!form || !!findOtpField(inputs);
+  if (hasTarget && isPrimaryFrame) {
     if (!document.body.contains(host)) {
       document.body.appendChild(host);
     }
@@ -721,14 +1127,20 @@ function refreshBadge(): void {
   } else {
     if (document.body.contains(host)) host.style.display = 'none';
   }
+  observeShadowRoots();
 }
 
 // ─── Observation du DOM (SPA) ────────────────────────────────────────────────
 
 /**
  * Détection du formulaire via MutationObserver plutôt que par polling :
- * réagit aux ajouts/retraits de nœuds et aux changements de `type`
- * (les SPA ajoutent/retirent des champs sans rechargement de page).
+ * réagit aux ajouts/retraits de nœuds et aux changements d'attributs qui
+ * peuvent révéler ou masquer un formulaire (les SPA ajoutent/retirent des
+ * champs, ouvrent une modale, activent un champ après hydratation…).
+ *
+ * `class`/`style`/`hidden` sont observés exprès : une modale de connexion est
+ * souvent déjà dans le DOM, simplement `display:none`. Sans ces attributs, le
+ * badge n'apparaîtrait qu'au rechargement de la page.
  *
  * Throttlé (trailing edge) : sur une page très active, `refreshBadge` est
  * appelé au plus une fois par 150 ms — pas d'appel par tick comme avec un
@@ -743,16 +1155,68 @@ function scheduleRefresh(): void {
   }, 150);
 }
 
+/** Racines déjà observées (document + shadow roots découverts). */
+const observedRoots = new WeakSet<Node>();
+
+const OBSERVE_OPTIONS: MutationObserverInit = {
+  childList: true,
+  subtree: true,
+  attributes: true,
+  attributeFilter: [
+    'type',
+    'class',
+    'style',
+    'hidden',
+    'disabled',
+    'readonly',
+    'autocomplete',
+    'aria-hidden',
+  ],
+};
+
+/** Observe une racine (document ou shadow root) une seule fois. */
+function observeRoot(root: Node): void {
+  if (observedRoots.has(root)) return;
+  observedRoots.add(root);
+  new MutationObserver(scheduleRefresh).observe(root, OBSERVE_OPTIONS);
+}
+
+/**
+ * Un formulaire construit en web component vit dans un shadow root : ses
+ * mutations n'atteignent pas l'observateur du document. On enregistre donc un
+ * observateur par racine ouverte découverte (approche des gestionnaires de
+ * mots de passe : Dashlane, Passbolt).
+ *
+ * `observeRoot` est idempotent, mais le parcours reste un parcours d'arbre : il
+ * est donc limité à un par seconde (une racine apparue tard est découverte en
+ * moins d'une seconde — le rafraîchissement du badge suit à 150 ms).
+ */
+let lastShadowScan = 0;
+
+function observeShadowRoots(root: Node = document): void {
+  const now = Date.now();
+  if (root === document) {
+    if (now - lastShadowScan < 1000) return;
+    lastShadowScan = now;
+  }
+  const children = (root as ParentNode).children;
+  if (!children) return;
+  for (let i = 0; i < children.length; i++) {
+    const el = children[i];
+    const shadow = (el as Element & { shadowRoot?: ShadowRoot | null }).shadowRoot;
+    if (shadow) {
+      observeRoot(shadow);
+      observeShadowRoots(shadow);
+    }
+    observeShadowRoots(el);
+  }
+}
+
 function startObserving(): void {
   // documentElement (jamais remplacé) plutôt que body : couvre tout le
   // document et survit aux SPA qui réécrivent le <body>.
-  const observer = new MutationObserver(scheduleRefresh);
-  observer.observe(document.documentElement, {
-    childList: true,
-    subtree: true,
-    attributes: true,
-    attributeFilter: ['type'],
-  });
+  observeRoot(document.documentElement);
+  observeShadowRoots();
 }
 
 async function init(): Promise<void> {

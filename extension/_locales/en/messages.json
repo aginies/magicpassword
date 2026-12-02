@@ -154,5 +154,9 @@
   },
   "badgeFilled": {
     "message": "Filled"
+  },
+  "otpFill": {
+    "message": "Fill the verification code",
+    "description": "Panel button: the entry's TOTP code shown above the list."
   }
 }

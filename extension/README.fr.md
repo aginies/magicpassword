@@ -62,15 +62,32 @@ widget dans `src/content.ts`. Rien n'est rempli sans un clic — ou sans l'optio
 ci-dessous.
 
 - **Badge** : affiché seulement si la page contient un `input[type="password"]`,
-  ou un champ d'identifiant seul — première étape d'une connexion en deux temps
+  un champ masqué en CSS (`-webkit-text-security: disc` sur un `type="text"` —
+  les banques et les SPA font ça pour contourner le gestionnaire natif), ou un
+  champ d'identifiant seul — première étape d'une connexion en deux temps
   (Google, Microsoft, Dealabs, HelloCSE…) : soit `autocomplete` contient
   `username`, soit le champ est nommé comme un identifiant (`login`,
   `identifiant`, `username`, `account`…) dans un formulaire qui a un bouton de
   validation et pas de mot de passe. En bas à droite, dans un **Shadow DOM
   fermé** (le CSS de la page ne peut ni le restyler ni le masquer). Revérifié à
-  chaque mutation du DOM, au plus toutes les 150 ms : les connexions de SPA sont
-  couvertes. Un champ de newsletter (`type="email"`, `autocomplete="email"`) ou
-  un formulaire de recherche (`name="q"`) ne déclenche rien.
+  chaque mutation du DOM — ajouts d'éléments *et* changements de
+  `class`/`style`/`hidden`/`disabled`, donc une modale de connexion ouverte
+  depuis un bloc `display:none` reçoit le badge — au plus toutes les 150 ms. Un
+  champ de newsletter (`type="email"`, `autocomplete="email"`) ou un
+  formulaire de recherche (`name="q"`) ne déclenche rien.
+- **Rien n'est écrit dans un champ que personne ne voit** : hors écran
+  (`left:-9999px`), `display:none`, `visibility:hidden`, `opacity:0`, taille
+  nulle, désactivé ou en lecture seule — ignorés. Ce n'est pas cosmétique : un
+  champ mot de passe caché est le honeypot classique d'exfiltration, et remplir
+  le **premier** `input[type=password]` de la page livrerait le mot de passe au
+  site sans que l'utilisateur voie quoi que ce soit. Un champ déclaré comme
+  **nouveau** mot de passe (`autocomplete="new-password"` : inscription,
+  changement) n'est jamais rempli non plus — le mot de passe existant y
+  échouerait.
+- **Shadow DOM** : la détection traverse les **shadow roots ouverts**, donc un
+  formulaire de connexion en web component (hors de portée de
+  `document.querySelectorAll`) est trouvé, et chaque racine découverte reçoit son
+  propre `MutationObserver`.
 - **Panneau** : d'abord les entrées dont l'URL correspond à la page
   (`matchesUrl()` : même hôte, plus le préfixe de chemin si l'entrée a un
   chemin ; une entrée `https` ne correspond jamais à une page `http` — pas de
@@ -89,6 +106,16 @@ ci-dessous.
 - **Remplissage** : setter natif + événements `input`/`change`, donc les champs
   contrôlés par React/Vue/Angular acceptent la valeur. Un champ déjà saisi n'est
   jamais écrasé.
+- **Codes 2FA (TOTP)** : quand l'entrée porte une URI `otpauth://` (ou un secret
+  Base32 nu), le code est calculé localement (`src/totp.ts`, RFC 6238 —
+  SHA1/SHA256/SHA512, 6 à 8 chiffres, période 30 ou 60 s) et rempli dans le champ
+  `autocomplete="one-time-code"` de la page au moment du remplissage — sans clic
+  supplémentaire ni changement d'application. Sur les sites sans cet attribut, le
+  panneau affiche le code et son compte à rebours au-dessus de la liste ; un clic
+  sur la ligne le remplit. Le remplissage automatique est plus strict : il ne
+  touche que le champ **explicite** `one-time-code`, jamais un champ deviné à
+  partir de son nom (`code`, `otp`…) — un champ de code promo n'est pas un champ
+  2FA. HOTP (à compteur) est refusé : il ne peut pas être rejoué.
 - **Remplissage automatique au chargement** (case dans le popup →
   `autofillOnLoad` dans `storage.local`) : si l'entrée correspondante existe et
   que les deux champs sont vides, le formulaire est rempli une fois et le badge
@@ -124,7 +151,7 @@ npm install
 npm run build        # → dist/ (manifest + scripts + _locales + icons)
 npm run watch        # build en continu
 npm run icons        # redimensionne l'icône de l'app (../icon.png) → icon-{16,32,48,128}.png
-npm test             # tests url_match + autofill + content DOM + i18n + interop
+npm test             # tests url_match + totp + search + autofill + content DOM + i18n + interop
 npm run typecheck    # tsc (src + tests)
 ```
 
@@ -133,8 +160,11 @@ npm run typecheck    # tsc (src + tests)
 `test/content_dom.test.ts` exécute le **vrai bundle esbuild** de `content.ts`
 dans un DOM (`linkedom`) avec des stubs de `browser.*` — badge, filtrage du
 panneau, remplissage, protection de la saisie en cours, connexion en deux temps
-(identifiant puis mot de passe), `FILL_ENTRY`.
+(identifiant puis mot de passe), champs cachés/honeypot, formulaires
+d'inscription, formulaires dans un shadow root, remplissage TOTP, `FILL_ENTRY`.
 `linkedom` est une dépendance de développement, jamais livrée dans `dist/`.
+`test/totp.test.ts` compare les codes aux vecteurs de la RFC 6238 (SHA1, SHA256,
+SHA512) : un code faux ferait juste échouer la connexion.
 
 ### Traductions
 
@@ -234,6 +264,12 @@ depuis le `manifest.json`. `dist-artifacts/` est ignoré par git.
 - Le remplissage s'effectue localement dans la page ; les entrées transitent
   uniquement entre l'extension et elle-même (`chrome.runtime`), jamais sur le
   réseau.
+- Aucun champ invisible (`display:none`, `opacity:0`, hors écran, taille nulle)
+  n'est rempli : c'est le motif honeypot utilisé pour exfiltrer des identifiants
+  via le remplissage automatique des gestionnaires de mots de passe.
+- Les secrets TOTP ne quittent jamais la machine et ne partent sur aucun
+  serveur : le code est calculé depuis l'entrée en `chrome.storage.session`,
+  dans le content script.
 
 ## Notes de build
 

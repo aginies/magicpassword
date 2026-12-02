@@ -25,6 +25,7 @@ const entry = (over: Partial<KdbxEntry>): KdbxEntry => ({
   notes: '',
   tags: '',
   groupPath: '',
+  otp: '',
   ...over,
 });
 

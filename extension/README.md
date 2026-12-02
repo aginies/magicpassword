@@ -60,15 +60,29 @@ Pure logic lives in `src/autofill.ts` (no DOM, tested in Node), the widget in
 `src/content.ts`. Nothing is filled without a click — or without the opt-in
 below.
 
-- **Badge**: appears only if the page has an `input[type="password"]`, or a
-  lone identifier field — first step of a two-step login (Google, Microsoft,
-  Dealabs, HelloCSE…): either `autocomplete` contains `username`, or the field
-  is named like a login (`login`, `identifiant`, `username`, `account`…) inside
-  a form that has a submit button and no password. Floating bottom-right inside
-  a **closed Shadow DOM** (page CSS cannot restyle or hide it). Re-checked on DOM
-  mutations, throttled to 150 ms, so SPA logins get it. A newsletter field
-  (`type="email"`, `autocomplete="email"`) or a search form (`name="q"`)
-  triggers nothing.
+- **Badge**: appears only if the page has an `input[type="password"]`, a field
+  masked in CSS (`-webkit-text-security: disc` on a `type="text"` input — banks
+  and SPAs do this to dodge the browser's native manager), or a lone identifier
+  field — first step of a two-step login (Google, Microsoft, Dealabs,
+  HelloCSE…): either `autocomplete` contains `username`, or the field is named
+  like a login (`login`, `identifiant`, `username`, `account`…) inside a form
+  that has a submit button and no password. Floating bottom-right inside a
+  **closed Shadow DOM** (page CSS cannot restyle or hide it). Re-checked on DOM
+  mutations — child lists *and* `class`/`style`/`hidden`/`disabled` changes, so a
+  login modal opened from a `display:none` block gets the badge — throttled to
+  150 ms. A newsletter field (`type="email"`, `autocomplete="email"`) or a
+  search form (`name="q"`) triggers nothing.
+- **Nothing is written into a field nobody can see**: off-screen
+  (`left:-9999px`), `display:none`, `visibility:hidden`, `opacity:0`, zero-size,
+  disabled or read-only fields are skipped. That is not cosmetic: a hidden
+  password field is the classic credential-harvesting honeypot, and filling the
+  *first* password input on the page would hand the password to the site without
+  the user seeing anything. A field the site declares as a **new** password
+  (`autocomplete="new-password"`: sign-up, password change) is never filled
+  either — the existing password would fail there.
+- **Shadow DOM**: detection walks **open shadow roots**, so a login form built as
+  a web component (no `document.querySelectorAll` reach) is found, and each
+  discovered root gets its own `MutationObserver`.
 - **Panel**: entries whose URL matches the page first (`matchesUrl()`: same
   hostname, plus path prefix when the entry has a path; an `https` entry never
   matches an `http` page — no password over plaintext), the rest behind a
@@ -85,6 +99,15 @@ below.
 - **Fill**: native value setter + `input`/`change` events, so React/Vue/Angular
   controlled inputs accept the value. A field you already typed in is never
   overwritten.
+- **Two-factor codes (TOTP)**: when the entry carries an `otpauth://` URI (or a
+  bare Base32 secret), the code is computed locally (`src/totp.ts`, RFC 6238 —
+  SHA1/SHA256/SHA512, 6–8 digits, 30–60 s period) and filled into the page's
+  `autocomplete="one-time-code"` field on fill — no extra click, no app switch.
+  On sites without that attribute the panel shows the code and its countdown
+  above the list; clicking the row fills it. Autofill-on-load is stricter: it
+  only touches the **explicit** `one-time-code` field, never a field merely
+  guessed from its name (`code`, `otp`…) — a discount-code box is not a 2FA box.
+  HOTP (counter-based) is refused: it cannot be replayed.
 - **Opt-in autofill on page load** (checkbox in the popup → `autofillOnLoad` in
   `storage.local`): when the matched entry exists and both fields are empty, the
   form is filled once and the badge shows *“Filled”*. One attempt per URL, so a
@@ -116,7 +139,7 @@ npm install
 npm run build        # → dist/ (manifest + scripts + _locales + icons)
 npm run watch        # continuous build
 npm run icons        # resize the app icon (../icon.png) → icon-{16,32,48,128}.png
-npm test             # url_match + autofill + content DOM + i18n + interop
+npm test             # url_match + totp + search + autofill + content DOM + i18n + interop
 npm run typecheck    # tsc (src + tests)
 ```
 
@@ -125,7 +148,10 @@ npm run typecheck    # tsc (src + tests)
 `test/content_dom.test.ts` runs the **real esbuild bundle** of `content.ts` in a
 DOM (`linkedom`) with stubbed `browser.*` — badge, panel filtering, fill,
 “already typed in” protection, two-step login (identifier, then password),
+hidden/honeypot fields, sign-up forms, shadow-DOM forms, TOTP filling,
 `FILL_ENTRY`. `linkedom` is a dev dependency, it never ships in `dist/`.
+`test/totp.test.ts` checks the codes against the RFC 6238 vectors (SHA1, SHA256,
+SHA512): a wrong code would just fail the login.
 
 ### Localization
 
@@ -221,6 +247,11 @@ Packages are generated in production mode (no sourcemaps) and versioned from
   locked after 5 min of inactivity or via the "Lock" button.
 - Autofill happens locally in the page; entries only travel between the
   extension and itself (`chrome.runtime`), never over the network.
+- No field the user cannot see (`display:none`, `opacity:0`, off-screen,
+  zero-size) is ever filled: that is the honeypot pattern used to exfiltrate
+  credentials through password-manager autofill.
+- TOTP secrets never leave the machine and never go to a server: the code is
+  computed from the entry in `chrome.storage.session`, in the content script.
 
 ## Build notes
 
