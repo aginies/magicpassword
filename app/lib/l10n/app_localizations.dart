@@ -1402,7 +1402,7 @@ abstract class AppLocalizations {
   /// No description provided for @biometricNoPassword.
   ///
   /// In fr, this message translates to:
-  /// **'Aucun mot de passe stocké pour la biométrie.'**
+  /// **'Aucun mot de passe stocké pour la biométrie. Déverrouillez une fois avec votre mot de passe maître pour l\'enregistrer.'**
   String get biometricNoPassword;
 
   /// No description provided for @fprintNoDevice.
