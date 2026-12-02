@@ -817,8 +817,31 @@ class VaultController extends ChangeNotifier {
 
   /// À appeler dans main() avant de créer le contrôleur.
   static Future<void> initVaultPath() async {
-    final dir = await getApplicationDocumentsDirectory();
-    _cachedDir = dir.path;
+    try {
+      _cachedDir = (await getApplicationDocumentsDirectory()).path;
+      return;
+    } catch (_) {
+      // Repli ci-dessous.
+    }
+    // path_provider_linux >= 2.2 résout le répertoire Documents via
+    // l'exécutable `xdg-user-dir` (paquet xdg-user-dirs). S'il est absent,
+    // getApplicationDocumentsDirectory() lève MissingPlatformDirectoryException
+    // (aucun fallback ~/Documents, contrairement aux versions antérieures).
+    // Repli : ~/Documents — le même endroit que xdg-user-dir aurait retourné —
+    // créé si absent ; cwd en dernier recours (HOME indisponible ou
+    // ~/Documents non créable).
+    final home = Platform.environment['HOME'];
+    if (home != null && home.isNotEmpty) {
+      try {
+        final docs = Directory(p.join(home, 'Documents'));
+        if (!docs.existsSync()) docs.createSync(recursive: true);
+        _cachedDir = docs.path;
+        return;
+      } catch (_) {
+        // ~/Documents inaccessible → cwd.
+      }
+    }
+    _cachedDir = Directory.current.path;
   }
 
   static String _appDocumentsDirSync() {
