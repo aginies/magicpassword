@@ -16,6 +16,7 @@ import 'package:magicpassword_server/server.dart';
 ///                      (sinon `STALE_DAYS`, défaut 360 ; `0` désactive).
 /// - `--registration-token T` : exiger ce jeton pour créer un compte
 ///                      (sinon `REGISTRATION_TOKEN`, défaut vide = inscription ouverte).
+/// - `--version`      : afficher la version du serveur et quitter.
 /// - `-h`, `--help`   : afficher l'aide.
 ///
 /// En production, placer derrière un reverse proxy TLS (le serveur n'écoute
@@ -35,6 +36,7 @@ Future<void> main(List<String> args) async {
       '  --port N         port d\'écoute (PORT, défaut 8888)\n'
       '  --stale-days N   purger les comptes inactifs depuis plus de N jours (STALE_DAYS, défaut 360 ; 0 désactive)\n'
       '  --registration-token T  exiger ce jeton pour créer un compte (REGISTRATION_TOKEN, défaut : inscription ouverte)\n'
+      '  --version        afficher la version du serveur et quitter\n'
       '  -h, --help       afficher cette aide\n',
     );
   }
@@ -45,6 +47,9 @@ Future<void> main(List<String> args) async {
       case '-h':
       case '--help':
         usage();
+        return;
+      case '--version':
+        stdout.writeln('magicpassword-sync-server $kServerVersion');
         return;
       case '--db':
         if (i + 1 >= args.length) {

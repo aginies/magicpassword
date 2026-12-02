@@ -16,6 +16,8 @@ import 'db.dart';
 /// - `GET  /api/vault`     (auth) → `{blob, version, timestamp, checksum}` ou 404
 /// - `PUT  /api/vault`     (auth) `{blob, version, timestamp, checksum}`
 ///   → `{stored: true, ...}` ou 409 + le coffre courant (plus récent)
+/// - `POST /api/password`  (auth) `{currentPassword, newPassword}` → `{changed: true}`
+///   ou 401 (mot de passe courant erroné) ; déconnecte les autres sessions
 /// - `DELETE /api/account` (auth) → 204
 ///
 /// Le blob est le coffre déjà encapsulé PQC côté client ; le serveur ne voit
@@ -97,6 +99,9 @@ class SyncServer {
       }
       if (request.method == 'PUT' && path == 'api/vault') {
         return await _putVault(request);
+      }
+      if (request.method == 'POST' && path == 'api/password') {
+        return await _changePassword(request);
       }
       if (request.method == 'DELETE' && path == 'api/account') {
         return await _deleteAccount(request);
@@ -281,6 +286,42 @@ class SyncServer {
     _audit('DELETE', _emailOf(userId), 'account + vault');
     _db.deleteUser(userId);
     return Response(204);
+  }
+
+  /// Change le mot de passe du compte. Exige l'authentification (Bearer) **et**
+  /// le mot de passe courant : un jeton de session volé ne peut pas verrouiller
+  /// l'utilisateur en changeant le mot de passe. Le sel est régénéré et le hash
+  /// recalculé. Les autres sessions sont déconnectées (l'appareil à l'origine
+  /// du changement reste connecté) : un changement de mot de passe signale
+  /// souvent une suspicion de compromission.
+  Future<Response> _changePassword(Request request) async {
+    final userId = _requireAuth(request);
+    final body = await _body(request);
+    final current = body['currentPassword'] as String?;
+    final next = body['newPassword'] as String?;
+    if (current == null || next == null) {
+      throw _ApiError('currentPassword and newPassword required', 400);
+    }
+    if (next.isEmpty) {
+      throw _ApiError('newPassword required', 400);
+    }
+    if (next.length > _maxPasswordLength) {
+      throw _ApiError('new password too long', 400);
+    }
+    final user = _db.userById(userId);
+    if (user == null || !_auth.verifyPassword(current, user.$3, user.$2)) {
+      _audit('PASSWORD_CHANGE', _emailOf(userId), '401 invalid current password');
+      throw _ApiError('invalid current password', 401);
+    }
+    final salt = _auth.randomSalt();
+    final hash = _auth.hashPassword(next, salt);
+    _db.updateUserPassword(userId, hash, salt);
+    // Déconnecte les autres appareils (la session courante est préservée).
+    final header = request.headers['authorization']!;
+    final token = header.substring('Bearer '.length);
+    _db.deleteSessionsExcept(userId, token);
+    _audit('PASSWORD_CHANGE', _emailOf(userId), 'ok');
+    return _json({'changed': true});
   }
 }
 
