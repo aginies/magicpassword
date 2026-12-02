@@ -794,6 +794,53 @@ class AppLocalizationsFr extends AppLocalizations {
       'Aucun mot de passe stocké pour la biométrie.';
 
   @override
+  String get fprintNoDevice => 'Aucun lecteur d\'empreintes détecté.';
+
+  @override
+  String get fprintNotEnrolled => 'Aucune empreinte enregistrée.';
+
+  @override
+  String get fprintSetup => 'Configurer l\'empreinte';
+
+  @override
+  String get fprintBusy => 'Lecteur d\'empreintes occupé.';
+
+  @override
+  String get fprintDenied => 'Accès au lecteur refusé.';
+
+  @override
+  String get fprintNoMatch => 'Empreinte non reconnue.';
+
+  @override
+  String get fprintDeviceError => 'Erreur du lecteur d\'empreintes.';
+
+  @override
+  String get fprintPlacingFinger => 'Placez votre doigt sur le lecteur…';
+
+  @override
+  String get fprintRetryScan => 'Veuillez réessayer.';
+
+  @override
+  String get fprintSwipeTooShort => 'Balayage trop court, réessayez.';
+
+  @override
+  String get fprintNotCentered => 'Doigt mal centré, réessayez.';
+
+  @override
+  String get fprintRemoveAndRetry => 'Retirez votre doigt et réessayez.';
+
+  @override
+  String get fprintEnrollHint =>
+      'Enregistrez une empreinte dans les paramètres système.';
+
+  @override
+  String get fprintEnrollWhere =>
+      'GNOME : Paramètres → Système → Utilisateurs → Empreinte\nKDE : Configuration du système → Empreinte digitale\nou en terminal : fprintd-enroll [-f doigt]';
+
+  @override
+  String get fprintRecheck => 'Revérifier';
+
+  @override
   String get strengthVeryWeak => 'Très faible';
 
   @override

@@ -300,9 +300,13 @@ depuis le `manifest.json`. `dist-artifacts/` est ignoré par git.
 - Les mots de passe / codes TOTP copiés sont effacés du presse-papiers après
   45 s.
 - Coffre en ligne (sync lecture seule) : **HTTPS obligatoire** (http toléré
-  sur localhost), checksum du blob vérifié avant déchiffrement, jeton serveur
-  en `storage.session` uniquement et purgé au verrouillage explicite ;
-  messages sensibles (ouverture/verrouillage/réglages/sync) acceptés depuis
+  sur localhost), checksum du blob vérifié avant déchiffrement. « Rester
+  connecté » : le **jeton de session** (jamais le mot de passe serveur) est
+  persisté — il expire côté serveur (TTL 24 h), est révocable (un changement
+  de mot de passe déconnecte les sessions), ne permet pas de changer le mot
+  de passe du compte, et est effacé si le serveur/email change ou si le
+  serveur le refuse. Le mot de passe maître reste la seule porte du contenu.
+  Messages sensibles (ouverture/verrouillage/réglages/sync) acceptés depuis
   les seules pages de l'extension.
 - Le remplissage s'effectue localement dans la page ; les entrées transitent
   uniquement entre l'extension et elle-même (`chrome.runtime`), jamais sur le
