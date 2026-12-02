@@ -177,6 +177,20 @@ class SyncClient {
     _requireOk(res, isAuth: true);
   }
 
+  /// Change le mot de passe du compte. Le serveur vérifie le mot de passe
+  /// courant [currentPassword] (un jeton de session volé ne peut donc pas le
+  /// changer) et déconnecte les autres sessions ; le jeton courant reste
+  /// valide. Lève [SyncAuthException] (401) si le courant est erroné.
+  Future<void> changePassword(String token, String currentPassword,
+      String newPassword) async {
+    final body = jsonEncode({
+      'currentPassword': currentPassword,
+      'newPassword': newPassword,
+    });
+    final res = await _post('api/password', body, _authHeaders(token));
+    _requireOk(res, isAuth: true);
+  }
+
   /// Vérifie que le serveur est joignable, sans session.
   ///
   /// Toute réponse HTTP (même une 404) prouve que le serveur répond ; une

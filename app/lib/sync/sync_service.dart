@@ -330,6 +330,32 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     _syncAutoSyncTimer();
   }
 
+  /// Change le mot de passe du compte sur le serveur. Exige le mot de passe
+  /// courant [currentPassword] et le nouveau [newPassword].
+  ///
+  /// Le jeton de session courant reste valide (le serveur le préserve) : pas de
+  /// reconnexion. Les autres appareils sont déconnectés par le serveur. Lève
+  /// [SyncException] (401) si le mot de passe courant est erroné.
+  Future<void> changePassword(String currentPassword, String newPassword) async {
+    final client = _client;
+    final token = _token;
+    if (client == null || token == null) {
+      throw SyncException('sync non configuré');
+    }
+    _setBusy(true, blocking: true);
+    try {
+      await client.changePassword(token, currentPassword, newPassword);
+      _error = null;
+      notifyListeners();
+    } on SyncException catch (e) {
+      _error = e.message;
+      notifyListeners();
+      rethrow;
+    } finally {
+      _setBusy(false);
+    }
+  }
+
   /// Efface la session (jeton) mais PAS la config (serveur + email). Utilisé
   /// quand le jeton est expiré/invalidé : l'app se souvient du serveur et de
   /// l'email, et demande juste de se reconnecter (mot de passe).

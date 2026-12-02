@@ -43,10 +43,20 @@ void main() {
             'checksum': body['checksum'],
           });
         }
+        if (path == '/api/password' && request.method == 'POST') {
+          if (!authed) return json({'error': 'unauthorized'}, 401);
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          // Simule la vérification du mot de passe courant.
+          if (body['currentPassword'] != state['password']) {
+            return json({'error': 'invalid current password'}, 401);
+          }
+          state['password'] = body['newPassword'];
+          return json({'changed': true});
+        }
         return json({'error': 'not found'}, 404);
       });
 
-  setUp(() => state = {});
+  setUp(() => state = {'password': 'pw'});
 
   test('register → token', () async {
     final client = SyncClient('http://localhost:8888/', httpClient: makeMock());
@@ -138,5 +148,27 @@ void main() {
     );
     await expectLater(
         client.pull('good-token'), throwsA(isA<SyncNetworkException>()));
+  });
+
+  test('changePassword → le serveur reçoit le courant + le nouveau', () async {
+    final client = SyncClient('http://x', httpClient: makeMock());
+    await client.changePassword('good-token', 'pw', 'nouveau');
+    expect(state['password'], 'nouveau');
+  });
+
+  test('changePassword courant erroné → SyncAuthException', () async {
+    final client = SyncClient('http://x', httpClient: makeMock());
+    await expectLater(
+      client.changePassword('good-token', 'wrong', 'nouveau'),
+      throwsA(isA<SyncAuthException>()),
+    );
+  });
+
+  test('changePassword jeton invalide → SyncAuthException', () async {
+    final client = SyncClient('http://x', httpClient: makeMock());
+    await expectLater(
+      client.changePassword('bad-token', 'pw', 'nouveau'),
+      throwsA(isA<SyncAuthException>()),
+    );
   });
 }

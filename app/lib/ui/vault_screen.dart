@@ -204,10 +204,29 @@ class _VaultScreenState extends State<VaultScreen> {
     final vault = context.watch<VaultController>();
     final l10n = AppLocalizations.of(context);
     final entries = vault.visibleEntries;
+    // Sur smartphone (écran étroit), on n'affiche que le logo : le nom du
+    // coffre (ex. « MagicPassword ») prendrait trop de place dans la barre.
+    final isNarrow = MediaQuery.of(context).size.width < 600;
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(vault.vaultName.isEmpty ? l10n.vault : vault.vaultName),
+        // Logo de l'app en haut à gauche (même pictogramme que l'écran de
+        // déblocage), avant le nom du coffre.
+        leading: Padding(
+          padding: const EdgeInsets.only(left: 12),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: Image.asset(
+              'assets/logo.png',
+              width: 32,
+              height: 32,
+              fit: BoxFit.cover,
+            ),
+          ),
+        ),
+        title: isNarrow
+            ? null
+            : Text(vault.vaultName.isEmpty ? l10n.vault : vault.vaultName),
         actions: [
           const SyncNowButton(),
           const SyncStatusIndicator(),

@@ -786,6 +786,18 @@ class AppLocalizationsFr extends AppLocalizations {
   String get syncConnected => 'Connecté au serveur';
 
   @override
+  String get syncServerAddress => 'Adresse du serveur';
+
+  @override
+  String get syncChangePassword => 'Changer le mot de passe du serveur';
+
+  @override
+  String get syncChangePasswordHint => 'Mot de passe de connexion au serveur';
+
+  @override
+  String get syncCurrentPassword => 'Mot de passe actuel';
+
+  @override
   String get syncServerNewer => 'Le serveur a des données plus récentes';
 
   @override
