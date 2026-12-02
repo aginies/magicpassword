@@ -396,6 +396,13 @@ const wiring: Array<[boolean, string, string]> = [
     'url_match : frontière de segment + port (pas de préfixe naïf)',
     'url_match.ts matche /app sur /application ou ignore le port',
   ],
+  [
+    /case 'OPEN_UNLOCK_WINDOW'/.test(background) &&
+      /windows\.create/.test(background) &&
+      /type: 'OPEN_UNLOCK_WINDOW'/.test(content),
+    'badge verrouillé : le clic ouvre la fenêtre de déverrouillage (jamais de clic mort)',
+    'content/background : clic sur le badge sans réponse quand le coffre est verrouillé',
+  ],
 ];
 
 for (const [condition, success, failure] of wiring) {

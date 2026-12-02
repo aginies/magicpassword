@@ -714,6 +714,20 @@ browser.runtime.onMessage.addListener(
             return { ok: true };
           }
 
+          case 'OPEN_UNLOCK_WINDOW': {
+            // Clic sur le badge alors que le coffre est verrouillé : ouvrir
+            // la fenêtre dédiée (popup.html?view=window) pour saisir le mot
+            // de passe maître — un clic ne doit jamais rester sans réponse.
+            // Si le coffre est déjà ouvert (course), la fenêtre l'affichera.
+            await browser.windows.create({
+              url: browser.runtime.getURL('popup.html?view=window'),
+              type: 'popup',
+              width: 400,
+              height: 620,
+            });
+            return { ok: true };
+          }
+
           case 'NOTE_USED': {
             await browser.storage.local.set({
               [LAST_USED_KEY]: {
