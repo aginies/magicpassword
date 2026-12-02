@@ -117,6 +117,21 @@ lecteur + une empreinte enregistrée affichent le bouton de déblocage normal ;
 avec un lecteur mais aucune empreinte, l'app affiche un indice « configurer
 l'empreinte » (avec un bouton de revérification).
 
+### Première utilisation
+
+Le déblocage biométrique lit le mot de passe maître dans le Secret Service, il
+doit donc y être mis en cache **une fois**. La première utilisation est :
+
+1. **Réglages → Biométrie** → l'activer.
+2. **Verrouiller** l'app (écran du coffre → *Verrouiller*).
+3. Déverrouiller **avec le mot de passe maître** (pas l'empreinte) — cela
+   enregistre le mot de passe dans le keyring.
+4. **Verrouiller** à nouveau.
+5. Tapper sur l'**empreinte** — ça fonctionne.
+
+Chaque déblocage par mot de passe ultérieur rafraîchit le cache, donc un mot de
+passe maître modifié est repris automatiquement.
+
 > Le mot de passe maître mis en cache pour le chemin biométrique vit dans le
 > Secret Service (GNOME Keyring / KWallet). S'il ne tourne pas, le déblocage
 > biométrique échoue avec « aucun mot de passe stocké » — installer le keyring

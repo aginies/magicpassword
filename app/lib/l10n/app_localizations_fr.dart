@@ -791,7 +791,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get biometricNoPassword =>
-      'Aucun mot de passe stocké pour la biométrie.';
+      'Aucun mot de passe stocké pour la biométrie. Déverrouillez une fois avec votre mot de passe maître pour l\'enregistrer.';
 
   @override
   String get fprintNoDevice => 'Aucun lecteur d\'empreintes détecté.';

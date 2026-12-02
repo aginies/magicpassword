@@ -232,7 +232,7 @@
   "biometricUnlock": "Unlock with biometrics",
   "biometricReason": "Unlock MagicPassword",
   "biometricDenied": "Biometrics denied.",
-  "biometricNoPassword": "No password stored for biometrics.",
+  "biometricNoPassword": "No password stored for biometrics. Unlock once with your master password to store it.",
 
   "fprintNoDevice": "No fingerprint reader detected.",
   "fprintNotEnrolled": "No fingerprint enrolled.",
