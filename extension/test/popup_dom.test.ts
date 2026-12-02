@@ -7,7 +7,7 @@
  * - le code 2FA dans l'entrée (rendu, code courant, compte à rebours,
  *   clic → copie) ;
  * - la section Favoris repliée en haut ;
- * - la liste d'entrées : icône de type, étoile favori, chemin de groupe,
+ * - la liste d'entrées : icône de type, étoile favori (pas de chemin de groupe),
  *   boutons de copie en icône ;
  * - le générateur de mot de passe (copie presse-papiers) ;
  * - le glisser-déposer du fichier `.mpvault` (mode fenêtre).
@@ -315,7 +315,7 @@ async function main(): Promise<void> {
     check('clic → code copié', env.clipboard[0] === code, `clipboard=${env.clipboard[0]}`);
   }
 
-  // ── 2. Déverrouillé : liste d'entrées (type, favori, groupe) ───────────
+  // ── 2. Déverrouillé : liste d'entrées (type, favori) ──────────────────
   console.log('liste d’entrées :');
   {
     const env = makeEnv({ view: 'popup', entries: [ENTRY_WEB, ENTRY_PLAIN], open: true });
@@ -323,13 +323,13 @@ async function main(): Promise<void> {
     await tick();
     const items = env.document.querySelectorAll('#entryList .entry');
     check('deux entrées', items.length === 2, `items=${items.length}`);
-    // ENTRY_WEB : icône web, étoile favori, chemin de groupe.
+    // ENTRY_WEB : icône web, étoile favori ; pas de chemin de groupe affiché.
     check('icône de type 🌐', items[0]?.querySelector('.type')?.textContent === '🌐');
     check('étoile favori', (items[0]?.querySelector('.fav')?.textContent ?? '').includes('★'));
-    check('chemin de groupe', items[0]?.querySelector('.group')?.textContent === 'Sites web/Banque');
+    check('pas de chemin de groupe affiché', items[0]?.querySelector('.group') === null);
     // ENTRY_PLAIN : ni étoile ni groupe.
     check('pas d’étoile si non favori', items[1]?.querySelector('.fav') === null);
-    check('pas de groupe si vide', items[1]?.querySelector('.group') === null);
+    check('pas de groupe non plus', items[1]?.querySelector('.group') === null);
   }
 
   // ── 2b. Déverrouillé : section Favoris (repliée en haut) ────────────────
