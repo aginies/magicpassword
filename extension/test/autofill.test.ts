@@ -249,8 +249,8 @@ const wiring: Array<[boolean, string, string]> = [
     'content.ts ignore le réglage autofillOnLoad',
   ],
   [
-    /findIdentifierField/.test(content) && /tokens\.includes\('username'\)/.test(content),
-    'content : détecte une étape « identifiant seul » (autocomplete=username)',
+    /includes\('username'\)/.test(content) && /looksLikeLoginForm/.test(content),
+    'content : détecte une étape « identifiant seul » (autocomplete=username, ou nom de champ dans un formulaire de connexion)',
     'content.ts ne détecte pas les connexions en deux temps → aucun badge sur ces pages',
   ],
   [

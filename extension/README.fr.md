@@ -62,12 +62,15 @@ widget dans `src/content.ts`. Rien n'est rempli sans un clic — ou sans l'optio
 ci-dessous.
 
 - **Badge** : affiché seulement si la page contient un `input[type="password"]`,
-  ou un champ d'identifiant seul (`autocomplete="username"`, première étape
-  d'une connexion en deux temps — Google, Microsoft, Dealabs…), en bas à droite,
-  dans un **Shadow DOM fermé** (le CSS de la page ne peut ni le restyler ni le
-  masquer). Revérifié à chaque mutation du DOM, au plus toutes les 150 ms : les
-  connexions de SPA sont couvertes. Un champ de newsletter (`type="email"`,
-  `autocomplete="email"`) ne déclenche rien.
+  ou un champ d'identifiant seul — première étape d'une connexion en deux temps
+  (Google, Microsoft, Dealabs, HelloCSE…) : soit `autocomplete` contient
+  `username`, soit le champ est nommé comme un identifiant (`login`,
+  `identifiant`, `username`, `account`…) dans un formulaire qui a un bouton de
+  validation et pas de mot de passe. En bas à droite, dans un **Shadow DOM
+  fermé** (le CSS de la page ne peut ni le restyler ni le masquer). Revérifié à
+  chaque mutation du DOM, au plus toutes les 150 ms : les connexions de SPA sont
+  couvertes. Un champ de newsletter (`type="email"`, `autocomplete="email"`) ou
+  un formulaire de recherche (`name="q"`) ne déclenche rien.
 - **Panneau** : d'abord les entrées dont l'URL correspond à la page
   (`matchesUrl()` : même hôte, plus le préfixe de chemin si l'entrée a un
   chemin ; une entrée `https` ne correspond jamais à une page `http` — pas de
