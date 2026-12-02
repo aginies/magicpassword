@@ -87,6 +87,8 @@ function makeEnv(opts: {
   pageUrl: string;
   entries: KdbxEntry[];
   autofill: boolean;
+  /** Simule une iframe : `window.top !== window.self`. */
+  subFrame?: boolean;
 }): Env {
   const { window, document } = parseHTML(opts.html);
 
@@ -112,11 +114,11 @@ function makeEnv(opts: {
         const msg = msgRaw as { type: string };
         switch (msg.type) {
           case 'GET_ENTRIES':
-            return { entries: opts.entries, pageUrl: opts.pageUrl };
+            return { entries: opts.entries };
           case 'GET_STATE':
             return { open: true, name: 'Test', count: opts.entries.length };
           case 'TOP_FRAME_HAS_FORM':
-            return { hasForm: true };
+            return { hasForm: false };
           case 'NOTE_USED':
             return { ok: true };
           default:
@@ -137,9 +139,10 @@ function makeEnv(opts: {
     },
   };
 
-  // `window` du script : `top === self` (frame principale).
+  // `window` du script : `top === self` en frame principale, `top` distinct
+  // dans une iframe (comme dans un vrai navigateur).
   const windowStub = {
-    top: window,
+    top: opts.subFrame ? {} : window,
     self: window,
     setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
     clearTimeout: (h: number) => clearTimeout(h),
@@ -326,6 +329,49 @@ async function main(): Promise<void> {
       'la saisie de l’utilisateur est préservée',
       pass.value === 'tapé-main',
       `value=${JSON.stringify(pass.value)}`,
+    );
+  }
+
+  // ── 5. Sous-frame tierce : jamais les identifiants du site hébergeur ─────
+  console.log('iframe tierce sur le site de la banque :');
+  {
+    const env = makeEnv({
+      html: LOGIN_HTML,
+      // Frame principale = banque.fr, iframe = attaquant.test (c'est elle qui a
+      // un formulaire, donc elle est « principale » et affiche le badge).
+      pageUrl: 'https://attaquant.test/capture',
+      entries: [ENTRY], // entrée pour banque.fr
+      autofill: true,
+      subFrame: true,
+    });
+    env.run();
+    await tick();
+
+    const pass = env.document.querySelector('input[type=password]');
+    check(
+      'aucun remplissage automatique dans l’iframe',
+      pass.value === '',
+      `value=${JSON.stringify(pass.value)}`,
+    );
+
+    const shadow = env.shadowRoots[0];
+    click(env, shadow.querySelector('.badge'));
+    await tick();
+    const panel = shadow.querySelector('.panel');
+    const items = panel.querySelectorAll('.item');
+    check(
+      'l’entrée du site hébergeur n’est pas proposée en premier',
+      items.length === 0 && /Aucune entrée/.test(panel.querySelector('.empty')?.textContent ?? ''),
+      `items=${items.length}`,
+    );
+
+    const res = (await env.listeners[0]?.({ type: 'FILL_ENTRY', entry: ENTRY })) as {
+      filled?: boolean;
+    };
+    check(
+      'FILL_ENTRY refuse une entrée d’un autre site',
+      res?.filled === false && pass.value === '',
+      JSON.stringify(res),
     );
   }
 

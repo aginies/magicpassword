@@ -34,6 +34,9 @@ check('sous-domaine ≠ parent', matchesUrl('https://github.com', 'https://gist.
 check('www ≠ apex', matchesUrl('https://github.com', 'https://www.github.com'), false);
 check('entrée URL vide', matchesUrl('', 'https://github.com'), false);
 check('insensible à la casse (hôte)', matchesUrl('https://GITHUB.com', 'https://github.com'), true);
+check('entrée https sur page http (downgrade)', matchesUrl('https://github.com', 'http://github.com/'), false);
+check('entrée http sur page https (site migré)', matchesUrl('http://github.com', 'https://github.com/'), true);
+check('entrée sans protocole sur page http', matchesUrl('github.com', 'http://github.com/'), false);
 
 if (failures > 0) {
   console.error(`\n✗ ${failures} échec(s)`);

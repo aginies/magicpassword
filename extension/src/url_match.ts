@@ -22,7 +22,11 @@ export function parseUrl(u: string): URL | null {
  * Vrai si l'URL de l'entrée correspond à l'URL de la page courante.
  *
  * Règles :
- * - les hôtesses doivent être identiques (insensible à la casse) ;
+ * - les hôtes doivent être identiques (insensible à la casse) ;
+ * - une entrée `https` ne correspond jamais à une page en clair : remplir un
+ *   mot de passe dans un formulaire `http` le ferait passer sur le réseau sans
+ *   chiffrement (la réciproque est acceptée : entrée `http`, page `https` =
+ *   site migré) ;
  * - si l'entrée porte un chemin (≠ "/"), le chemin de la page doit le
  *   commencer (préfixe) ;
  * - sinon, la correspondance d'hôte suffit.
@@ -33,6 +37,7 @@ export function matchesUrl(entryUrl: string, pageUrl: string): boolean {
   const p = parseUrl(pageUrl);
   if (!e || !p) return false;
   if (e.hostname !== p.hostname) return false;
+  if (e.protocol === 'https:' && p.protocol !== 'https:') return false;
   if (e.pathname && e.pathname !== '/') {
     return p.pathname.startsWith(e.pathname);
   }

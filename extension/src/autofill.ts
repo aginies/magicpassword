@@ -9,13 +9,17 @@
  *   page, les autres derrière un bouton « Afficher toutes les entrées » ;
  * - le remplissage automatique (opt-in) ne remplit QUE sur correspondance
  *   d'URL — jamais une entrée « au hasard ».
+ *
+ * Dans les deux cas l'URL de référence est celle de la frame qui remplit, pas
+ * celle de la page hôte (voir `PAGE_URL` dans `content.ts`) : une iframe tierce
+ * ne doit jamais recevoir les identifiants du site qui l'embarque.
  */
 
 import type { KdbxEntry } from './kdbx/parser.js';
 import { matchesUrl } from './url_match.js';
 
 export interface EntryPartition {
-  /** Entrées dont l'URL correspond à la page, ordre du coffre conservé. */
+  /** Entrées dont l'URL correspond à celle de la frame, ordre du coffre conservé. */
   matched: KdbxEntry[];
   /** Toutes les autres (affichées à la demande). */
   others: KdbxEntry[];

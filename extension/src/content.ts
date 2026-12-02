@@ -13,7 +13,10 @@
  * Le script tourne dans toutes les frames (`all_frames`) pour couvrir les
  * formulaires de connexion en iframe. Une seule frame est « principale » et
  * affiche le badge : celle du haut si elle a un formulaire, sinon la première
- * sous-frame qui en a un (les autres se taisent → jamais deux badges).
+ * sous-frame qui en a un (les autres se taisent → jamais deux badges). La
+ * correspondance d'URL se fait toujours avec l'URL de **la frame qui remplit**,
+ * jamais celle de la page qui l'héberge : une iframe tierce ne peut donc pas
+ * recevoir le mot de passe du site qui l'a embarquée.
  *
  * Aucune donnée n'est stockée ici : les entrées viennent du background.
  *
@@ -36,6 +39,7 @@ import {
 } from './autofill.js';
 import { t } from './i18n.js';
 import browser from './browser.js';
+import { matchesUrl } from './url_match.js';
 
 /** Réglage utilisateur : remplissage automatique (désactivé par défaut). */
 const AUTOFILL_KEY = 'autofillOnLoad';
@@ -48,6 +52,22 @@ const IS_TOP_FRAME = (() => {
     return window.top === window.self;
   } catch {
     return false; // accès refusé (frame sandboxée) → on se considère en sous-frame
+  }
+})();
+
+/**
+ * URL de référence pour la correspondance : celle de **cette** frame.
+ *
+ * Dans la frame du haut c'est l'URL de l'onglet. Dans une iframe c'est l'URL de
+ * l'iframe, et pas celle de la page hôte : sinon une iframe tierce (pub,
+ * commentaire, widget) posée sur le site de la banque se verrait remplir le mot
+ * de passe de la banque, et le tiers le lirait côté serveur.
+ */
+const PAGE_URL = (() => {
+  try {
+    return location.href;
+  } catch {
+    return '';
   }
 })();
 
@@ -298,10 +318,7 @@ async function showPanel(): Promise<void> {
     hidePanel();
     return;
   }
-  // L'URL de référence est celle de l'onglet (frame du haut), pas celle d'une
-  // éventuelle iframe : c'est la page que l'utilisateur a ouverte.
-  const pageUrl = resp.pageUrl || location.href;
-  renderPanel(partitionEntries(resp.entries, pageUrl));
+  renderPanel(partitionEntries(resp.entries, PAGE_URL));
 }
 
 function hidePanel(): void {
@@ -357,9 +374,8 @@ async function tryAutofill(): Promise<void> {
   if (autofillInFlight) return;
   if (!autofillEnabled || !isPrimaryFrame) return;
   if (Date.now() < autofillRetryAfter) return;
-  // Raccourci (frame du haut) : inutile d'interroger le background pour une
-  // URL déjà traitée.
-  if (IS_TOP_FRAME && autofillTriedFor === location.href) return;
+  // Raccourci : inutile d'interroger le background pour une URL déjà traitée.
+  if (autofillTriedFor === PAGE_URL) return;
 
   const form = findLoginForm();
   if (!form || !isFormEmpty(form)) return; // ne jamais écraser une saisie
@@ -368,14 +384,13 @@ async function tryAutofill(): Promise<void> {
   try {
     const resp = await sendRequest<GetEntriesResponse>({ type: 'GET_ENTRIES' });
     if (!resp) return; // background indisponible : on retentera
-    // L'URL de référence est celle de l'onglet, pas celle de l'iframe.
-    const pageUrl = resp.pageUrl || location.href;
-    if (autofillTriedFor === pageUrl) return;
+    // Correspondance sur l'URL de cette frame (cf. `PAGE_URL`).
+    if (autofillTriedFor === PAGE_URL) return;
 
     if (resp.entries.length === 0) {
       // Coffre vide (rien à faire) ou verrouillé (on retentera plus tard).
       if (await isLocked()) autofillRetryAfter = Date.now() + LOCKED_RETRY_MS;
-      else autofillTriedFor = pageUrl;
+      else autofillTriedFor = PAGE_URL;
       return;
     }
 
@@ -385,9 +400,9 @@ async function tryAutofill(): Promise<void> {
       primaryFrame: isPrimaryFrame,
       alreadyFilled: false,
       fieldsEmpty: !!stillThere && isFormEmpty(stillThere),
-      entry: pickAutofill(resp.entries, pageUrl),
+      entry: pickAutofill(resp.entries, PAGE_URL),
     };
-    autofillTriedFor = pageUrl; // une seule tentative par URL
+    autofillTriedFor = PAGE_URL; // une seule tentative par URL
     if (ctx.entry && shouldAutofill(ctx)) {
       fillForm(ctx.entry);
       flashFilled();
@@ -411,9 +426,14 @@ browser.runtime.onMessage.addListener(
         return Promise.resolve({ hasForm: !!findLoginForm() });
 
       // Raccourci clavier : le background diffuse l'entrée à toutes les frames,
-      // seule la frame principale remplit.
+      // seule la frame principale remplit — et seulement si l'entrée correspond
+      // à l'URL de cette frame (le background n'a validé que l'onglet : dans une
+      // iframe tierce, remplir reviendrait à donner le mot de passe à un tiers).
       case 'FILL_ENTRY':
         if (!isPrimaryFrame || !msg.entry) {
+          return Promise.resolve({ filled: false });
+        }
+        if (!matchesUrl(msg.entry.url, PAGE_URL)) {
           return Promise.resolve({ filled: false });
         }
         return Promise.resolve({ filled: fillForm(msg.entry) });

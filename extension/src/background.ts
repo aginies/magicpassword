@@ -147,7 +147,7 @@ async function fillLastUsedInActiveTab(): Promise<void> {
   const last = stored[LAST_USED_KEY];
   if (!last) return;
 
-  const pageUrl = tab.url ?? '';
+  const tabUrl = tab.url ?? '';
   const entry =
     vault.entries.find(
       (e) => e.username === last.username && e.url === last.url,
@@ -160,7 +160,7 @@ async function fillLastUsedInActiveTab(): Promise<void> {
 
   // Le raccourci ne remplit que sur un site qui correspond à l'entrée :
   // jamais les identifiants de la banque sur la page d'à côté.
-  if (!matchesUrl(entry.url, pageUrl)) return;
+  if (!matchesUrl(entry.url, tabUrl)) return;
 
   try {
     await browser.tabs.sendMessage(tab.id, {
@@ -181,9 +181,10 @@ browser.commands.onCommand.addListener((command: string): void => {
  * Routeur de messages. Le listener est asynchrone : le polyfill (et Firefox
  * natif) attend la Promesse et renvoie sa résolution comme réponse.
  *
- * `sender` fournit l'onglet (`sender.tab.url`) : c'est l'URL de la frame du
- * haut, seule référence fiable pour la correspondance d'URL quand le message
- * vient d'une iframe.
+ * `sender` fournit l'onglet (`sender.tab.id`) : seule la sonde
+ * `TOP_FRAME_HAS_FORM` en a besoin, pour interroger la frame 0. La
+ * correspondance d'URL, elle, se fait dans chaque frame avec sa propre URL
+ * (jamais celle de la page hôte).
  */
 browser.runtime.onMessage.addListener(
   (rawMsg: unknown, sender: Runtime.MessageSender): Promise<ResponseMsg> =>
@@ -225,7 +226,6 @@ browser.runtime.onMessage.addListener(
             if (vault) await touchVault(vault);
             return {
               entries: vault?.entries ?? [],
-              pageUrl: sender.tab?.url ?? '',
             };
           }
 

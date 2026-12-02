@@ -8,7 +8,9 @@
  * 2. le remplissage automatique ne remplit QUE sur correspondance d'URL, jamais
  *    par-dessus une saisie en cours, et une seule fois par document ;
  * 3. les formulaires en iframe sont couverts (`all_frames`) sans badge en
- *    double (une seule frame principale) ;
+ *    double (une seule frame principale), et la correspondance d'URL se fait
+ *    toujours avec l'URL de la frame qui remplit — jamais celle de la page
+ *    hôte (une iframe tierce ne doit pas capter le mot de passe du site) ;
  * 4. le raccourci clavier « dernière entrée utilisée » existe et refuse de
  *    remplir un site qui ne correspond pas à l'entrée.
  *
@@ -108,10 +110,9 @@ console.log('pickAutofill:');
   eq(picked, null, 'aucune correspondance → null (on ne remplit rien)');
 }
 {
-  // Protocole différent mais même hôte : `matchesUrl` compare l'hôte, c'est
-  // voulu (un site peut migrer http → https).
+  // Entrée https sur page http : jamais de remplissage en clair sur le réseau.
   const picked = pickAutofill([bank], 'http://banque.fr/login');
-  eq(picked?.title, 'Banque', 'http/https du même hôte → correspond');
+  eq(picked, null, 'entrée https sur page http → rien à remplir');
 }
 
 // ─── 3. Décision de remplir ─────────────────────────────────────────────────
@@ -206,9 +207,15 @@ const wiring: Array<[boolean, string, string]> = [
     'content.ts n’implémente pas FILL_ENTRY / ne vérifie pas isPrimaryFrame',
   ],
   [
-    /pageUrl \|\| location\.href/.test(content),
-    'content : correspondance sur l’URL de l’onglet (pas de l’iframe)',
-    'content.ts n’utilise pas pageUrl du background → matching faux en iframe',
+    /const PAGE_URL = \(\(\) => \{/.test(content) &&
+      /partitionEntries\(resp\.entries, PAGE_URL\)/.test(content),
+    'content : correspondance sur l’URL de la frame, pas de la page hôte',
+    'content.ts ne compare pas avec sa propre URL → une iframe peut se servir dans les identifiants du site hôte',
+  ],
+  [
+    /matchesUrl\(msg\.entry\.url, PAGE_URL\)/.test(content),
+    'content : FILL_ENTRY revalide l’URL de la frame',
+    'content.ts remplit sur FILL_ENTRY sans revérifier l’URL de la frame',
   ],
   [
     /commands\.onCommand\.addListener/.test(background) &&
@@ -217,7 +224,7 @@ const wiring: Array<[boolean, string, string]> = [
     'background.ts sans listener de commande → raccourci inerte',
   ],
   [
-    /matchesUrl\(entry\.url, pageUrl\)/.test(background),
+    /matchesUrl\(entry\.url, tabUrl\)/.test(background),
     'background : le raccourci vérifie que l’entrée correspond à la page',
     'background.ts remplit sans vérifier l’URL → identifiants sur un site non prévu',
   ],
@@ -227,9 +234,9 @@ const wiring: Array<[boolean, string, string]> = [
     'background.ts n’enregistre pas NOTE_USED → le raccourci n’a pas de cible',
   ],
   [
-    /pageUrl: sender\.tab\?\.url/.test(background),
-    'background : GET_ENTRIES renvoie l’URL de l’onglet',
-    'GET_ENTRIES sans pageUrl → les iframes ne peuvent pas faire la correspondance',
+    !/pageUrl/.test(background),
+    'background : ne fournit pas l’URL de l’onglet (chaque frame compare la sienne)',
+    'GET_ENTRIES renvoie l’URL de l’onglet → une iframe peut faire la correspondance sur un autre site',
   ],
   [
     /storage\.local\.set\(\{ \[AUTOFILL_KEY\]/.test(popupTs),

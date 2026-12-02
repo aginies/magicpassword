@@ -34,7 +34,6 @@ export interface GetStateMsg {
 export interface GetEntriesMsg {
   type: 'GET_ENTRIES';
 }
-
 /**
  * Mémorise la dernière entrée réellement utilisée (raccourci clavier).
  *
@@ -107,15 +106,15 @@ export interface GetStateResponse {
 }
 
 export interface GetEntriesResponse {
-  entries: KdbxEntry[];
   /**
-   * URL de l'onglet (frame du haut), fournie par le background.
+   * Entrées du coffre ouvert.
    *
-   * Indispensable dans une sous-frame : `location.href` y vaut l'URL de
-   * l'iframe, alors que la correspondance doit se faire avec l'URL de la page
-   * que l'utilisateur voit.
+   * Pas d'URL de page dans la réponse : chaque frame fait la correspondance
+   * avec **sa** propre URL (voir `PAGE_URL` dans `content.ts`). Renvoyer l'URL de
+   * l'onglet amènerait une iframe tierce à se servir dans les identifiants du
+   * site qui l'héberge.
    */
-  pageUrl: string;
+  entries: KdbxEntry[];
 }
 
 /** Réponse à [TopFrameHasFormMsg]. */

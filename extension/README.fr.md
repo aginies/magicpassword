@@ -67,9 +67,10 @@ ci-dessous.
   150 ms : les connexions de SPA sont couvertes.
 - **Panneau** : d'abord les entrées dont l'URL correspond à la page
   (`matchesUrl()` : même hôte, plus le préfixe de chemin si l'entrée a un
-  chemin), le reste derrière un bouton *« Afficher toutes les entrées (n) »*.
-  Sans correspondance, le panneau affiche *« Aucune entrée pour ce site »* — la
-  liste ne cache jamais silencieusement le contenu du coffre.
+  chemin ; une entrée `https` ne correspond jamais à une page `http` — pas de
+  mot de passe en clair), le reste derrière un bouton *« Afficher toutes les
+  entrées (n) »*. Sans correspondance, le panneau affiche *« Aucune entrée pour
+  ce site »* — la liste ne cache jamais silencieusement le contenu du coffre.
 - **Remplissage** : setter natif + événements `input`/`change`, donc les champs
   contrôlés par React/Vue/Angular acceptent la valeur. Un champ déjà saisi n'est
   jamais écrasé.
@@ -82,10 +83,15 @@ ci-dessous.
   (`commands.fill-last-used`) : remplit avec la dernière entrée utilisée
   (`lastUsed` dans `storage.local`). Il ne se déclenche que si l'URL de l'onglet
   actif correspond à cette entrée — jamais les identifiants de la banque sur la
-  page d'à côté.
-- **iframes** : `all_frames: true`, mais une seule frame remplit (« principale » :
-  la seule à contenir un formulaire, sinon celle du haut) : une connexion dans une
-  iframe fonctionne et n'est jamais remplie deux fois.
+  page d'à côté — et la frame qui remplit revérifie l'entrée contre **sa propre**
+  URL.
+- **iframes** : `all_frames: true`. La correspondance se fait toujours avec l'URL
+  de la frame qui remplit, jamais celle de la page hôte : une iframe posée sur
+  `banque.fr` ne reçoit que les entrées de son propre site, donc une frame tierce
+  (pub, commentaire, widget) ne peut pas capter le mot de passe de la page hôte.
+  Une seule frame affiche le badge (« principale » : la seule à contenir un
+  formulaire, sinon celle du haut) : une connexion dans une iframe fonctionne et
+  n'est jamais remplie deux fois.
 - **Coffre verrouillé** : le badge indique *« Déverrouillez le coffre »*, le
   remplissage automatique retente au plus toutes les 5 s — inutile de recharger
   après un déverrouillage depuis le popup.

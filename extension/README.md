@@ -64,7 +64,8 @@ below.
   bottom-right inside a **closed Shadow DOM** (page CSS cannot restyle or hide
   it). Re-checked on DOM mutations, throttled to 150 ms, so SPA logins get it.
 - **Panel**: entries whose URL matches the page first (`matchesUrl()`: same
-  hostname, plus path prefix when the entry has a path), the rest behind a
+  hostname, plus path prefix when the entry has a path; an `https` entry never
+  matches an `http` page — no password over plaintext), the rest behind a
   *“Show all entries (n)”* button. With no match the panel says *“No entry for
   this site”* — the list never silently hides what the vault holds.
 - **Fill**: native value setter + `input`/`change` events, so React/Vue/Angular
@@ -77,10 +78,14 @@ below.
 - **Keyboard shortcut** `Ctrl+Shift+L` / `Cmd+Shift+L` (`commands.fill-last-used`):
   fills with the last entry used (`lastUsed` in `storage.local`). It only fires
   when the active tab URL matches that entry — never your bank credentials on
-  the page next door.
-- **iframes**: `all_frames: true`, but a single frame fills (“primary”: the only
-  frame with a form, otherwise the top frame), so an iframe login works and is
-  never filled twice.
+  the page next door — and the frame that fills re-checks the entry against
+  **its own** URL.
+- **iframes**: `all_frames: true`. Matching always uses the URL of the frame
+  that fills, never the host page's: an iframe on `bank.com` only ever gets
+  entries for the iframe's own site, so a third-party frame (ad, comment,
+  widget) cannot capture the host page's password. A single frame shows the
+  badge (“primary”: the only frame with a form, otherwise the top frame), so an
+  iframe login works and is never filled twice.
 - **Locked vault**: badge says *“Unlock the vault”*, autofill retries at most
   every 5 s — no reload needed after unlocking from the popup.
 
