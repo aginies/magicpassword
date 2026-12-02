@@ -93,7 +93,6 @@ const entryList = $('entryList');
 const favSection = $('favSection') as HTMLDetailsElement;
 const favList = $('favList');
 const generateBtn = $('generateBtn') as HTMLButtonElement;
-const autofillChk = $('autofillChk') as HTMLInputElement;
 const autofillQuickChk = $('autofillQuickChk') as HTMLInputElement;
 const autofillWarning = $('autofillWarning');
 const shortcutHint = $('shortcutHint');
@@ -486,7 +485,6 @@ async function loadAutofillSetting(): Promise<void> {
   } catch {
     enabled = false;
   }
-  autofillChk.checked = enabled;
   autofillQuickChk.checked = enabled;
   autofillWarning.hidden = !enabled;
 }
@@ -815,23 +813,20 @@ generateBtn.addEventListener('click', async () => {
   }, 1200);
 });
 /**
- * Applique le réglage aux deux cases (accès rapide en tête de liste +
- * réglages) et le persiste. Le content script lit `storage.local` et réagit
+ * Applique le réglage à la case d'accès rapide (tête de liste — seule case
+ * désormais) et le persiste. Le content script lit `storage.local` et réagit
  * à `storage.onChanged` : l'effet est immédiat sur les pages ouvertes.
  */
 function applyAutofillSetting(enabled: boolean): void {
-  autofillChk.checked = enabled;
   autofillQuickChk.checked = enabled;
   autofillWarning.hidden = !enabled;
   void browser.storage.local.set({ [AUTOFILL_KEY]: enabled });
 }
-autofillChk.addEventListener('change', () => applyAutofillSetting(autofillChk.checked));
 autofillQuickChk.addEventListener('change', () => applyAutofillSetting(autofillQuickChk.checked));
 // Changement depuis une autre vue (fenêtre dédiée, autre popup) : on suit.
 browser.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local' || !(AUTOFILL_KEY in changes)) return;
   const enabled = changes[AUTOFILL_KEY]?.newValue === true;
-  autofillChk.checked = enabled;
   autofillQuickChk.checked = enabled;
   autofillWarning.hidden = !enabled;
 });
