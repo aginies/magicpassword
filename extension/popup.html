@@ -52,7 +52,17 @@
       border: 1px solid var(--panel-2); background: var(--panel);
       color: var(--text); font-size: 14px;
     }
-    input[type="search"] { margin-top: 4px; }
+    .search-wrap { position: relative; margin-top: 4px; }
+    .search-wrap input[type="search"] { margin-top: 0; padding-right: 34px; }
+    /* Bouton « X » qui efface la recherche : visible uniquement si du texte.
+       Positionné à droite, superposé à la case (padding-right qui fait place). */
+    .search-clear {
+      position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+      width: 24px; height: 24px; padding: 0; border: none; border-radius: 50%;
+      background: var(--panel-2); color: var(--muted); cursor: pointer;
+      font-size: 13px; line-height: 1; display: flex; align-items: center; justify-content: center;
+    }
+    .search-clear:hover { background: #475569; color: var(--text); }
     .file-row {
       display: flex; align-items: center; gap: 8px; margin-top: 4px;
       background: var(--panel); border: 1px dashed var(--panel-2);
@@ -282,7 +292,11 @@
         </label>
         <button id="configBtn" class="gen-icon" data-i18n-title="openConfig" title="Configuration">⚙️</button>
       </div>
-      <input type="search" id="searchInput" data-i18n-placeholder="searchPlaceholder" placeholder="Rechercher (titre, utilisateur, URL)…">
+      <div class="search-wrap">
+        <input type="search" id="searchInput" data-i18n-placeholder="searchPlaceholder" placeholder="Rechercher (titre, utilisateur, URL)…">
+        <button id="searchClearBtn" class="search-clear" type="button" hidden
+          data-i18n-title="searchClear" title="Effacer la recherche" aria-label="Effacer la recherche">✕</button>
+      </div>
       <!-- Favoris : section repliée en haut (remplace l'ancien tableau 2FA).
            Le code 2FA de chaque entrée s'affiche dans l'entrée elle-même. -->
       <details id="favSection" class="fav-section" hidden>
