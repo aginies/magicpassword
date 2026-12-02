@@ -641,6 +641,29 @@ async function main(): Promise<void> {
     );
   }
 
+  // ── 10. Verrouillage explicite : le jeton serveur est oublié ───────────
+  console.log('verrouillage explicite (en ligne) :');
+  {
+    const env = makeEnv({
+      view: 'popup',
+      entries: [ENTRY_PLAIN],
+      open: true,
+      vaultSource: 'online',
+      serverUrl: 'https://vault.example.com',
+      email: 'moi@example.com',
+      hasToken: true,
+    });
+    env.run();
+    await tick();
+    env.document.getElementById('lockBtn').dispatchEvent(new env.window.Event('click', { bubbles: true }));
+    await tick();
+    check('LOCK envoyé', env.sent.some((m) => m.type === 'LOCK'));
+    check(
+      'le champ mot de passe serveur réapparaît (jeton oublié)',
+      env.document.getElementById('onlineServerField').hidden === false,
+    );
+  }
+
   if (failures > 0) {
     console.error(`\n${failures} échec(s)`);
     process.exit(1);

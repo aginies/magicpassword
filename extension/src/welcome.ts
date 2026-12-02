@@ -19,6 +19,7 @@
 import browser from './browser.js';
 import { applyI18n } from './i18n.js';
 import { sendRequest, type GetSettingsResponse } from './messages.js';
+import { isAllowedServerUrl } from './sync/sync_client.js';
 
 /** Vrai sur Firefox (Gecko) — détecté par l'UA, aucun `chrome.*` ne le dit. */
 const IS_FIREFOX = /Firefox\/|FxiOS\//.test(navigator.userAgent);
@@ -37,6 +38,7 @@ const sourceLocal = document.getElementById('sourceLocal') as HTMLInputElement |
 const sourceOnline = document.getElementById('sourceOnline') as HTMLInputElement | null;
 const serverConfig = document.getElementById('serverConfig');
 const serverUrlInput = document.getElementById('serverUrlInput') as HTMLInputElement | null;
+const serverUrlError = document.getElementById('serverUrlError');
 const emailInput = document.getElementById('emailInput') as HTMLInputElement | null;
 const autoLockSelect = document.getElementById('autoLockSelect') as HTMLSelectElement | null;
 
@@ -73,7 +75,13 @@ sourceOnline?.addEventListener('change', () => {
   void sendRequest({ type: 'SET_SETTINGS', vaultSource: 'online' });
 });
 serverUrlInput?.addEventListener('change', () => {
-  void sendRequest({ type: 'SET_SETTINGS', serverUrl: serverUrlInput.value });
+  const value = serverUrlInput.value.trim();
+  // https obligatoire (http toléré sur localhost) : le mot de passe serveur
+  // et le jeton ne doivent jamais transiter en clair. Une URL refusée n'est
+  // pas enregistrée ; le hint explique pourquoi.
+  const invalid = value !== '' && !isAllowedServerUrl(value);
+  if (serverUrlError) serverUrlError.hidden = !invalid;
+  if (!invalid) void sendRequest({ type: 'SET_SETTINGS', serverUrl: value });
 });
 emailInput?.addEventListener('change', () => {
   void sendRequest({ type: 'SET_SETTINGS', email: emailInput.value });

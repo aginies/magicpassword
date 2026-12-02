@@ -44,7 +44,6 @@ export class SyncClient {
     this.serverUrl = normalize(serverUrl);
     this.doFetch = opts.fetch ?? ((url, init) => fetch(url, init));
   }
-
   /** Se connecte et renvoie le jeton de session. Lève [SyncAuthError] (401/403). */
   async login(email: string, password: string): Promise<string> {
     const res = await this.request('POST', 'api/login', { email, password }, undefined);
@@ -133,7 +132,31 @@ export class SyncClient {
   }
 }
 
-/** Normalise l'URL du serveur (pas de `/` final). */
+/**
+ * URL de serveur acceptable : **https obligatoire** — le mot de passe serveur
+ * et le jeton Bearer transitent dans les requêtes ; en http ils seraient
+ * lisibles sur le réseau. `http` n'est toléré que sur localhost (dev).
+ */
+export function isAllowedServerUrl(url: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(url.trim());
+  } catch {
+    return false;
+  }
+  if (u.protocol === 'https:') return true;
+  return (
+    u.protocol === 'http:' &&
+    ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)
+  );
+}
+
+/** Normalise l'URL du serveur (pas de `/` final) et refuse l'http distant. */
 function normalize(url: string): string {
-  return url.endsWith('/') ? url.slice(0, -1) : url;
+  if (!isAllowedServerUrl(url)) {
+    throw new SyncError(
+      'URL de serveur refusée : https:// requis (http:// toléré uniquement sur localhost)',
+    );
+  }
+  return url.trim().replace(/\/+$/, '');
 }

@@ -28,6 +28,12 @@ check('hôte identique', matchesUrl('https://github.com', 'https://github.com'),
 check('hôte + chemin de la page', matchesUrl('https://github.com', 'https://github.com/aginies'), true);
 check('entrée avec chemin (préfixe)', matchesUrl('https://example.com/login', 'https://example.com/login?x=1'), true);
 check('entrée avec chemin (non préfixe)', matchesUrl('https://example.com/login', 'https://example.com/other'), false);
+check('frontière de segment : /app ≠ /application', matchesUrl('https://example.com/app', 'https://example.com/application'), false);
+check('sous-chemin accepté : /app → /app/sub', matchesUrl('https://example.com/app', 'https://example.com/app/sub'), true);
+check('slash final équivalent', matchesUrl('https://example.com/login/', 'https://example.com/login'), true);
+check('port différent = autre service', matchesUrl('https://example.com:8443', 'https://example.com/'), false);
+check('même port explicite', matchesUrl('https://example.com:8443/x', 'https://example.com:8443/x'), true);
+check('port par défaut normalisé', matchesUrl('https://example.com:443', 'https://example.com/'), true);
 check('hôtes différents', matchesUrl('https://github.com', 'https://gitlab.com'), false);
 check('entrée sans protocole', matchesUrl('github.com', 'https://github.com'), true);
 check('sous-domaine ≠ parent', matchesUrl('https://github.com', 'https://gist.github.com'), false);

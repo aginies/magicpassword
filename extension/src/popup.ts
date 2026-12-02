@@ -117,7 +117,6 @@ let entries: KdbxEntry[] = [];
  * fermeture (pas de session storage, pas de copie persistée).
  */
 let pendingB64: string | null = null;
-let pendingName: string | null = null;
 /** Source du coffre courante (synchronisée au chargement depuis les réglages). */
 let mode: VaultSource = 'local';
 /** Un jeton de synchronisation est-il en session (pas de re-connexion) ? */
@@ -614,7 +613,6 @@ async function handleFile(file: File): Promise<void> {
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
     pendingB64 = bytesToB64(bytes);
-    pendingName = file.name;
     fileName.textContent = file.name;
   } catch (e) {
     showError((e as Error).message);
@@ -729,6 +727,9 @@ lockBtn.addEventListener('click', async () => {
   await sendRequest({ type: 'LOCK' });
   entries = [];
   pendingB64 = null;
+  // Le verrouillage explicite purge aussi le jeton serveur côté background :
+  // la reconnexion en ligne redemandera le mot de passe serveur.
+  hasToken = false;
   passwordInput.value = '';
   onlineServerPassword.value = '';
   onlineMasterPassword.value = '';
@@ -737,7 +738,6 @@ lockBtn.addEventListener('click', async () => {
   // alors que le mot de passe.
   if (!IS_WINDOW) {
     pendingB64 = null;
-    pendingName = null;
     fileInput.value = '';
     fileName.textContent = t('chooseVaultFile', 'Choisir un fichier .mpvault…');
   }

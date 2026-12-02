@@ -26,6 +26,8 @@
  */
 
 import { openEnvelope, WrongPasswordError } from './crypto/vault_open.js';
+import { CorruptVaultError, UnsupportedVaultError } from './crypto/envelope.js';
+import { sha256 } from './crypto/hash.js';
 import { parseKdbx, KdbxError } from './kdbx/parser.js';
 import type { KdbxEntry } from './kdbx/parser.js';
 import type {
@@ -248,7 +250,10 @@ async function getSettings(): Promise<ExtensionSettings> {
     vaultSource: stored[VAULT_SOURCE_KEY] === 'online' ? 'online' : 'local',
     autoLockMinutes:
       typeof stored[AUTO_LOCK_KEY] === 'number'
-        ? (stored[AUTO_LOCK_KEY] as number)
+        ? Math.min(
+            Math.max(Math.round(stored[AUTO_LOCK_KEY] as number), 1),
+            AUTO_LOCK_MIN_MAX,
+          )
         : DEFAULT_AUTO_LOCK_MIN,
     serverUrl:
       typeof stored[SERVER_URL_KEY] === 'string'
@@ -322,10 +327,12 @@ async function syncUnlock(
 
   // 2) Pull : blob frais ; repli sur le dernier blob de session si hors-ligne.
   let blobB64: string;
+  let checksum: string;
   try {
     const meta = await client.pull(token);
     if (!meta) throw new SyncError('aucun coffre sur le serveur');
     blobB64 = meta.blob;
+    checksum = meta.checksum;
     await browser.storage.session.set({
       [LAST_BLOB_KEY]: {
         blobB64: meta.blob,
@@ -345,10 +352,20 @@ async function syncUnlock(
     const c = cached[LAST_BLOB_KEY];
     if (!c) throw e; // pas de cache de session → on propage
     blobB64 = c.blobB64;
+    checksum = c.checksum;
   }
 
-  // 3) Décryptage (même flux qu'OPEN_VAULT) + mise en cache du coffre.
+  // 3) Intégrité : le checksum du contrat serveur (SHA-256 hex des octets du
+  // blob, même calcul que l'app) doit correspondre — avant tout déchiffrement.
   const bytes = b64ToBytes(blobB64);
+  const digest = await sha256(bytes);
+  let hex = '';
+  for (const b of digest) hex += b.toString(16).padStart(2, '0');
+  if (hex !== (checksum ?? '').toLowerCase()) {
+    throw new SyncError('checksum du blob invalide');
+  }
+
+  // 4) Décryptage (même flux qu'OPEN_VAULT) + mise en cache du coffre.
   const { innerKdbx, kdfKey } = await openEnvelope(bytes, masterPassword);
   const parsed = await parseKdbx(innerKdbx, kdfKey);
   const now = Date.now();
@@ -610,9 +627,17 @@ browser.runtime.onMessage.addListener(
   (rawMsg: unknown, sender: Runtime.MessageSender): Promise<ResponseMsg> =>
     (async (): Promise<ResponseMsg> => {
       const msg = rawMsg as RequestMsg;
+      // Les opérations sensibles (ouverture, verrouillage, réglages, sync) ne
+      // sont acceptées que depuis les pages de l'extension : un content script
+      // (donc potentiellement une page compromise) ne doit pas pouvoir
+      // reconfigurer le serveur, ouvrir un coffre ou verrouiller la session.
+      const fromExtensionPage = (sender.url ?? '').startsWith(
+        browser.runtime.getURL(''),
+      );
       try {
         switch (msg.type) {
           case 'OPEN_VAULT': {
+            if (!fromExtensionPage) return { ok: false, error: 'forbidden' };
             const bytes = b64ToBytes(msg.bytesB64);
             const { innerKdbx, kdfKey } = await openEnvelope(bytes, msg.password);
             const parsed = await parseKdbx(innerKdbx, kdfKey);
@@ -655,9 +680,6 @@ browser.runtime.onMessage.addListener(
             // d'extension ouverte dans un onglet — elle a un sender.tab, et
             // la filtrer sur son URL moz-extension:// ne renverrait rien
             // (« Coffre vide » après déverrouillage).
-            const fromExtensionPage = (sender.url ?? '').startsWith(
-              browser.runtime.getURL(''),
-            );
             if (!fromExtensionPage) {
               const frameUrl = sender.url ?? '';
               const matched = vault.entries.filter((e) => matchesUrl(e.url, frameUrl));
@@ -711,12 +733,21 @@ browser.runtime.onMessage.addListener(
           }
 
           case 'LOCK': {
-            await browser.storage.session.remove(VAULT_KEY);
+            if (!fromExtensionPage) return { ok: false, error: 'forbidden' };
+            // Verrouillage explicite = verrouillage complet : le jeton serveur
+            // et le blob caché de session partent aussi (le prochain
+            // déverrouillage en ligne redemandera le mot de passe serveur).
+            await browser.storage.session.remove([
+              VAULT_KEY,
+              SYNC_TOKEN_KEY,
+              LAST_BLOB_KEY,
+            ]);
             await browser.alarms.clear(LOCK_ALARM);
             return { ok: true };
           }
 
           case 'GET_SETTINGS': {
+            if (!fromExtensionPage) return { ok: false, error: 'forbidden' };
             const settings = await getSettings();
             const stored = (await browser.storage.session.get(SYNC_TOKEN_KEY)) as Record<
               string,
@@ -732,6 +763,7 @@ browser.runtime.onMessage.addListener(
           }
 
           case 'SET_SETTINGS': {
+            if (!fromExtensionPage) return { ok: false, error: 'forbidden' };
             await setSettings({
               vaultSource: msg.vaultSource,
               autoLockMinutes: msg.autoLockMinutes,
@@ -742,6 +774,7 @@ browser.runtime.onMessage.addListener(
           }
 
           case 'SYNC_UNLOCK': {
+            if (!fromExtensionPage) return { ok: false, error: 'forbidden' };
             const { name, count } = await syncUnlock(
               msg.serverPassword,
               msg.masterPassword,
@@ -755,6 +788,8 @@ browser.runtime.onMessage.addListener(
         let error = (e as Error).message ?? 'unknown error';
         if (e instanceof WrongPasswordError) error = 'wrong password';
         else if (e instanceof KdbxError) error = 'corrupt vault';
+        else if (e instanceof CorruptVaultError || e instanceof UnsupportedVaultError)
+          error = 'corrupt vault';
         else if (e instanceof SyncAuthError) error = 'auth';
         else if (e instanceof SyncNetworkError) error = 'network';
         else if (e instanceof SyncError) error = 'sync';
