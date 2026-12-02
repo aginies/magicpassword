@@ -107,6 +107,15 @@ export interface ClipboardCopiedMsg {
   type: 'CLIPBOARD_COPIED';
 }
 
+/**
+ * Coffre verrouillé : l'utilisateur a cliqué le badge flottant — ouvrir la
+ * fenêtre dédiée de déverrouillage (saisie du mot de passe maître). Envoyé
+ * par le content script ; seul le background peut créer la fenêtre.
+ */
+export interface OpenUnlockWindowMsg {
+  type: 'OPEN_UNLOCK_WINDOW';
+}
+
 // ─── Réglages (source du coffre, auto-lock, serveur) ───────────────────────
 
 /** Source du coffre : fichier local (`.mpvault`) ou serveur en ligne. */
@@ -166,7 +175,8 @@ export type RequestMsg =
   | ClipboardCopiedMsg
   | GetSettingsMsg
   | SetSettingsMsg
-  | SyncUnlockMsg;
+  | SyncUnlockMsg
+  | OpenUnlockWindowMsg;
 
 // ─── Messages background → content script ────────────────────────────────────
 

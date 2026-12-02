@@ -1206,13 +1206,16 @@ async function showPanel(): Promise<void> {
   positionPanel();
 
   const resp = await sendRequest<GetEntriesResponse>({ type: 'GET_ENTRIES' });
-  // Coffre verrouillé entre-temps : on renvoie le badge. (Le background ne
-  // renvoie que les entrées correspondantes ; `othersCount` compte le reste.)
+  // Coffre verrouillé : le clic sur le badge ouvre la fenêtre de
+  // déverrouillage (saisie du mot de passe maître) — jamais un clic mort.
+  // (Le background ne renvoie que les entrées correspondantes ;
+  // `othersCount` compte le reste.)
   if (
     !resp ||
     (resp.entries.length === 0 && (resp.othersCount ?? 0) === 0 && (await isLocked()))
   ) {
     hidePanel();
+    void sendRequest({ type: 'OPEN_UNLOCK_WINDOW' });
     return;
   }
   renderPanel(partitionEntries(resp.entries, PAGE_URL), resp.othersCount ?? 0);

@@ -213,6 +213,8 @@ function makeEnv(opts: {
   autofill: boolean;
   /** Simule une iframe : `window.top !== window.self`. */
   subFrame?: boolean;
+  /** Coffre verrouillé : GET_STATE fermé, GET_ENTRIES vide. */
+  locked?: boolean;
   /** Valeurs initiales de `storage.local`. */
   storage?: Record<string, unknown>;
   /** Construit le DOM (shadow roots…) avant l'exécution du script. */
@@ -291,11 +293,15 @@ function makeEnv(opts: {
         sent.push(msg);
         switch (msg.type) {
           case 'GET_ENTRIES':
-            return { entries: opts.entries };
+            return opts.locked
+              ? { entries: [], othersCount: 0 }
+              : { entries: opts.entries };
           case 'GET_ALL_ENTRIES':
             return { entries: opts.entries };
           case 'GET_STATE':
-            return { open: true, name: 'Test', count: opts.entries.length };
+            return { open: !opts.locked, name: 'Test', count: opts.entries.length };
+          case 'OPEN_UNLOCK_WINDOW':
+            return { ok: true };
           case 'TOP_FRAME_HAS_FORM':
             return { hasForm: false };
           case 'NOTE_USED':
@@ -1416,6 +1422,29 @@ async function main(): Promise<void> {
     await tick();
     check('double-clic : left réinitialisé', host.style.left === '', `left=${host.style.left}`);
     check('double-clic : position retirée', !('badgePosition' in env.storage));
+  }
+
+  // ── Coffre verrouillé : le clic sur le badge ouvre la fenêtre de saisie ──
+  console.log('coffre verrouillé (clic badge) :');
+  {
+    const env = makeEnv({
+      html: LOGIN_HTML,
+      pageUrl: 'https://banque.fr/login',
+      entries: [ENTRY],
+      autofill: false,
+      locked: true,
+    });
+    env.run();
+    await tick();
+    const shadow = env.shadowRoots[0];
+    click(env, shadow.querySelector('.badge'));
+    await tick();
+    check(
+      'clic badge verrouillé → OPEN_UNLOCK_WINDOW envoyé',
+      env.sent.some((m) => m.type === 'OPEN_UNLOCK_WINDOW'),
+      JSON.stringify(env.sent.map((m) => m.type)),
+    );
+    check('panneau refermé, badge rendu', shadow.querySelector('.panel').style.display === 'none');
   }
 
   if (failures > 0) {
