@@ -158,5 +158,53 @@
   "otpFill": {
     "message": "Fill the verification code",
     "description": "Panel button: the entry's TOTP code shown above the list."
+  },
+  "typeWeb": {
+    "message": "Website"
+  },
+  "typeCard": {
+    "message": "Credit card"
+  },
+  "typeIdentity": {
+    "message": "Identity"
+  },
+  "typeBank": {
+    "message": "Bank account"
+  },
+  "typeServer": {
+    "message": "Server"
+  },
+  "typeDatabase": {
+    "message": "Database"
+  },
+  "typeApiKey": {
+    "message": "API key"
+  },
+  "typeOther": {
+    "message": "Other"
+  },
+  "favorite": {
+    "message": "Favorite"
+  },
+  "totpSection": {
+    "message": "2FA codes"
+  },
+  "totpCopy": {
+    "message": "Copy code"
+  },
+  "generatePassword": {
+    "message": "🔐 Generate a password"
+  },
+  "generateFill": {
+    "message": "🔐 Generate & fill"
+  },
+  "badgeGenerated": {
+    "message": "Generated"
+  },
+  "dropVaultFile": {
+    "message": "Drag & drop your .mpvault file here"
+  },
+  "badgeDragHint": {
+    "message": "Drag to move · double-click to reset"
   }
 }

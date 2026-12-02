@@ -85,6 +85,30 @@
     }
     .primary-btn:hover { filter: brightness(1.08); }
     .primary-btn:disabled { opacity: .6; cursor: default; }
+    .gen-btn {
+      width: 100%; margin-top: 10px; padding: 9px;
+      background: var(--panel-2); color: var(--text); border: none;
+      border-radius: 8px; font-size: 13px; cursor: pointer;
+    }
+    .gen-btn:hover { background: #475569; }
+    .gen-btn.copied { background: var(--ok); color: #052e1b; }
+    .totp-list { list-style: none; margin: 4px 0 0; padding: 0; }
+    .totp {
+      display: flex; align-items: center; gap: 10px;
+      background: var(--panel); border-radius: 8px; padding: 8px 12px;
+      margin-bottom: 6px; cursor: pointer;
+    }
+    .totp:hover { background: var(--panel-2); }
+    .totp .info { flex: 1; min-width: 0; }
+    .totp .title { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .totp .code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 15px; font-weight: 700; letter-spacing: 1px; color: var(--ok);
+      white-space: nowrap;
+    }
+    .totp .code.copied { color: var(--accent); }
+    .drop-hint { margin-top: 8px; font-size: 11px; color: var(--accent); text-align: center; }
+    body.dragover .file-row { border-color: var(--accent); background: rgba(56,189,248,.08); }
     .error {
       margin-top: 12px; padding: 10px 12px; border-radius: 8px;
       background: rgba(248,113,113,.12); color: var(--danger); font-size: 13px;
@@ -104,6 +128,9 @@
     .entry .info { flex: 1; min-width: 0; }
     .entry .title { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .entry .user { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .entry .group { font-size: 11px; color: var(--muted); opacity: .8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .entry .type { flex: none; }
+    .entry .fav { color: #fbbf24; font-size: 12px; }
     .copy-btn {
       background: var(--panel-2); color: var(--text); border: none;
       padding: 6px 10px; border-radius: 6px; cursor: pointer; font-size: 12px;
@@ -170,6 +197,7 @@
           <span>📁</span>
           <span class="name" id="fileName" data-i18n="chooseVaultFile">Choisir un fichier .mpvault…</span>
         </div>
+        <p class="hint drop-hint" data-i18n="dropVaultFile">Glissez-déposez votre fichier .mpvault ici</p>
 
         <label for="passwordInput" data-i18n="masterPassword">Mot de passe maître</label>
         <input type="password" id="passwordInput" placeholder="••••••••••" autocomplete="off">
@@ -189,6 +217,12 @@
     <section id="unlockedView" hidden>
       <div class="vault-name"><span class="dot"></span><span id="vaultName"></span></div>
       <input type="search" id="searchInput" data-i18n-placeholder="searchPlaceholder" placeholder="Rechercher (titre, utilisateur, URL)…">
+      <button id="generateBtn" class="gen-btn" data-i18n="generatePassword">🔐 Générer un mot de passe</button>
+      <!-- Codes 2FA du coffre : code courant + compte à rebours, clic pour copier. -->
+      <div id="totpSection" hidden>
+        <label data-i18n="totpSection">Codes 2FA</label>
+        <ul id="totpList" class="totp-list"></ul>
+      </div>
       <ul id="entryList" class="list"></ul>
     </section>
 

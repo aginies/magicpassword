@@ -158,5 +158,53 @@
   "otpFill": {
     "message": "Bestätigungscode ausfüllen",
     "description": "Panel-Schaltfläche: TOTP-Code des Eintrags über der Liste."
+  },
+  "typeWeb": {
+    "message": "Website"
+  },
+  "typeCard": {
+    "message": "Kreditkarte"
+  },
+  "typeIdentity": {
+    "message": "Identität"
+  },
+  "typeBank": {
+    "message": "Bankkonto"
+  },
+  "typeServer": {
+    "message": "Server"
+  },
+  "typeDatabase": {
+    "message": "Datenbank"
+  },
+  "typeApiKey": {
+    "message": "API-Schlüssel"
+  },
+  "typeOther": {
+    "message": "Sonstiges"
+  },
+  "favorite": {
+    "message": "Favorit"
+  },
+  "totpSection": {
+    "message": "2FA-Codes"
+  },
+  "totpCopy": {
+    "message": "Code kopieren"
+  },
+  "generatePassword": {
+    "message": "🔐 Passwort generieren"
+  },
+  "generateFill": {
+    "message": "🔐 Generieren & ausfüllen"
+  },
+  "badgeGenerated": {
+    "message": "Generiert"
+  },
+  "dropVaultFile": {
+    "message": "Legen Sie Ihre .mpvault-Datei hier ab"
+  },
+  "badgeDragHint": {
+    "message": "Ziehen zum Verschieben · Doppelklick zum Zurücksetzen"
   }
 }

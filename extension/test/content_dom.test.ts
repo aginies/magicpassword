@@ -47,6 +47,22 @@ const ENTRY: KdbxEntry = {
   notes: '',
   tags: '',
   groupPath: '',
+  favorite: false,
+  entryType: 'web',
+  otp: '',
+};
+
+/** Deuxième compte du même site (test « dernière entrée par site »). */
+const ENTRY2: KdbxEntry = {
+  title: 'Banque pro',
+  username: 'pro@example.com',
+  password: 'pr0-s3cr3t!',
+  url: 'https://banque.fr/login',
+  notes: '',
+  tags: '',
+  groupPath: '',
+  favorite: true,
+  entryType: 'bankAccount',
   otp: '',
 };
 
@@ -108,6 +124,8 @@ const HELLOCSE_ENTRY: KdbxEntry = {
   notes: '',
   tags: '',
   groupPath: '',
+  favorite: false,
+  entryType: '',
   otp: '',
 };
 
@@ -119,6 +137,8 @@ const DEALABS_ENTRY: KdbxEntry = {
   notes: '',
   tags: '',
   groupPath: '',
+  favorite: false,
+  entryType: '',
   otp: '',
 };
 
@@ -131,8 +151,23 @@ const GITHUB_ENTRY: KdbxEntry = {
   notes: '',
   tags: 'dev',
   groupPath: 'Travail',
+  favorite: false,
+  entryType: 'web',
   otp: '',
 };
+
+/**
+ * Page d'inscription : champs de **création** de mot de passe
+ * (`autocomplete=new-password`), jamais remplis par une entrée du coffre.
+ */
+const SIGNUP_HTML = `<!DOCTYPE html><html><body>
+  <form>
+    <input type="email" name="email" autocomplete="email">
+    <input type="password" name="password" autocomplete="new-password">
+    <input type="password" name="confirm_password" autocomplete="new-password">
+    <button type="submit">S’inscrire</button>
+  </form>
+</body></html>`;
 
 /**
  * Stub d'API asynchrone compatible avec le polyfill (qui peut passer un
@@ -156,12 +191,19 @@ interface Env {
   document: any;
   listeners: Array<(msg: unknown) => Promise<unknown> | undefined>;
   shadowRoots: any[];
+  /** Contenu de `storage.local` simulé (assertable après exécution). */
+  storage: Record<string, unknown>;
   run(): void;
   /** Déclenche les `MutationObserver` enregistrés (simule un changement de DOM). */
   pokeMutation(): void;
 }
 
-/** Construit un contexte d'exécution « content script » pour un cas donné. */
+/**
+ * Construit un contexte d'exécution « content script » pour un cas donné.
+ *
+ * @param opts.storage valeurs initiales de `storage.local` (historique par
+ *   site, position du badge…).
+ */
 function makeEnv(opts: {
   html: string;
   pageUrl: string;
@@ -169,6 +211,8 @@ function makeEnv(opts: {
   autofill: boolean;
   /** Simule une iframe : `window.top !== window.self`. */
   subFrame?: boolean;
+  /** Valeurs initiales de `storage.local`. */
+  storage?: Record<string, unknown>;
   /** Construit le DOM (shadow roots…) avant l'exécution du script. */
   before?: (document: any, window: any) => void;
 }): Env {
@@ -229,6 +273,11 @@ function makeEnv(opts: {
   };
 
   const noop = () => {};
+  /** `storage.local` simulé : une vraie map en mémoire, assertable. */
+  const storage: Record<string, unknown> = {
+    autofillOnLoad: opts.autofill,
+    ...(opts.storage ?? {}),
+  };
   const api = {
     runtime: {
       id: 'test',
@@ -251,8 +300,25 @@ function makeEnv(opts: {
     },
     storage: {
       local: {
-        get: asyncStub(() => ({ autofillOnLoad: opts.autofill })),
-        set: asyncStub(() => undefined),
+        get: asyncStub((keys?: unknown) => {
+          // `get()` = tout, `get('k')` / `get(['a','b'])` = les clés demandées.
+          if (keys == null) return { ...storage };
+          if (Array.isArray(keys)) {
+            const out: Record<string, unknown> = {};
+            for (const k of keys as string[]) if (k in storage) out[k] = storage[k];
+            return out;
+          }
+          return typeof keys === 'string' && keys in storage
+            ? { [keys]: storage[keys] }
+            : {};
+        }),
+        set: asyncStub((obj: unknown) => {
+          Object.assign(storage, obj as Record<string, unknown>);
+        }),
+        remove: asyncStub((key: unknown) => {
+          if (typeof key === 'string') delete storage[key];
+          else if (Array.isArray(key)) for (const k of key as string[]) delete storage[k];
+        }),
       },
       onChanged: { addListener: noop },
     },
@@ -278,6 +344,11 @@ function makeEnv(opts: {
     clearTimeout: (h: number) => clearTimeout(h),
     setInterval: (fn: () => void, ms: number) => keepAlive(setInterval(fn, ms)),
     clearInterval: (h: number) => clearInterval(h),
+    // Viewport simulé (le content script borne le badge et le panneau).
+    innerWidth: 1024,
+    innerHeight: 768,
+    addEventListener: window.addEventListener.bind(window),
+    removeEventListener: window.removeEventListener.bind(window),
   };
 
   opts.before?.(document, window);
@@ -287,6 +358,7 @@ function makeEnv(opts: {
     document,
     listeners,
     shadowRoots,
+    storage,
     pokeMutation(): void {
       for (const fire of observers) fire();
     },
@@ -301,6 +373,8 @@ function makeEnv(opts: {
         chrome: { runtime: { id: 'test' } },
         location: { href: opts.pageUrl },
         navigator: { userAgent: 'node' },
+        // Le générateur in-page utilise `crypto.getRandomValues` (Web Crypto).
+        crypto: globalThis.crypto,
         MutationObserver: class {
           private readonly cb: () => void;
           constructor(cb: () => void) {
@@ -896,7 +970,9 @@ async function main(): Promise<void> {
     });
     env.run();
     await tick();
-    check('aucun badge', !env.document.querySelector('mp-autofill-host'));
+    // Le badge apparaît : le panneau propose de **générer** un mot de passe
+    // pour le remplir (jamais de valeur du coffre).
+    check('badge présent (générateur)', !!env.document.querySelector('mp-autofill-host'));
     check(
       'aucun mot de passe rempli',
       env.document.querySelector('input[name=new]').value === '' &&
@@ -1166,6 +1242,158 @@ async function main(): Promise<void> {
     const only = guessedOnly.document.querySelector('input[name=otp_code]');
     check('champ deviné seul : badge présent', !!guessedOnly.document.querySelector('mp-autofill-host'));
     check('champ deviné seul : rien rempli', only.value === '', `value=${JSON.stringify(only.value)}`);
+  }
+
+  // ── 18. Générer et remplir (page de création de mot de passe) ────────────
+  console.log('générateur in-page :');
+  {
+    const env = makeEnv({
+      html: SIGNUP_HTML,
+      pageUrl: 'https://banque.fr/inscription',
+      entries: [ENTRY],
+      autofill: true,
+    });
+    env.run();
+    await tick();
+    const host = env.document.querySelector('mp-autofill-host');
+    const shadow = env.shadowRoots[0];
+    check('badge présent sur page d’inscription', !!host);
+
+    // Le panneau ouvre : une ligne « Générer et remplir » (pas d'entrées de
+    // connexion : le formulaire n'a pas de champ de mot de passe classique).
+    click(env, shadow.querySelector('.badge'));
+    await tick();
+    const gen = shadow.querySelector('.gen');
+    check('ligne « Générer et remplir » présente', !!gen);
+
+    // Clic : les deux champs new-password reçoivent le même mot de passe
+    // généré (20 caractères), le panneau se ferme, le badge confirme.
+    click(env, gen);
+    await tick();
+    const pw1 = env.document.querySelector('input[name=password]').value;
+    const pw2 = env.document.querySelector('input[name=confirm_password]').value;
+    check('deux champs remplis du même mot de passe', pw1.length === 20 && pw1 === pw2, `pw1=${pw1}`);
+    check('panneau refermé', shadow.querySelector('.panel').style.display === 'none');
+    check('badge « ✓ Généré »', shadow.querySelector('.badge').textContent.includes('Généré'));
+  }
+
+  // ── 19. Dernière entrée utilisée par site ────────────────────────────────
+  console.log('dernière entrée par site :');
+  {
+    // Historique : « Banque pro » a été utilisée sur banque.fr/login.
+    const env = makeEnv({
+      html: LOGIN_HTML,
+      pageUrl: 'https://banque.fr/login',
+      entries: [ENTRY, ENTRY2],
+      autofill: true,
+      storage: {
+        lastUsedBySite: {
+          'https://banque.fr/login': { username: 'pro@example.com', at: 1234 },
+        },
+      },
+    });
+    env.run();
+    await tick();
+    const u = env.document.querySelector('input[name=username]');
+    const p = env.document.querySelector('input[name=password]');
+    check(
+      'remplissage : la plus récente pour ce site',
+      u.value === 'pro@example.com' && p.value === 'pr0-s3cr3t!',
+      `u=${u.value} p=${p.value}`,
+    );
+
+    // Panneau : la plus récente d'abord, l'autre derrière.
+    const env2 = makeEnv({
+      html: LOGIN_HTML,
+      pageUrl: 'https://banque.fr/login',
+      entries: [ENTRY, ENTRY2],
+      autofill: false,
+      storage: {
+        lastUsedBySite: {
+          'https://banque.fr/login': { username: 'pro@example.com', at: 1234 },
+        },
+      },
+    });
+    env2.run();
+    await tick();
+    const shadow2 = env2.shadowRoots[0];
+    click(env2, shadow2.querySelector('.badge'));
+    await tick();
+    const items = [...shadow2.querySelectorAll('.panel .item')].map((i: any) => i.textContent);
+    check(
+      'panneau : la plus récente en tête',
+      items[0].includes('Banque pro') && items[1].includes('Banque'),
+      JSON.stringify(items),
+    );
+  }
+
+  // ── 20. Type et favori dans le panneau ───────────────────────────────────
+  console.log('type et favori dans le panneau :');
+  {
+    const env = makeEnv({
+      html: LOGIN_HTML,
+      pageUrl: 'https://banque.fr/login',
+      entries: [ENTRY, ENTRY2],
+      autofill: false,
+    });
+    env.run();
+    await tick();
+    const shadow = env.shadowRoots[0];
+    click(env, shadow.querySelector('.badge'));
+    await tick();
+    const items = [...shadow.querySelectorAll('.panel .item')];
+    // ENTRY (web, non favori) : icône 🌐, pas d'étoile.
+    check('icône de type présente', items[0].querySelector('.type')?.textContent === '🌐');
+    check('pas d’étoile si non favori', items[0].querySelector('.fav') === null);
+    // ENTRY2 (bankAccount, favori) : icône 🏦 + étoile.
+    check('icône compte bancaire', items[1].querySelector('.type')?.textContent === '🏦');
+    check('étoile favori', (items[1].querySelector('.fav')?.textContent ?? '').includes('★'));
+  }
+
+  // ── 21. Badge : glisser-déposer et réinitialisation ──────────────────────
+  console.log('badge déplaçable :');
+  {
+    const env = makeEnv({
+      html: LOGIN_HTML,
+      pageUrl: 'https://banque.fr/login',
+      entries: [ENTRY],
+      autofill: false,
+    });
+    env.run();
+    await tick();
+    const host = env.document.querySelector('mp-autofill-host');
+    const shadow = env.shadowRoots[0];
+    const badge = shadow.querySelector('.badge');
+
+    // Saisie du badge (pointerdown), déplacement, relâche.
+    const pd = new env.window.Event('pointerdown', { bubbles: true, cancelable: true });
+    pd.clientX = 800;
+    pd.clientY = 600;
+    badge.dispatchEvent(pd);
+    const pm = new env.window.Event('pointermove', { bubbles: true });
+    pm.clientX = 830;
+    pm.clientY = 620;
+    env.document.dispatchEvent(pm);
+    env.document.dispatchEvent(new env.window.Event('pointerup', { bubbles: true }));
+    await tick();
+
+    check('badge déplacé (left)', host.style.left === '30px', `left=${host.style.left}`);
+    check('badge déplacé (top)', host.style.top === '20px', `top=${host.style.top}`);
+    check('position persistée', JSON.stringify(env.storage.badgePosition) === JSON.stringify({ x: 30, y: 20 }));
+
+    // Le clic suivant le glisser est ignoré (le panneau ne s'ouvre pas).
+    click(env, badge);
+    await tick();
+    check(
+      'clic post-glisser ignoré',
+      shadow.querySelector('.panel').style.display === 'none',
+    );
+
+    // Double-clic : retour à la position par défaut (bas-droite, CSS).
+    badge.dispatchEvent(new env.window.Event('dblclick', { bubbles: true }));
+    await tick();
+    check('double-clic : left réinitialisé', host.style.left === '', `left=${host.style.left}`);
+    check('double-clic : position retirée', !('badgePosition' in env.storage));
   }
 
   if (failures > 0) {

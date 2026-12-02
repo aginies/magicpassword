@@ -20,10 +20,12 @@
 import { readFileSync } from 'node:fs';
 
 import {
+  orderMatched,
   partitionEntries,
   pickAutofill,
   shouldAutofill,
   type AutofillContext,
+  type LastUsedBySite,
 } from '../src/autofill.js';
 import type { KdbxEntry } from '../src/kdbx/parser.js';
 
@@ -54,6 +56,8 @@ function entry(title: string, url: string): KdbxEntry {
     notes: '',
     tags: '',
     groupPath: '',
+    favorite: false,
+    entryType: '',
     otp: '',
   };
 }
@@ -114,6 +118,56 @@ console.log('pickAutofill:');
   // Entrée https sur page http : jamais de remplissage en clair sur le réseau.
   const picked = pickAutofill([bank], 'http://banque.fr/login');
   eq(picked, null, 'entrée https sur page http → rien à remplir');
+}
+
+// ─── 2b. Dernière entrée utilisée par site ──────────────────────────────────
+
+console.log('pickAutofill + orderMatched (dernière utilisée par site):');
+{
+  // Site à deux comptes : l'historique pointe sur le second → c'est lui qui
+  // est choisi, pas la première du coffre.
+  const lastUsed: LastUsedBySite = {
+    [bankDeep.url]: { username: bankDeep.username, at: 2000 },
+  };
+  const picked = pickAutofill(
+    [bank, bankDeep],
+    'https://banque.fr/pro/accounts',
+    lastUsed,
+  );
+  eq(picked?.title, 'Banque pro', 'l’entrée la plus récente pour ce site est choisie');
+}
+{
+  // Historique présent mais pour une autre entrée du site : repli sur la
+  // première correspondante (jamais de choix « au hasard »).
+  const lastUsed: LastUsedBySite = {
+    [mail.url]: { username: mail.username, at: 2000 },
+  };
+  const picked = pickAutofill([bank, bankDeep], 'https://banque.fr/pro', lastUsed);
+  eq(picked?.title, 'Banque pro', 'historique hors site → repli sur la première');
+}
+{
+  // Historique vide / absent : comportement d'avant (première correspondante).
+  const picked = pickAutofill([bank, bankDeep], 'https://banque.fr/pro', {});
+  eq(picked?.title, 'Banque pro', 'historique vide → première correspondante');
+}
+{
+  // Ordre du panneau : la plus récente d'abord, les autres dans l'ordre du
+  // coffre (tri stable).
+  const lastUsed: LastUsedBySite = {
+    [bank.url]: { username: bank.username, at: 1000 },
+  };
+  const ordered = orderMatched([bankDeep, bank], lastUsed);
+  eq(
+    ordered.map((e) => e.title),
+    ['Banque', 'Banque pro'],
+    'la dernière utilisée passe en tête',
+  );
+  const untouched = orderMatched([bankDeep, bank]);
+  eq(
+    untouched.map((e) => e.title),
+    ['Banque pro', 'Banque'],
+    'sans historique, l’ordre du coffre est conservé',
+  );
 }
 
 // ─── 3. Décision de remplir ─────────────────────────────────────────────────
