@@ -34,6 +34,10 @@ PORT=8888 DB_PATH=/var/lib/magicpassword/magicpassword_server.db \
 | `DB_PATH`    | `magicpassword_server.db`   | path to the SQLite database |
 | `STALE_DAYS` | `360`                       | purge accounts inactive for more than N days (`0` disables) |
 
+The same settings can be passed on the command line — `--db PATH`, `--port N`,
+`--stale-days N` (see `--help`) — and take precedence over environment
+variables.
+
 > **Production**: the server only speaks plain HTTP — put it behind a **TLS**
 > reverse proxy (Caddy, nginx, …). The vault blob is additionally encrypted
 > end-to-end (PQC); the server never sees the content.

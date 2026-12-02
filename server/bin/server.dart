@@ -2,25 +2,90 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:shelf/shelf_io.dart' as io;
+import 'package:sqlite3/sqlite3.dart' as sqlite;
 
 import 'package:magicpassword_server/server.dart';
 
 /// Point d'entrée du serveur de synchronisation MagicPassword.
 ///
-/// Variables d'environnement :
-/// - `PORT`       : port d'écoute (défaut 8888).
-/// - `DB_PATH`    : chemin de la base SQLite (défaut `magicpassword_server.db`).
-/// - `STALE_DAYS` : purger les comptes inactifs depuis plus de N jours
-///                  (défaut 360 ; `0` désactive la purge).
+/// Options (lignes de commande, surchargent les variables d'environnement) :
+/// - `--db PATH`      : chemin de la base SQLite (sinon `DB_PATH`,
+///                      défaut `magicpassword_server.db`).
+/// - `--port N`       : port d'écoute (sinon `PORT`, défaut 8888).
+/// - `--stale-days N` : purger les comptes inactifs depuis plus de N jours
+///                      (sinon `STALE_DAYS`, défaut 360 ; `0` désactive).
+/// - `-h`, `--help`   : afficher l'aide.
 ///
 /// En production, placer derrière un reverse proxy TLS (le serveur n'écoute
 /// que du HTTP en clair ; le chiffrement du canal est assuré par TLS).
 Future<void> main(List<String> args) async {
-  final port = int.tryParse(Platform.environment['PORT'] ?? '') ?? 8888;
-  final dbPath = Platform.environment['DB_PATH'] ?? 'magicpassword_server.db';
-  final staleDays = int.tryParse(Platform.environment['STALE_DAYS'] ?? '') ?? 360;
+  String? dbPathArg;
+  int? portArg;
+  int? staleDaysArg;
 
-  final db = Db.open(dbPath);
+  void usage() {
+    stdout.writeln(
+      'Usage: magicpassword-sync-server [options]\n'
+      '\n'
+      'Options (surchargent les variables d\'environnement) :\n'
+      '  --db PATH        chemin de la base SQLite (DB_PATH, défaut magicpassword_server.db)\n'
+      '  --port N         port d\'écoute (PORT, défaut 8888)\n'
+      '  --stale-days N   purger les comptes inactifs depuis plus de N jours (STALE_DAYS, défaut 360 ; 0 désactive)\n'
+      '  -h, --help       afficher cette aide\n',
+    );
+  }
+
+  for (var i = 0; i < args.length; i++) {
+    final a = args[i];
+    switch (a) {
+      case '-h':
+      case '--help':
+        usage();
+        return;
+      case '--db':
+        if (i + 1 >= args.length) {
+          stderr.writeln('Erreur : --db nécessite un chemin.');
+          exit(1);
+        }
+        dbPathArg = args[++i];
+        break;
+      case '--port':
+        if (i + 1 >= args.length) {
+          stderr.writeln('Erreur : --port nécessite un numéro de port.');
+          exit(1);
+        }
+        final p = int.tryParse(args[++i]);
+        if (p == null || p < 1 || p > 65535) {
+          stderr.writeln('Erreur : --port doit être un entier entre 1 et 65535.');
+          exit(1);
+        }
+        portArg = p;
+        break;
+      case '--stale-days':
+        if (i + 1 >= args.length) {
+          stderr.writeln('Erreur : --stale-days nécessite un nombre de jours.');
+          exit(1);
+        }
+        final s = int.tryParse(args[++i]);
+        if (s == null || s < 0) {
+          stderr.writeln('Erreur : --stale-days doit être un entier positif ou nul.');
+          exit(1);
+        }
+        staleDaysArg = s;
+        break;
+      default:
+        stderr.writeln('Erreur : option inconnue « $a ».');
+        usage();
+        exit(1);
+    }
+  }
+
+  // Priorité : option ligne de commande > variable d'environnement > défaut.
+  final dbPath = dbPathArg ?? Platform.environment['DB_PATH'] ?? 'magicpassword_server.db';
+  final port = portArg ?? int.tryParse(Platform.environment['PORT'] ?? '') ?? 8888;
+  final staleDays = staleDaysArg ?? int.tryParse(Platform.environment['STALE_DAYS'] ?? '') ?? 360;
+
+  final db = _openDb(dbPath);
 
   // Purge des comptes orphelins (inactifs depuis plus de [staleDays] jours),
   // au démarrage puis une fois par jour. Un compte est « actif » s'il a été
@@ -47,4 +112,24 @@ Future<void> main(List<String> args) async {
   stdout.writeln(
       'MagicPassword sync server → http://${s.address.host}:${s.port} (db: $dbPath)');
   stdout.writeln('Le canal doit être TLS en production (reverse proxy).');
+}
+
+/// Ouvre la base et, à défaut, affiche un message lisible (répertoire absent
+/// ou non accessible en écriture, …) au lieu d'une trace de pile.
+Db _openDb(String path) {
+  try {
+    return Db.open(path);
+  } on sqlite.SqliteException catch (e) {
+    stderr.writeln('Impossible d\'ouvrir la base SQLite « $path » : $e');
+    stderr.writeln(
+        'Vérifiez que le répertoire existe et est accessible en écriture '
+        '(option --db ou variable DB_PATH).');
+    exit(1);
+  } on FileSystemException catch (e) {
+    stderr.writeln('Impossible d\'ouvrir la base SQLite « $path » : $e');
+    stderr.writeln(
+        'Vérifiez que le répertoire existe et est accessible en écriture '
+        '(option --db ou variable DB_PATH).');
+    exit(1);
+  }
 }

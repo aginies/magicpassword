@@ -13,13 +13,17 @@ dart pub get
 PORT=8888 DB_PATH=./magicpassword_server.db dart run bin/server.dart
 ```
 
-Environment variables:
+Options (command line, take precedence over environment variables):
 
-| Variable     | Default                     | Role                          |
-|---|---|---|
-| `PORT`       | `8888`                 | listening port                |
-| `DB_PATH`    | `magicpassword_server.db` | path to the SQLite database   |
-| `STALE_DAYS` | `360`                  | purge accounts inactive for more than N days (`0` disables) |
+| Option         | Env var    | Default                     | Role |
+|---|---|---|---|
+| `--db PATH`    | `DB_PATH`  | `magicpassword_server.db` | path to the SQLite database |
+| `--port N`     | `PORT`     | `8888`                      | listening port |
+| `--stale-days N` | `STALE_DAYS` | `360`                   | purge accounts inactive for more than N days (`0` disables) |
+
+`-h` / `--help` prints the usage. If the database cannot be opened (missing
+or non-writable directory), the server exits with a readable error instead of
+a stack trace.
 
 > **Production**: the server only speaks plain HTTP. Put it behind a **TLS**
 > reverse proxy (Caddy, nginx, …). Channel encryption is provided by TLS; the

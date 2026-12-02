@@ -34,6 +34,10 @@ PORT=8888 DB_PATH=/var/lib/magicpassword/magicpassword_server.db \
 | `DB_PATH`    | `magicpassword_server.db`   | chemin de la base SQLite |
 | `STALE_DAYS` | `360`                       | purger les comptes inactifs depuis plus de N jours (`0` désactive) |
 
+Les mêmes réglages peuvent être passés en ligne de commande — `--db PATH`,
+`--port N`, `--stale-days N` (voir `--help`) — et ils surchargent les
+variables d'environnement.
+
 > **Production** : le serveur n'écoute que du HTTP en clair — le placer
 > derrière un reverse proxy **TLS** (Caddy, nginx, …). Le blob du coffre est
 > de plus chiffré de bout en bout (PQC) ; le serveur ne voit jamais le
