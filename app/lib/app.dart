@@ -28,7 +28,7 @@ class MagicPasswordApp extends StatelessWidget {
       supportedLocales: AppLocalizations.supportedLocales,
       locale: settings.locale,
       theme: AppTheme.light(),
-      darkTheme: AppTheme.dark(),
+      darkTheme: AppTheme.dark(amoled: settings.amoled),
       themeMode: settings.themeMode,
       // Voile modal pendant les opérations de sync bloquantes (pull,
       // connexion) : couvre l'écran de déverrouillage comme le coffre.

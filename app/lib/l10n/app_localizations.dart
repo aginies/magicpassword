@@ -343,6 +343,18 @@ abstract class AppLocalizations {
   /// **'Clair'**
   String get themeLight;
 
+  /// No description provided for @amoled.
+  ///
+  /// In fr, this message translates to:
+  /// **'Sombre AMOLED'**
+  String get amoled;
+
+  /// No description provided for @amoledHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Surfaces noires (écrans OLED). S\'applique en mode sombre.'**
+  String get amoledHint;
+
   /// No description provided for @themeDark.
   ///
   /// In fr, this message translates to:
@@ -1722,6 +1734,12 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Se reconnecter'**
   String get syncReconnect;
+
+  /// No description provided for @syncNeedReconnect.
+  ///
+  /// In fr, this message translates to:
+  /// **'reconnexion requise'**
+  String get syncNeedReconnect;
 
   /// No description provided for @syncReconnectHint.
   ///

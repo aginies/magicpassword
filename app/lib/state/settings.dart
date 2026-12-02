@@ -11,6 +11,7 @@ class Settings extends ChangeNotifier {
   }
 
   static const _kTheme = 'theme_mode';
+  static const _kAmoled = 'amoled_dark';
   static const _kBiometric = 'biometric_enabled';
   static const _kAutoLockMin = 'auto_lock_minutes';
   static const _kLocale = 'locale';
@@ -24,11 +25,16 @@ class Settings extends ChangeNotifier {
   }
 
   ThemeMode _themeMode = ThemeMode.system;
+  bool _amoled = false;
   bool _biometricEnabled = false;
   int _autoLockMinutes = 2;
   Locale? _locale;
 
   ThemeMode get themeMode => _themeMode;
+
+  /// Thème sombre AMOLED : surfaces noires (écrans OLED). Sans effet en mode
+  /// clair.
+  bool get amoled => _amoled;
   bool get biometricEnabled => _biometricEnabled;
   int get autoLockMinutes => _autoLockMinutes;
 
@@ -48,6 +54,13 @@ class Settings extends ChangeNotifier {
     if (_themeMode == value) return;
     _themeMode = value;
     _prefs.setString(_kTheme, _themeName(value));
+    notifyListeners();
+  }
+
+  set amoled(bool value) {
+    if (_amoled == value) return;
+    _amoled = value;
+    _prefs.setBool(_kAmoled, value);
     notifyListeners();
   }
 
@@ -95,6 +108,7 @@ class Settings extends ChangeNotifier {
   /// Applique les valeurs persistées. À appeler après [load].
   void _applyPersisted() {
     _themeMode = _themeFromName(_prefs.getString(_kTheme));
+    _amoled = _prefs.getBool(_kAmoled) ?? false;
     _biometricEnabled = _prefs.getBool(_kBiometric) ?? false;
     _autoLockMinutes = _prefs.getInt(_kAutoLockMin) ?? 2;
     final lang = _prefs.getString(_kLocale);

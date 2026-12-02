@@ -143,6 +143,13 @@ class AppLocalizationsDe extends AppLocalizations {
   String get themeLight => 'Hell';
 
   @override
+  String get amoled => 'AMOLED-Dunkel';
+
+  @override
+  String get amoledHint =>
+      'Rein schwarze Flächen (OLED-Bildschirme). Gilt im Dunkelmodus.';
+
+  @override
   String get themeDark => 'Dunkel';
 
   @override
@@ -949,6 +956,9 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get syncReconnect => 'Wieder verbinden';
+
+  @override
+  String get syncNeedReconnect => 'erneut verbinden';
 
   @override
   String get syncReconnectHint =>

@@ -46,6 +46,8 @@
   "theme": "Thème",
   "themeSystem": "Système",
   "themeLight": "Clair",
+  "amoled": "Sombre AMOLED",
+  "amoledHint": "Surfaces noires (écrans OLED). S'applique en mode sombre.",
   "themeDark": "Sombre",
   "language": "Langue",
   "languageSystem": "Système",
@@ -307,6 +309,7 @@
   "syncSessionExpired":
       "Session expirée — reconnectez-vous depuis les réglages.",
   "syncReconnect": "Se reconnecter",
+  "syncNeedReconnect": "reconnexion requise",
   "syncReconnectHint": "La session a expiré. Saisissez votre mot de passe pour vous reconnecter.",
   "syncDeleteAccount": "Supprimer le compte",
   "syncDeleteAccountHint": "Supprime le compte et le coffre stocké sur le serveur.",
