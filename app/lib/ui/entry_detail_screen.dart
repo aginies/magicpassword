@@ -10,6 +10,7 @@ import '../state/vault_controller.dart';
 import 'entry_edit_screen.dart';
 import 'open_url.dart';
 import 'share_screen.dart';
+import 'widgets/entry_type_filter.dart';
 import 'widgets/section_title.dart';
 import 'widgets/strength_meter.dart';
 
@@ -73,6 +74,9 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
     final l10n = AppLocalizations.of(context);
     final e = widget.entry;
     final password = e.password ?? '';
+    // Type effectif (persisté ou déduit des champs) : rappelé en tête de
+    // l'écran — le titre seul ne dit pas de quel type l'entrée est.
+    final (typeLabel, typeIcon) = entryTypeMeta(e.resolvedType, l10n);
 
     final hasCard = e.cardNumber.isNotEmpty || e.cardName.isNotEmpty;
     final hasIdentity = e.fullName.isNotEmpty || e.email.isNotEmpty;
@@ -152,6 +156,21 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          // Type d'entrée (Web, Identité, Carte, Clé API, …)
+          Row(
+            children: [
+              Icon(typeIcon, size: 20, color: scheme.primary),
+              const SizedBox(width: 8),
+              Text(
+                typeLabel,
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+
           // Identité principale
           if (e.username.isNotEmpty)
             _InfoRow(

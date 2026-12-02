@@ -270,18 +270,7 @@ class _VaultScreenState extends State<VaultScreen> {
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   children: [
-                    _FilterChip(
-                      // Recherche active : « Filtrés (N) » (entrées
-                      // correspondantes) plutôt que le total du coffre,
-                      // qui ne correspondrait pas à la liste affichée.
-                      label: vault.searchQuery.isEmpty
-                          ? l10n.filterAllCount(vault.allEntries.length)
-                          : l10n.filterFilteredCount(vault.searchMatchCount),
-                      icon: Icons.list,
-                      selected: vault.filter == EntryFilter.all,
-                      onSelected: (_) => vault.setFilter(EntryFilter.all),
-                    ),
-                    const SizedBox(width: 8),
+                    // Ordre : « Favoris » d'abord, puis le tag, le reste.
                     _FilterChip(
                       label: l10n.filterFavorites,
                       icon: Icons.star,
@@ -297,12 +286,20 @@ class _VaultScreenState extends State<VaultScreen> {
                     ),
                     const SizedBox(width: 8),
                     _FilterChip(
-                      label: l10n.filterWeak,
-                      icon: Icons.warning_amber,
-                      selected: vault.filter == EntryFilter.weak,
-                      onSelected: (_) => vault.setFilter(EntryFilter.weak),
+                      // Recherche active : « Filtrés (N) » (entrées
+                      // correspondantes) plutôt que le total du coffre,
+                      // qui ne correspondrait pas à la liste affichée.
+                      label: vault.searchQuery.isEmpty
+                          ? l10n.filterAllCount(vault.allEntries.length)
+                          : l10n.filterFilteredCount(vault.searchMatchCount),
+                      icon: Icons.list,
+                      selected: vault.filter == EntryFilter.all,
+                      onSelected: (_) => vault.setFilter(EntryFilter.all),
                     ),
                     const SizedBox(width: 8),
+                    // Puce « Faibles » masquée pour l'instant : le filtre
+                    // (EntryFilter.weak + calcul zxcvbn en fond) reste dans
+                    // le contrôleur — réafficher cette puce le réactive.
                     _FilterChip(
                       label: l10n.filterReusedCount(vault.reusedCount),
                       icon: Icons.copy_all,
