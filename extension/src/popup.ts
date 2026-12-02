@@ -192,9 +192,11 @@ function renderEntries(): void {
 
 /**
  * Construit la ligne d'une entrée : icône de type, titre (+ étoile favori),
- * identifiant, chemin de groupe et boutons de copie en icône (utilisateur,
- * mot de passe) sur la ligne principale ; le code 2FA (si l'entrée en porte
- * un) sur une **ligne dédiée en dessous**, pleine largeur — jamais tronqué.
+ * identifiant et boutons de copie en icône (utilisateur, mot de passe) sur
+ * la ligne principale ; le code 2FA (si l'entrée en porte un) sur une
+ * **ligne dédiée en dessous**, pleine largeur — jamais tronqué.
+ * Le chemin de groupe n'est pas affiché (bruit visuel : « Browser import … ») ;
+ * il reste cherchable via la recherche (`src/search.ts`).
  */
 function makeEntryLi(entry: KdbxEntry): HTMLLIElement {
   const li = document.createElement('li');
@@ -223,13 +225,6 @@ function makeEntryLi(entry: KdbxEntry): HTMLLIElement {
   user.className = 'user';
   user.textContent = entry.username || entry.url || '—';
   info.append(title, user);
-  // Chemin du groupe en ligne 3 (coffres organisés en groupes).
-  if (entry.groupPath) {
-    const group = document.createElement('div');
-    group.className = 'group';
-    group.textContent = entry.groupPath;
-    info.appendChild(group);
-  }
 
   const main = document.createElement('div');
   main.className = 'entry-main';
