@@ -36,6 +36,8 @@ core/kdbx/pubspec.lock
 extension/node_modules/
 extension/dist/
 extension/dist-artifacts/
+# Archive des sources de l'extension (régénérée à chaque release)
+magicpassword-extension-*-sources.tar.gz
 # WASM d'argon2-browser embarqué (régénéré par scripts/generate-wasm-b64.mjs)
 extension/src/argon2-wasm-b64.ts
 
