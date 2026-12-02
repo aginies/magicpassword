@@ -40,6 +40,7 @@ import {
   type EntryPartition,
 } from './autofill.js';
 import { t } from './i18n.js';
+import { filterEntries } from './search.js';
 import browser from './browser.js';
 import { matchesUrl } from './url_match.js';
 
@@ -270,12 +271,20 @@ style.textContent = `
     background: #1e293b; color: #fff; padding: 10px 14px; font-size: 13px; font-weight: 600;
   }
   .panel header button { background: none; border: none; color: #cbd5e1; cursor: pointer; font-size: 16px; }
+  .search {
+    display: block; width: 100%; border: none; border-bottom: 1px solid #e2e8f0;
+    padding: 10px 14px; font-size: 13px; color: #0f172a; background: #fff;
+    outline: none; appearance: none;
+  }
+  .search::placeholder { color: #94a3b8; }
+  .search:focus { background: #f8fafc; }
   .list { max-height: 280px; overflow-y: auto; }
   .item {
     display: flex; align-items: center; justify-content: space-between; gap: 8px;
     padding: 10px 14px; cursor: pointer; border-bottom: 1px solid #f1f5f9;
   }
   .item:hover { background: #f8fafc; }
+  .item.sel { background: #eff6ff; }
   .item .title { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .item .user { font-size: 12px; color: #64748b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .empty { padding: 16px 14px; font-size: 13px; color: #64748b; text-align: center; }
@@ -305,6 +314,23 @@ shadow.appendChild(panel);
 let currentForm: LoginForm | null = null;
 let flashTimer: number | undefined;
 
+/**
+ * État du panneau : entrées du site, autres entrées, requête de recherche et
+ * dépliage de « Afficher toutes les entrées ».
+ */
+interface PanelState {
+  matched: KdbxEntry[];
+  others: KdbxEntry[];
+  query: string;
+  showAll: boolean;
+  /** Conteneur des entrées (redessiné à chaque frappe). */
+  list: HTMLElement;
+}
+
+let panelState: PanelState | null = null;
+/** Entrée surlignée au clavier (flèches) ; -1 = aucune. */
+let selectedIndex = -1;
+
 /** Retour visuel après remplissage automatique (2,5 s). */
 function flashFilled(): void {
   if (flashTimer !== undefined) clearTimeout(flashTimer);
@@ -333,12 +359,22 @@ function makeItem(entry: KdbxEntry): HTMLElement {
 }
 
 /**
- * Rend le panneau : entrées correspondant à la page d'abord, le reste derrière
- * un bouton « Afficher toutes les entrées ». Sur un site inconnu la liste
- * n'expose donc pas les identifiants d'un simple coup d'œil.
+ * Rendu du panneau : champ de recherche en haut, puis la liste.
+ *
+ * Ordre par défaut : entrées correspondant à la page d'abord, le reste derrière
+ * un bouton « Afficher toutes les entrées » — sur un site inconnu la liste
+ * n'expose donc pas les identifiants d'un simple coup d'œil. Dès qu'une
+ * recherche est tapée, le filtre porte sur **toutes** les entrées (y compris
+ * celles encore repliées) : c'est ce qui rend la recherche utile.
  */
 function renderPanel({ matched, others }: EntryPartition): void {
+  selectedIndex = -1;
   panel.innerHTML = '';
+
+  const list = document.createElement('div');
+  list.className = 'list';
+  panelState = { matched, others, query: '', showAll: false, list };
+
   const header = document.createElement('header');
   const headerTitle = document.createElement('span');
   headerTitle.textContent = t('chooseEntry', 'Choisir une entrée');
@@ -350,33 +386,105 @@ function renderPanel({ matched, others }: EntryPartition): void {
   header.appendChild(close);
   panel.appendChild(header);
 
-  const list = document.createElement('div');
-  list.className = 'list';
-
-  if (matched.length === 0 && others.length === 0) {
-    const empty = document.createElement('div');
-    empty.className = 'empty';
-    empty.textContent = t('emptyVault', 'Coffre vide.');
-    list.appendChild(empty);
-  } else if (matched.length === 0) {
-    const empty = document.createElement('div');
-    empty.className = 'empty';
-    empty.textContent = t('noMatchForSite', 'Aucune entrée pour ce site.');
-    list.appendChild(empty);
-  } else {
-    for (const entry of matched) list.appendChild(makeItem(entry));
-  }
+  const search = document.createElement('input');
+  search.className = 'search';
+  search.type = 'search';
+  search.setAttribute('autocomplete', 'off');
+  search.setAttribute('spellcheck', 'false');
+  const searchLabel = t('searchEntries', 'Rechercher une entrée…');
+  search.setAttribute('placeholder', searchLabel);
+  search.setAttribute('aria-label', searchLabel);
+  search.addEventListener('input', () => {
+    if (!panelState) return;
+    panelState.query = search.value;
+    selectedIndex = -1;
+    renderList();
+  });
+  search.addEventListener('keydown', (ev: KeyboardEvent) => {
+    // La page ne doit pas voir les frappes : beaucoup de sites écoutent les
+    // touches au niveau du document (« / », Échap, raccourcis de recherche).
+    ev.stopPropagation();
+    const shown = shownEntries();
+    if (ev.key === 'Escape') {
+      ev.preventDefault();
+      hidePanel();
+      return;
+    }
+    if (ev.key === 'Enter') {
+      ev.preventDefault();
+      const entry = shown[selectedIndex >= 0 ? selectedIndex : 0];
+      if (entry) fillForm(entry);
+      return;
+    }
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      if (shown.length === 0) return;
+      ev.preventDefault();
+      if (selectedIndex < 0) selectedIndex = ev.key === 'ArrowDown' ? 0 : shown.length - 1;
+      else {
+        const step = ev.key === 'ArrowDown' ? 1 : -1;
+        selectedIndex = (selectedIndex + step + shown.length) % shown.length;
+      }
+      renderList();
+      const item = panel.querySelectorAll('.item')[selectedIndex] as HTMLElement | undefined;
+      item?.scrollIntoView?.({ block: 'nearest' });
+    }
+  });
+  panel.appendChild(search);
   panel.appendChild(list);
 
-  if (others.length > 0) {
-    const more = document.createElement('button');
-    more.className = 'more';
-    more.textContent = `${t('showAllEntries', 'Afficher toutes les entrées')} (${others.length})`;
-    more.addEventListener('click', () => {
-      for (const entry of others) list.appendChild(makeItem(entry));
-      more.remove();
+  renderList();
+  // Prêt à taper : c'est le but du champ (recherche immédiate).
+  search.focus();
+}
+
+/** Entrées actuellement affichables selon la requête et le dépliage. */
+function shownEntries(): KdbxEntry[] {
+  const state = panelState;
+  if (!state) return [];
+  const all = [...state.matched, ...state.others];
+  if (state.query.trim()) return filterEntries(all, state.query);
+  return state.showAll ? all : state.matched.slice();
+}
+
+/** (Re)dessine la liste des entrées et le bouton « Afficher toutes ». */
+function renderList(): void {
+  const state = panelState;
+  if (!state) return;
+  const list = state.list;
+  const more = panel.querySelector('.more');
+  if (more) more.remove();
+  list.innerHTML = '';
+
+  const searching = state.query.trim().length > 0;
+  const shown = shownEntries();
+
+  if (shown.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'empty';
+    if (searching) empty.textContent = t('noSearchResult', 'Aucune entrée ne correspond.');
+    else if (state.matched.length === 0 && state.others.length === 0)
+      empty.textContent = t('emptyVault', 'Coffre vide.');
+    else empty.textContent = t('noMatchForSite', 'Aucune entrée pour ce site.');
+    list.appendChild(empty);
+  }
+
+  shown.forEach((entry, index) => {
+    const item = makeItem(entry);
+    if (index === selectedIndex) item.classList.add('sel');
+    list.appendChild(item);
+  });
+
+  // Le dépliage n'a plus de sens quand on cherche : tout est déjà filtré.
+  if (!searching && !state.showAll && state.others.length > 0) {
+    const showAll = document.createElement('button');
+    showAll.className = 'more';
+    showAll.textContent = `${t('showAllEntries', 'Afficher toutes les entrées')} (${state.others.length})`;
+    showAll.addEventListener('click', () => {
+      if (!panelState) return;
+      panelState.showAll = true;
+      renderList();
     });
-    panel.appendChild(more);
+    panel.appendChild(showAll);
   }
 }
 
@@ -444,6 +552,8 @@ async function showPanel(): Promise<void> {
 
 function hidePanel(): void {
   panel.style.display = 'none';
+  panelState = null;
+  selectedIndex = -1;
   if (isPrimaryFrame) badge.style.display = 'flex';
 }
 

@@ -118,6 +118,17 @@ const DEALABS_ENTRY: KdbxEntry = {
   groupPath: '',
 };
 
+/** Entrée d'un autre site : doit rester derrière « Afficher toutes les entrées ». */
+const GITHUB_ENTRY: KdbxEntry = {
+  title: 'GitHub',
+  username: 'moi@github.com',
+  password: 'gh-t0ken',
+  url: 'https://github.com/login',
+  notes: '',
+  tags: 'dev',
+  groupPath: 'Travail',
+};
+
 /**
  * Stub d'API asynchrone compatible avec le polyfill (qui peut passer un
  * callback) et avec l'usage direct en Promesses.
@@ -284,6 +295,19 @@ async function bundleContent(): Promise<string> {
 
 const click = (env: Env, el: any): void =>
   el.dispatchEvent(new env.window.Event('click'));
+
+/** Simule une frappe dans un champ (valeur + événement `input`). */
+const type = (env: Env, el: any, value: string): void => {
+  el.value = value;
+  el.dispatchEvent(new env.window.Event('input', { bubbles: true }));
+};
+
+/** Simule une touche (`keydown` avec la propriété `key`). */
+const press = (env: Env, el: any, key: string): void => {
+  const ev = new env.window.Event('keydown', { bubbles: true, cancelable: true });
+  (ev as any).key = key;
+  el.dispatchEvent(ev);
+};
 
 async function main(): Promise<void> {
   CONTENT_BUNDLE = await bundleContent();
@@ -634,6 +658,109 @@ async function main(): Promise<void> {
     const login = env.document.querySelector('input[name=login]');
     check('sans bouton de validation : rien rempli', login.value === '', `value=${JSON.stringify(login.value)}`);
     check('sans bouton de validation : aucun badge', !env.document.querySelector('mp-autofill-host'));
+  }
+
+  // ── 12. Recherche dans le panneau « Choisir une entrée » ─────────────────
+  console.log('recherche dans le panneau :');
+  {
+    const env = makeEnv({
+      html: LOGIN_STEP1_HTML,
+      pageUrl: 'https://www.dealabs.com/',
+      entries: [DEALABS_ENTRY, GITHUB_ENTRY],
+      autofill: false,
+    });
+    env.run();
+    await tick();
+
+    const shadow = env.shadowRoots[0];
+    const openPanel = async (): Promise<any> => {
+      click(env, shadow.querySelector('.badge'));
+      await tick();
+      return shadow.querySelector('.panel');
+    };
+    const items = (): any[] => Array.from(shadow.querySelectorAll('.panel .item'));
+
+    await openPanel();
+    const search = shadow.querySelector('.search');
+    check('champ de recherche présent', !!search);
+    check(
+      'placeholder traduit (repli français)',
+      search?.getAttribute('placeholder') === 'Rechercher une entrée…',
+      search?.getAttribute('placeholder'),
+    );
+    check('liste initiale = entrées du site', items().length === 1, `items=${items().length}`);
+    check('bouton « toutes les entrées » présent', !!shadow.querySelector('.panel .more'));
+
+    // Recherche : atteint une entrée encore repliée derrière « Afficher toutes ».
+    type(env, search, 'hub');
+    await tick();
+    check(
+      'recherche → entrée repliée trouvée',
+      items().length === 1 && /GitHub/.test(items()[0].textContent),
+      items().map((i) => i.textContent).join(' | '),
+    );
+    check('bouton « toutes les entrées » masqué pendant la recherche', !shadow.querySelector('.panel .more'));
+
+    // Aucun résultat.
+    type(env, search, 'zzz');
+    await tick();
+    check(
+      'message « aucune entrée ne correspond »',
+      /Aucune entrée ne correspond/.test(shadow.querySelector('.panel .empty')?.textContent ?? ''),
+      shadow.querySelector('.panel .empty')?.textContent,
+    );
+
+    // Effacer la requête ramène la liste initiale.
+    type(env, search, '');
+    await tick();
+    check('requête effacée → liste initiale', items().length === 1, `items=${items().length}`);
+
+    // Entrée = remplit la première correspondance (recherche + validation).
+    type(env, search, 'hub');
+    press(env, search, 'Enter');
+    await tick();
+    const user = env.document.querySelector('input[name=identity]');
+    check('Entrée → remplit la première correspondance', user.value === 'moi@github.com', `value=${JSON.stringify(user.value)}`);
+    check(
+      'le panneau se referme après remplissage',
+      shadow.querySelector('.panel').style.display === 'none',
+      shadow.querySelector('.panel').style.display,
+    );
+
+    // Flèches : la sélection est visuelle et pilote Entrée.
+    env.document.querySelector('input[name=identity]').value = '';
+    await openPanel();
+    const search2 = shadow.querySelector('.search');
+    check('requête remise à zéro à la réouverture', search2.value === '', `value=${JSON.stringify(search2.value)}`);
+    type(env, search2, 'moi');
+    await tick();
+    check('deux correspondances', items().length === 2, `items=${items().length}`);
+    press(env, search2, 'ArrowDown');
+    press(env, search2, 'ArrowDown');
+    check(
+      'deuxième entrée surlignée',
+      shadow.querySelectorAll('.panel .item')[1]?.classList?.contains('sel') === true,
+      shadow.querySelectorAll('.panel .item')[1]?.className,
+    );
+    press(env, search2, 'Enter');
+    await tick();
+    check(
+      'Entrée remplit l’entrée surlignée',
+      env.document.querySelector('input[name=identity]').value === 'moi@github.com',
+      env.document.querySelector('input[name=identity]').value,
+    );
+
+    // Échap referme sans rien remplir.
+    env.document.querySelector('input[name=identity]').value = '';
+    await openPanel();
+    press(env, shadow.querySelector('.search'), 'Escape');
+    await tick();
+    check('Échap referme le panneau', shadow.querySelector('.panel').style.display === 'none');
+    check(
+      'Échap ne remplit rien',
+      env.document.querySelector('input[name=identity]').value === '',
+      env.document.querySelector('input[name=identity]').value,
+    );
   }
 
   if (failures > 0) {

@@ -146,6 +146,12 @@
   "noMatchForSite": {
     "message": "No entry for this site."
   },
+  "searchEntries": {
+    "message": "Search an entry…"
+  },
+  "noSearchResult": {
+    "message": "No matching entry."
+  },
   "badgeFilled": {
     "message": "Filled"
   }

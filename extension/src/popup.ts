@@ -36,6 +36,7 @@ import {
 } from './messages.js';
 import type { KdbxEntry } from './kdbx/parser.js';
 import { applyI18n, t } from './i18n.js';
+import { filterEntries } from './search.js';
 import browser from './browser.js';
 
 // ─── Contexte d'exécution ────────────────────────────────────────────────────
@@ -134,15 +135,11 @@ function clearError(): void {
 }
 
 function renderEntries(): void {
-  const q = searchInput.value.trim().toLowerCase();
-  const filtered = q
-    ? entries.filter((e) =>
-        [e.title, e.username, e.url, e.groupPath, e.tags]
-          .join(' ')
-          .toLowerCase()
-          .includes(q),
-      )
-    : entries;
+  // Même recherche que le panneau in-page (`src/search.ts`) : termes séparés par
+  // des espaces, accents ignorés.
+  const query = searchInput.value.trim();
+  const filtered = filterEntries(entries, query);
+  const q = query.length > 0;
 
   entryList.innerHTML = '';
   for (const entry of filtered) {
