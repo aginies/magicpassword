@@ -145,11 +145,32 @@ jobs:
 
       # Android SDK + JDK préinstallés sur le runner ubuntu-latest.
       # APK (installation directe) + AAB (store), comme `./build.sh android`.
+      #
+      # Maven Central met parfois les runners GitHub en limite de débit (HTTP
+      # 429 « Too Many Requests ») pendant le téléchargement des artefacts
+      # Gradle — les runners partagent des adresses IP. On réessaie avec un
+      # backoff croissant : les essais suivants sont rapides car Gradle a déjà
+      # mis en cache ce qu'il a téléchargé. (Le retry interne de Flutter
+      # n'attend que 100 ms, trop court pour que la limite se lève.)
       - name: Build android (release)
         working-directory: app
         run: |
-          flutter build apk --release
-          flutter build appbundle --release
+          set -eu
+          retry() {
+            local max=5 attempt=1 wait
+            until "$@"; do
+              attempt=$((attempt + 1))
+              if [ "$attempt" -gt "$max" ]; then
+                echo "::error::Échec après ${max} tentatives : $*" >&2
+                return 1
+              fi
+              wait=$(( (attempt - 1) * 30 ))
+              echo "Tentative $((attempt - 1))/${max} échouée, nouvelle dans ${wait}s…" >&2
+              sleep "$wait"
+            done
+          }
+          retry flutter build apk --release
+          retry flutter build appbundle --release
 
       # ── Artefacts de publication ────────────────────
       # Seulement sur un tag : le job `release` les télécharge tous et les
