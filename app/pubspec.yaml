@@ -61,3 +61,7 @@ flutter_launcher_icons:
 flutter:
   uses-material-design: true
   generate: true
+  # Logo de l'app (icône redimensionnée à 512 px depuis `icon.png` à la racine
+  # du dépôt) : affiché en tête de l'écran de déblocage.
+  assets:
+    - assets/logo.png

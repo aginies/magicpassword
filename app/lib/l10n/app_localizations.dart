@@ -1441,6 +1441,18 @@ abstract class AppLocalizations {
   /// **'Synchroniser maintenant'**
   String get syncNow;
 
+  /// No description provided for @syncAuto.
+  ///
+  /// In fr, this message translates to:
+  /// **'Synchro automatique'**
+  String get syncAuto;
+
+  /// No description provided for @syncAutoInterval.
+  ///
+  /// In fr, this message translates to:
+  /// **'Intervalle de synchro'**
+  String get syncAutoInterval;
+
   /// No description provided for @syncInProgress.
   ///
   /// In fr, this message translates to:

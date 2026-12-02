@@ -191,7 +191,17 @@ class _UnlockScreenState extends State<UnlockScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.lock_outline, size: 72, color: scheme.primary),
+                    // Logo de l'app (icône de l'application, coins arrondis
+                    // comme un pictogramme) plutôt qu'une icône générique.
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(20),
+                      child: Image.asset(
+                        'assets/logo.png',
+                        width: 96,
+                        height: 96,
+                        fit: BoxFit.cover,
+                      ),
+                    ),
                     const SizedBox(height: 16),
                     Text(
                       l10n.appName,

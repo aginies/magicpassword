@@ -75,6 +75,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
           title: Text(l10n.syncLastSync),
           subtitle: Text(lastSync),
         ),
+      // Synchro automatique : on/off + intervalle (1/2/5/10 min). Ne s'exécute
+      // que si le coffre est déverrouillé — pas de sync sur l'écran de
+      // déblocage (il faut saisir le mot de passe maître).
+      SwitchListTile(
+        secondary: const Icon(Icons.autorenew),
+        title: Text(l10n.syncAuto),
+        subtitle: Text(
+          sync.autoSyncEnabled
+              ? l10n.minutes(sync.autoSyncIntervalMinutes)
+              : l10n.syncStatusOff,
+        ),
+        value: sync.autoSyncEnabled,
+        onChanged: (v) => sync.setAutoSync(v, sync.autoSyncIntervalMinutes),
+      ),
+      if (sync.autoSyncEnabled)
+        ListTile(
+          leading: const Icon(Icons.timer_outlined),
+          title: Text(l10n.syncAutoInterval),
+          trailing: DropdownButton<int>(
+            value: sync.autoSyncIntervalMinutes,
+            onChanged: (v) {
+              if (v != null) sync.setAutoSync(true, v);
+            },
+            items: [
+              for (final m in SyncService.autoSyncIntervalOptions)
+                DropdownMenuItem(
+                  value: m,
+                  child: Text(l10n.minutes(m)),
+                ),
+            ],
+          ),
+        ),
       if (sync.error != null)
         ListTile(
           leading: const Icon(Icons.error_outline, color: Colors.red),

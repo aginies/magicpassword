@@ -26,10 +26,13 @@ KDBX4. The crypto core and the data model live in the pure Dart package
 - **E2E synchronisation**: the encrypted blob (MPQ1 envelope) is pushed/pulled
   to the [`../server`](../server) — the server never sees the content
   ("latest wins", offline-first). The local vault is uploaded whenever the
-  server has nothing newer (on connect and at startup). The top bar shows the last sync (date +
-  time) plus a **sync button**; a pull runs automatically when the app returns
-  to the foreground, and a modal veil blocks the UI while a pull/connect is in
-  progress (an unlocked vault is reloaded after a pull — no stale data).
+  server has nothing newer (on connect and on unlock). The top bar shows the last sync (date +
+  time) plus a **sync button**. Auto-sync (on/off + 1/2/5/10 min interval,
+  configurable in Settings) pulls on unlock, on a timer, and when the app
+  returns to the foreground — but only while the vault is **unlocked**: there
+  is no sync on the unlock screen (master-password entry). A modal veil blocks
+  the UI while a blocking pull/connect is in progress (an unlocked vault is
+  reloaded after a pull — no stale data).
 - **CSV import / export**: import browser password exports (Chrome/Edge/Brave,
   Firefox, Safari, Bitwarden, KeePass) with a per-row merge plan (add /
   duplicate / conflict); export back to the Chrome CSV format, re-importable

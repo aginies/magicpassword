@@ -40,6 +40,7 @@ void main() {
         final authed = request.headers['authorization'] == 'Bearer tok' &&
             (state['tokenValid'] as bool? ?? true);
         if (path == '/api/vault' && request.method == 'GET') {
+          state['pulls'] = (state['pulls'] as int? ?? 0) + 1;
           if (!authed) return json({'error': 'unauthorized'}, 401);
           final v = state['vault'];
           if (v == null) return json({'error': 'no vault'}, 404);
@@ -340,5 +341,90 @@ void main() {
     expect(v['version'], 3);
     expect(await File(vaultPath).readAsBytes(), [9, 9]);
     expect(s.version, 3);
+  });
+
+  // --- Synchro automatique -------------------------------------------------
+
+  test('setAutoSync → persiste le réglage (on/off + intervalle)', () async {
+    final s = makeService();
+    expect(s.autoSyncEnabled, true); // défaut
+    expect(s.autoSyncIntervalMinutes, 5); // défaut
+    await s.setAutoSync(false, 10);
+    expect(s.autoSyncEnabled, false);
+    expect(s.autoSyncIntervalMinutes, 10);
+    // Persistance : un nouveau service lit les mêmes valeurs.
+    final s2 = makeService();
+    expect(s2.autoSyncEnabled, false);
+    expect(s2.autoSyncIntervalMinutes, 10);
+  });
+
+  test('déverrouillage → sync immédiat (pull) si connecté + auto-sync',
+      () async {
+    final s = makeService();
+    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    // Le connect a déjà fait un pull : on remet le compteur à zéro.
+    state['pulls'] = 0;
+    // Le serveur a un coffre plus récent.
+    await prefs.setInt('sync.timestamp', 1000);
+    state['vault'] = {
+      'blob': base64.encode([9]),
+      'version': 5,
+      'timestamp': 2000,
+      'checksum': 'x',
+    };
+    // Coffre verrouillé (état initial) : pas de sync. Déverrouillage →
+    // sync immédiat.
+    s.setVaultUnlocked(true);
+    await pumpEventQueue();
+    expect(state['pulls'], 1);
+    // Le pull a remplacé le fichier local.
+    expect(await File(vaultPath).readAsBytes(), [9]);
+    expect(s.version, 5);
+  });
+
+  test('synchro auto désactivée → pas de sync immédiat à l’ouverture',
+      () async {
+    final s = makeService();
+    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    state['pulls'] = 0;
+    await s.setAutoSync(false, 5);
+    await prefs.setInt('sync.timestamp', 1000);
+    state['vault'] = {
+      'blob': base64.encode([9]),
+      'version': 5,
+      'timestamp': 2000,
+      'checksum': 'x',
+    };
+    s.setVaultUnlocked(true);
+    await pumpEventQueue();
+    // Pas de sync automatique : le serveur n'a pas été tiré.
+    expect(state['pulls'], 0);
+  });
+
+  test('coffre verrouillé → pas de sync automatique (invariant)', () async {
+    final s = makeService();
+    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    state['pulls'] = 0;
+    await prefs.setInt('sync.timestamp', 1000);
+    state['vault'] = {
+      'blob': base64.encode([9]),
+      'version': 5,
+      'timestamp': 2000,
+      'checksum': 'x',
+    };
+    // Le coffre reste verrouillé : la synchro automatique (minuterie + retour
+    // au premier plan) est inerte tant que le coffre n'est pas ouvert — aucun
+    // pull n'a lieu de lui-même.
+    await pumpEventQueue();
+    expect(state['pulls'], 0);
+    // Déverrouiller puis reverrouiller : le sync a lieu à l'ouverture, pas
+    // pendant le verrouillage.
+    s.setVaultUnlocked(true);
+    await pumpEventQueue();
+    expect(state['pulls'], 1);
+    s.setVaultUnlocked(false);
+    state['pulls'] = 0;
+    await pumpEventQueue();
+    expect(state['pulls'], 0);
   });
 }

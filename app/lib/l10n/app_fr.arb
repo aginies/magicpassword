@@ -252,6 +252,8 @@
   "syncConnected": "Connecté au serveur",
   "syncServerNewer": "Le serveur a des données plus récentes",
   "syncNow": "Synchroniser maintenant",
+  "syncAuto": "Synchro automatique",
+  "syncAutoInterval": "Intervalle de synchro",
   "syncInProgress": "Synchronisation en cours…",
   "syncPulledNewer": "Coffre mis à jour depuis le serveur",
   "syncUpToDate": "Coffre déjà à jour",
