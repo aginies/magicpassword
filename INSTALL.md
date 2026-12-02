@@ -62,18 +62,14 @@ sudo systemd-analyze verify /etc/systemd/system/magicpassword-sync.service
 
 The database lives in `/var/lib/magicpassword/` (created by systemd, mode
 `0700`, owned by `magicpassword`). To change the port, the database path or
-the stale-days value, do **not** edit the unit — add a drop-in
-(`sudo systemctl edit magicpassword-sync`):
+`STALE_DAYS`, do **not** edit the unit — drop a local override:
 
-```ini
-[Service]
-ExecStart=
-ExecStart=/usr/local/bin/magicpassword-sync-server --port 9000 \
-    --db /var/lib/magicpassword/magicpassword_server.db --stale-days 0
+```sh
+# /etc/default/magicpassword-sync
+PORT=9000
+DB_PATH=/var/lib/magicpassword/magicpassword_server.db
+STALE_DAYS=0
 ```
-
-(the empty `ExecStart=` flushes the unit's command before the new one is set),
-then `sudo systemctl daemon-reload && sudo systemctl restart magicpassword-sync`.
 
 Back up that directory (stop the service first, or use SQLite's `.backup`) — it
 holds every account and every encrypted vault.
