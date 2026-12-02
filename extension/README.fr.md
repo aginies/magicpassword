@@ -62,9 +62,12 @@ widget dans `src/content.ts`. Rien n'est rempli sans un clic — ou sans l'optio
 ci-dessous.
 
 - **Badge** : affiché seulement si la page contient un `input[type="password"]`,
-  en bas à droite, dans un **Shadow DOM fermé** (le CSS de la page ne peut ni le
-  restyler ni le masquer). Revérifié à chaque mutation du DOM, au plus toutes les
-  150 ms : les connexions de SPA sont couvertes.
+  ou un champ d'identifiant seul (`autocomplete="username"`, première étape
+  d'une connexion en deux temps — Google, Microsoft, Dealabs…), en bas à droite,
+  dans un **Shadow DOM fermé** (le CSS de la page ne peut ni le restyler ni le
+  masquer). Revérifié à chaque mutation du DOM, au plus toutes les 150 ms : les
+  connexions de SPA sont couvertes. Un champ de newsletter (`type="email"`,
+  `autocomplete="email"`) ne déclenche rien.
 - **Panneau** : d'abord les entrées dont l'URL correspond à la page
   (`matchesUrl()` : même hôte, plus le préfixe de chemin si l'entrée a un
   chemin ; une entrée `https` ne correspond jamais à une page `http` — pas de
@@ -79,6 +82,12 @@ ci-dessous.
   que les deux champs sont vides, le formulaire est rempli une fois et le badge
   affiche *« Rempli »*. Une tentative par URL : une SPA qui passe de « / » à
   « /login » retente, mais la même page n'est jamais remplie deux fois.
+- **Connexions en deux temps** (e-mail, puis mot de passe) : sur une étape qui
+  n'a qu'un identifiant, seul celui-ci est rempli (badge *« Rempli »*) ; quand le
+  champ mot de passe apparaît, une nouvelle tentative le remplit. Seuls les
+  champs vides sont écrits, donc une saisie en cours n'est jamais écrasée — et
+  si l'identifiant affiché diffère de celui de l'entrée, rien n'est fait :
+  remplir le mot de passe d'un autre compte ne ferait qu'échouer la connexion.
 - **Raccourci clavier** `Ctrl+Shift+L` / `Cmd+Shift+L`
   (`commands.fill-last-used`) : remplit avec la dernière entrée utilisée
   (`lastUsed` dans `storage.local`). Il ne se déclenche que si l'URL de l'onglet
@@ -111,7 +120,8 @@ npm run typecheck    # tsc (src + tests)
 `shouldAutofill`) et le câblage lu dans les sources ;
 `test/content_dom.test.ts` exécute le **vrai bundle esbuild** de `content.ts`
 dans un DOM (`linkedom`) avec des stubs de `browser.*` — badge, filtrage du
-panneau, remplissage, protection de la saisie en cours, `FILL_ENTRY`.
+panneau, remplissage, protection de la saisie en cours, connexion en deux temps
+(identifiant puis mot de passe), `FILL_ENTRY`.
 `linkedom` est une dépendance de développement, jamais livrée dans `dist/`.
 
 ### Traductions

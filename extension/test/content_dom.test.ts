@@ -56,6 +56,33 @@ const LOGIN_HTML = `<!DOCTYPE html><html><body>
   </form>
 </body></html>`;
 
+/** Étape 1 d'une connexion en deux temps : identifiant seul, pas de mot de passe. */
+const LOGIN_STEP1_HTML = `<!DOCTYPE html><html><body>
+  <section class="popover--visible">
+    <h2>Connexion ou inscription</h2>
+    <input type="email" name="identity" autocomplete="username" placeholder="dealabs@exemple.fr">
+    <button type="submit">Continuer</button>
+  </section>
+</body></html>`;
+
+/** Formulaire d'inscription : `autocomplete=email`, pas un identifiant de connexion. */
+const NEWSLETTER_HTML = `<!DOCTYPE html><html><body>
+  <form>
+    <input type="email" name="email" autocomplete="email" placeholder="vous@exemple.fr">
+    <button type="submit">S’inscrire</button>
+  </form>
+</body></html>`;
+
+const DEALABS_ENTRY: KdbxEntry = {
+  title: 'Dealabs',
+  username: 'moi@example.com',
+  password: 's3cr3t!',
+  url: 'https://www.dealabs.com',
+  notes: '',
+  tags: '',
+  groupPath: '',
+};
+
 /**
  * Stub d'API asynchrone compatible avec le polyfill (qui peut passer un
  * callback) et avec l'usage direct en Promesses.
@@ -79,6 +106,8 @@ interface Env {
   listeners: Array<(msg: unknown) => Promise<unknown> | undefined>;
   shadowRoots: any[];
   run(): void;
+  /** Déclenche les `MutationObserver` enregistrés (simule un changement de DOM). */
+  pokeMutation(): void;
 }
 
 /** Construit un contexte d'exécution « content script » pour un cas donné. */
@@ -95,6 +124,8 @@ function makeEnv(opts: {
   /** Bundle `src/content.ts` en IIFE (en mémoire, comme le build réel). */
   const listeners: Array<(msg: unknown) => Promise<unknown> | undefined> = [];
   const shadowRoots: any[] = [];
+  /** Callbacks des `MutationObserver` : rejouables pour simuler un DOM qui bouge. */
+  const observers: Array<() => void> = [];
 
   // `attachShadow({mode:'closed'})` n'est pas inspectable : on force `open`.
   const proto = document.createElement('div').constructor.prototype;
@@ -153,6 +184,9 @@ function makeEnv(opts: {
     document,
     listeners,
     shadowRoots,
+    pokeMutation(): void {
+      for (const fire of observers) fire();
+    },
     run(): void {
       const sandbox: Record<string, unknown> = {
         window: windowStub,
@@ -165,7 +199,13 @@ function makeEnv(opts: {
         location: { href: opts.pageUrl },
         navigator: { userAgent: 'node' },
         MutationObserver: class {
-          observe(): void {}
+          private readonly cb: () => void;
+          constructor(cb: () => void) {
+            this.cb = cb;
+          }
+          observe(): void {
+            observers.push(this.cb);
+          }
           disconnect(): void {}
         },
         setTimeout,
@@ -372,6 +412,132 @@ async function main(): Promise<void> {
       'FILL_ENTRY refuse une entrée d’un autre site',
       res?.filled === false && pass.value === '',
       JSON.stringify(res),
+    );
+  }
+
+  // ── 6. Étape « identifiant seul » (connexion en deux temps) ──────────────
+  // Beaucoup de sites (Google, Microsoft, Dealabs…) n'affichent d'abord qu'un
+  // champ e-mail, le mot de passe venant à l'étape suivante : sans champ
+  // `type=password` le badge restait invisible et rien n'était rempli.
+  console.log('étape identifiant seul (deux temps) :');
+  {
+    const env = makeEnv({
+      html: LOGIN_STEP1_HTML,
+      pageUrl: 'https://www.dealabs.com/',
+      entries: [DEALABS_ENTRY],
+      autofill: true,
+    });
+    env.run();
+    await tick();
+
+    const user = env.document.querySelector('input[name=identity]');
+    check(
+      'identifiant rempli sans champ mot de passe',
+      user.value === 'moi@example.com',
+      `value=${JSON.stringify(user.value)}`,
+    );
+    const host = env.document.querySelector('mp-autofill-host');
+    check('badge monté', !!host && host.style.display === 'block');
+
+    // Le mot de passe apparaît (même URL) : l'observation du DOM relance le
+    // remplissage, qui complète cette fois le champ mot de passe.
+    const pass = env.document.createElement('input');
+    pass.setAttribute('type', 'password');
+    pass.setAttribute('name', 'password');
+    env.document.body.appendChild(pass);
+    env.pokeMutation();
+    await new Promise((r) => setTimeout(r, 300));
+    check(
+      'mot de passe rempli à l’étape suivante',
+      pass.value === 's3cr3t!',
+      `value=${JSON.stringify(pass.value)}`,
+    );
+    check(
+      'identifiant non écrasé à la seconde étape',
+      user.value === 'moi@example.com',
+      `value=${JSON.stringify(user.value)}`,
+    );
+
+    // Le champ identifiant vidé par la page n'est pas re-rempli en boucle.
+  }
+
+  // ── 6b. Pas de re-remplissage en boucle de l'identifiant seul ────────────
+  console.log('identifiant seul, champ vidé par la page :');
+  {
+    const env = makeEnv({
+      html: LOGIN_STEP1_HTML,
+      pageUrl: 'https://www.dealabs.com/',
+      entries: [DEALABS_ENTRY],
+      autofill: true,
+    });
+    env.run();
+    await tick();
+    const user = env.document.querySelector('input[name=identity]');
+    check('premier remplissage', user.value === 'moi@example.com', `value=${JSON.stringify(user.value)}`);
+    user.value = '';
+    env.pokeMutation();
+    await new Promise((r) => setTimeout(r, 300));
+    check('pas de re-remplissage en boucle', user.value === '', `value=${JSON.stringify(user.value)}`);
+  }
+
+  // ── 7. Newsletter : `autocomplete=email` ne déclenche rien ────────────────
+  console.log('formulaire d’inscription (faux positif) :');
+  {
+    const env = makeEnv({
+      html: NEWSLETTER_HTML,
+      pageUrl: 'https://www.dealabs.com/',
+      entries: [DEALABS_ENTRY],
+      autofill: true,
+    });
+    env.run();
+    await tick();
+
+    const mail = env.document.querySelector('input[name=email]');
+    check('rien n’est rempli', mail.value === '', `value=${JSON.stringify(mail.value)}`);
+    const host = env.document.querySelector('mp-autofill-host');
+    check('aucun badge', !host || host.style.display === 'none', `display=${host?.style?.display}`);
+  }
+
+  // ── 8. Identifiant déjà saisi par l'utilisateur : jamais écrasé ───────────
+  console.log('identifiant déjà saisi :');
+  {
+    const env = makeEnv({
+      html: LOGIN_STEP1_HTML.replace('name="identity"', 'name="identity" value="tapé-main"'),
+      pageUrl: 'https://www.dealabs.com/',
+      entries: [DEALABS_ENTRY],
+      autofill: true,
+    });
+    env.run();
+    await tick();
+
+    const user = env.document.querySelector('input[name=identity]');
+    check('saisie préservée', user.value === 'tapé-main', `value=${JSON.stringify(user.value)}`);
+  }
+
+  // ── 9. Étape identifiant seul, remplissage manuel via le badge ────────────
+  console.log('étape identifiant seul, remplissage manuel :');
+  {
+    const env = makeEnv({
+      html: LOGIN_STEP1_HTML,
+      pageUrl: 'https://www.dealabs.com/',
+      entries: [DEALABS_ENTRY],
+      autofill: false,
+    });
+    env.run();
+    await tick();
+
+    const shadow = env.shadowRoots[0];
+    click(env, shadow.querySelector('.badge'));
+    await tick();
+    const items = shadow.querySelectorAll('.panel .item');
+    check('le panneau liste l’entrée correspondante', items.length === 1, `items=${items.length}`);
+    click(env, items[0]);
+    await tick();
+    const user = env.document.querySelector('input[name=identity]');
+    check(
+      'clic sur l’entrée → identifiant rempli',
+      user.value === 'moi@example.com',
+      `value=${JSON.stringify(user.value)}`,
     );
   }
 

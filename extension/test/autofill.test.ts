@@ -248,6 +248,16 @@ const wiring: Array<[boolean, string, string]> = [
     'content : lit le réglage autofillOnLoad',
     'content.ts ignore le réglage autofillOnLoad',
   ],
+  [
+    /findIdentifierField/.test(content) && /tokens\.includes\('username'\)/.test(content),
+    'content : détecte une étape « identifiant seul » (autocomplete=username)',
+    'content.ts ne détecte pas les connexions en deux temps → aucun badge sur ces pages',
+  ],
+  [
+    /fillForm\(entry, true\)/.test(content),
+    'content : remplissage automatique sans écrasement (seuls les champs vides)',
+    'content.ts remplit automatiquement par-dessus un champ déjà renseigné',
+  ],
 ];
 
 for (const [condition, success, failure] of wiring) {

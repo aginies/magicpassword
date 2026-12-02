@@ -1,7 +1,9 @@
 /**
  * Content script : détection des formulaires de connexion + remplissage.
  *
- * - Cherche un champ `input[type=password]` (+ un champ utilisateur proche).
+ * - Cherche un champ `input[type=password]` (+ un champ utilisateur proche),
+ *   ou, à défaut, un champ « identifiant seul » (étape 1 d'une connexion en
+ *   deux temps : le mot de passe n'est pas encore dans le DOM).
  * - Affiche un badge flottant (Shadow DOM, isolé du CSS de la page).
  * - Sur clic : liste d'abord les entrées du coffre dont l'URL correspond à la
  *   page, les autres derrière « Afficher toutes les entrées », puis remplit le
@@ -77,6 +79,12 @@ let isPrimaryFrame = IS_TOP_FRAME;
 let autofillEnabled = false;
 /** URL déjà traitée par le remplissage automatique (une tentative par URL). */
 let autofillTriedFor: string | null = null;
+/**
+ * URL dont l'identifiant a déjà été rempli lors d'une étape « identifiant
+ * seul ». Distinct de [autofillTriedFor] : cette étape n'est pas terminale, le
+ * mot de passe apparaîtra plus loin dans le même document.
+ */
+let usernameFilledFor: string | null = null;
 let autofillInFlight = false;
 let autofillRetryAfter = 0;
 
@@ -84,7 +92,8 @@ let autofillRetryAfter = 0;
 
 interface LoginForm {
   user: HTMLInputElement | null;
-  pass: HTMLInputElement;
+  /** `null` = étape « identifiant seul » : le mot de passe n'est pas encore là. */
+  pass: HTMLInputElement | null;
 }
 
 /** Trouve le champ utilisateur le plus proche d'un champ mot de passe. */
@@ -121,15 +130,68 @@ function findUsernameField(pass: HTMLInputElement): HTMLInputElement | null {
   return closest ?? prev[0] ?? null;
 }
 
-function findLoginForm(): LoginForm | null {
-  const pass = document.querySelector<HTMLInputElement>('input[type="password"]');
-  if (!pass) return null;
-  return { user: findUsernameField(pass), pass };
+/** Types de champ pouvant porter un identifiant de connexion. */
+const IDENTIFIER_TYPES = ['text', 'email', 'tel', ''];
+
+/**
+ * Champ « identifiant seul » : première étape d'une connexion en deux temps
+ * (e-mail puis mot de passe — Google, Microsoft, Dealabs, beaucoup de modales
+ * de connexion). Aucun `input[type=password]` n'existe encore à ce moment, donc
+ * le badge resterait invisible et le remplissage automatique sans cible.
+ *
+ * Critère volontairement étroit : l'attribut `autocomplete` doit contenir le
+ * mot-clé `username`, que les sites ne posent que sur un champ d'identifiant de
+ * connexion. Un champ d'inscription à une newsletter (`type=email`,
+ * `autocomplete=email`) ne déclenche donc rien : ni badge, ni remplissage.
+ */
+function findIdentifierField(): HTMLInputElement | null {
+  const inputs = Array.from(document.querySelectorAll<HTMLInputElement>('input'));
+  for (const el of inputs) {
+    if (['password', 'hidden'].includes((el.type || '').toLowerCase())) continue;
+    if (!IDENTIFIER_TYPES.includes((el.type || 'text').toLowerCase())) continue;
+    if (el.readOnly || el.disabled) continue;
+    const tokens = (el.getAttribute('autocomplete') ?? '').toLowerCase().split(/\s+/);
+    if (tokens.includes('username')) return el;
+  }
+  return null;
 }
 
-/** Les deux champs sont encore vides (rien saisi par l'utilisateur). */
-function isFormEmpty(form: LoginForm): boolean {
-  return !form.pass.value && (!form.user || !form.user.value);
+function findLoginForm(): LoginForm | null {
+  const pass = document.querySelector<HTMLInputElement>('input[type="password"]');
+  if (pass) return { user: findUsernameField(pass), pass };
+  // Étape « identifiant seul » : on ne remplit que le champ utilisateur.
+  const user = findIdentifierField();
+  return user ? { user, pass: null } : null;
+}
+
+/** Champs que le remplissage automatique peut écrire sans rien écraser. */
+interface FillTargets {
+  user: boolean;
+  pass: boolean;
+}
+
+const NO_TARGET: FillTargets = { user: false, pass: false };
+
+/**
+ * Que peut-on écrire sans écraser une saisie ?
+ *
+ * - champ mot de passe présent : c'est lui la cible, et il n'est jamais
+ *   écrasé ; l'identifiant n'est complété que s'il est vide **ou** s'il porte
+ *   déjà l'identifiant de cette entrée (notre propre remplissage de l'étape 1,
+ *   ou la même valeur tapée par l'utilisateur) ;
+ * - pas de mot de passe (étape « identifiant seul ») : uniquement si le champ
+ *   est vide.
+ */
+function fillTargets(form: LoginForm, entry: KdbxEntry | null): FillTargets {
+  if (!entry) return NO_TARGET;
+  if (form.pass) {
+    if (form.pass.value) return NO_TARGET; // jamais par-dessus une saisie
+    if (!form.user) return { user: false, pass: true };
+    if (!form.user.value) return { user: true, pass: true };
+    // Le champ identifiant est déjà rempli : seulement s'il correspond à l'entrée.
+    return form.user.value === entry.username ? { user: false, pass: true } : NO_TARGET;
+  }
+  return { user: !!form.user && !form.user.value, pass: false };
 }
 
 // ─── UI (Shadow DOM) ─────────────────────────────────────────────────────────
@@ -286,14 +348,24 @@ function setField(el: HTMLInputElement, value: string): void {
   el.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
-/** Remplit le formulaire. Renvoie `false` si aucun formulaire n'est présent. */
-function fillForm(entry: KdbxEntry): boolean {
+/**
+ * Remplit le formulaire. Renvoie `false` si aucun formulaire n'est présent.
+ *
+ * `onlyEmpty` : mode remplissage automatique — chaque champ déjà renseigné est
+ * laissé tel quel. Le clic sur une entrée (choix explicite) écrase au contraire
+ * ce qui est là, comme avant.
+ */
+function fillForm(entry: KdbxEntry, onlyEmpty = false): boolean {
   // Re-détecte le formulaire au moment du remplissage (SPA : la page peut
   // avoir changé depuis l'affichage du badge).
   const form = findLoginForm() ?? currentForm;
   if (!form) return false;
-  if (entry.username && form.user) setField(form.user, entry.username);
-  setField(form.pass, entry.password);
+  if (entry.username && form.user && (!onlyEmpty || !form.user.value)) {
+    setField(form.user, entry.username);
+  }
+  if (form.pass && (!onlyEmpty || !form.pass.value)) {
+    setField(form.pass, entry.password);
+  }
   hidePanel();
   // Retient l'entrée utilisée pour le raccourci clavier (URL + identifiant
   // seulement : le mot de passe ne quitte jamais le background).
@@ -359,6 +431,7 @@ browser.storage.onChanged.addListener((changes, area) => {
   autofillEnabled = changes[AUTOFILL_KEY]?.newValue === true;
   if (autofillEnabled) {
     autofillTriedFor = null;
+    usernameFilledFor = null;
     void tryAutofill();
   }
 });
@@ -369,6 +442,11 @@ browser.storage.onChanged.addListener((changes, area) => {
  * déclenche une nouvelle tentative, la même page n'est jamais remplie deux
  * fois. Tant que le coffre est verrouillé on retente au plus toutes les 5 s
  * (l'utilisateur peut le déverrouiller sans recharger la page).
+ *
+ * Cas « identifiant seul » (connexion en deux temps) : l'identifiant est rempli
+ * une fois, sans marquer l'URL comme traitée — quand le champ mot de passe
+ * apparaît, l'observation du DOM relance `tryAutofill` et le mot de passe est
+ * rempli à son tour.
  */
 async function tryAutofill(): Promise<void> {
   if (autofillInFlight) return;
@@ -378,7 +456,13 @@ async function tryAutofill(): Promise<void> {
   if (autofillTriedFor === PAGE_URL) return;
 
   const form = findLoginForm();
-  if (!form || !isFormEmpty(form)) return; // ne jamais écraser une saisie
+  // Garde-fou bon marché avant l'IPC : rien de vide → rien à remplir (une
+  // saisie en cours n'est jamais écrasée).
+  if (!form || (form.pass ? !!form.pass.value : !!form.user?.value)) return;
+  // Étape « identifiant seul » déjà servie pour cette URL : on attend que le
+  // champ mot de passe apparaisse (pas de re-remplissage si la page vide le
+  // champ, sinon on se battrait avec le site).
+  if (!form.pass && usernameFilledFor === PAGE_URL) return;
 
   autofillInFlight = true;
   try {
@@ -395,17 +479,30 @@ async function tryAutofill(): Promise<void> {
     }
 
     const stillThere = findLoginForm();
+    const entry = pickAutofill(resp.entries, PAGE_URL);
+    const targets = stillThere ? fillTargets(stillThere, entry) : NO_TARGET;
     const ctx = {
       enabled: autofillEnabled,
       primaryFrame: isPrimaryFrame,
       alreadyFilled: false,
-      fieldsEmpty: !!stillThere && isFormEmpty(stillThere),
-      entry: pickAutofill(resp.entries, PAGE_URL),
+      fieldsEmpty: targets.user || targets.pass,
+      entry,
     };
-    autofillTriedFor = PAGE_URL; // une seule tentative par URL
-    if (ctx.entry && shouldAutofill(ctx)) {
-      fillForm(ctx.entry);
-      flashFilled();
+    if (!entry || !shouldAutofill(ctx)) {
+      // Rien à remplir (aucune correspondance, ou saisie en cours : identifiant
+      // déjà renseigné différemment) : terminal, sinon chaque mutation du DOM
+      // relancerait un GET_ENTRIES.
+      autofillTriedFor = PAGE_URL;
+      return;
+    }
+    fillForm(entry, true);
+    flashFilled();
+    if (stillThere?.pass) {
+      autofillTriedFor = PAGE_URL; // terminé : mot de passe rempli
+    } else {
+      // Identifiant seul : une nouvelle tentative aura lieu quand le mot de
+      // passe apparaîtra, plus loin dans la même page.
+      usernameFilledFor = PAGE_URL;
     }
   } finally {
     autofillInFlight = false;
