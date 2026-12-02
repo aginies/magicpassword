@@ -30,10 +30,10 @@
     "message": "Suchen (Titel, Benutzer, URL)…"
   },
   "rememberVault": {
-    "message": "Diesen Tresor merken (Datei + Passwort)"
+    "message": "Tresordatei merken (niemals das Passwort)"
   },
   "rememberWarning": {
-    "message": "⚠️ Die Datei und das Passwort werden lokal im Browser gespeichert. Nur auf einem persönlichen Gerät aktivieren."
+    "message": "⚠️ Nur eine Kopie der verschlüsselten Datei wird lokal gespeichert. Das Master-Passwort wird nie gespeichert: Es wird bei jedem Öffnen erneut abgefragt."
   },
   "unlockVault": {
     "message": "🔓 Entsperren"
@@ -42,7 +42,7 @@
     "message": "Diesen Tresor vergessen"
   },
   "rememberedHint": {
-    "message": "Gemerkter Tresor — ein Klick zum Wiederöffnen."
+    "message": "Datei gemerkt — Master-Passwort eingeben, um erneut zu öffnen."
   },
   "openVaultWindow": {
     "message": "🔓 Tresor öffnen…"
@@ -186,8 +186,8 @@
   "favorite": {
     "message": "Favorit"
   },
-  "totpSection": {
-    "message": "2FA-Codes"
+  "favorites": {
+    "message": "Favoriten"
   },
   "totpCopy": {
     "message": "Code kopieren"
@@ -206,5 +206,8 @@
   },
   "badgeDragHint": {
     "message": "Ziehen zum Verschieben · Doppelklick zum Zurücksetzen"
+  },
+  "clipboardHint": {
+    "message": "🧹 Die Zwischenablage wird 45 Sekunden nach dem Kopieren eines Passworts oder Codes geleert."
   }
 }

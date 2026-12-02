@@ -4,9 +4,11 @@ Password manager extension that **reads MagicPassword vaults** (`.mpvault` files
 produced by the Flutter app) and **autofills** them on web pages.
 
 The code is **cross-browser** thanks to `webextension-polyfill` (Promise-based
-`browser.*` API): the same JS bundle runs in Chrome and Firefox, and the manifest
-declares both `background.scripts` (Firefox) and `background.service_worker`
-(Chrome), as recommended by MDN.
+`browser.*` API): the same JS bundle runs in Chrome and Firefox. The source
+manifest declares both `background.scripts` (Firefox) and
+`background.service_worker` (Chrome), as recommended by MDN; the build copies
+a **per-browser manifest** into `dist/` (`--firefox` strips the Chrome-only
+`offscreen` permission and `service_worker`, which Firefox warns about).
 
 **English** · [Français](README.fr.md)
 
@@ -27,12 +29,21 @@ declares both `background.scripts` (Firefox) and `background.service_worker`
 
 - **Background** (service worker): the only place that opens the vault and holds
   the decrypted entries. They live in `chrome.storage.session` (memory, purged
-  when the browser closes) with a **5 min auto-lock** after inactivity. The
-  master password is **never persisted**.
+  when the browser closes) with a **5 min auto-lock** after user inactivity,
+  enforced by a `vault-lock` alarm (survives service-worker restarts; passive
+  page activity never extends it). The master password is **never persisted**.
+  `GET_ENTRIES` from a content script is **filtered on the sender frame's URL**
+  (`sender.url`): a page only ever receives its own entries passively; the full
+  list requires an explicit user action (`GET_ALL_ENTRIES`: “show all entries”
+  or search in the panel). The fill shortcut broadcasts a secret-free offer
+  (`FILL_OFFER`) and sends the entry only to the frame that accepts it, after
+  re-validating that frame's URL.
 - **Popup**: the toolbar popup cannot use a file picker (the browser closes the
   popup as soon as the native dialog takes focus, so the chosen file is lost).
-  It therefore only unlocks a remembered vault in one click, opens the window
-  below, and browses/searches entries with copy of username/password.
+  It therefore only unlocks a remembered vault (file copy kept, master password
+  re-typed), opens the window below, and browses/searches entries with copy of
+  username/password. Copied secrets are cleared from the clipboard after 45 s
+  (alarm + offscreen document on Chrome, background page on Firefox).
 - **Unlock window** (`popup.html?view=window`, same document, opened with
   `windows.create({type: 'popup'})`): the file picker + master password form.
   Picking the `.mpvault` file happens there, where nothing closes under the
@@ -138,8 +149,9 @@ below.
 
 ```bash
 npm install
-npm run build        # → dist/ (manifest + scripts + _locales + icons)
-npm run watch        # continuous build
+npm run build        # → dist/ for Chrome (manifest + scripts + _locales + icons)
+npm run build:firefox # → dist/ for Firefox (manifest without Chrome-only keys)
+npm run watch        # continuous build (Chrome; watch:firefox for Firefox)
 npm run icons        # resize the app icon (../icon.png) → icon-{16,32,48,128}.png
 npm test             # url_match + totp + search + autofill + content DOM + i18n + interop
 npm run typecheck    # tsc (src + tests)
@@ -208,11 +220,21 @@ property or method. Two mechanisms cover it:
 `welcome.html` bundled (`welcome.js`) and copied to `dist/`, opened on install
 only, and every `data-i18n` key of the page translated in all locales.
 
-### Known lint warning
+### Per-browser manifest & lint
 
-`npm run lint:firefox` reports one warning, `BACKGROUND_SERVICE_WORKER_IGNORED`:
-`background.service_worker` is a Chrome key that **Firefox ignores** — on
-purpose, and `background.scripts` provides the Firefox behaviour. Errors: 0.
+The source `manifest.json` declares both worlds, but each browser warns about
+the other's keys: Firefox rejects the Chrome-only `offscreen` permission
+(clipboard clearing without focus) and ignores `background.service_worker`.
+The build therefore filters the manifest copied into `dist/`:
+
+- `node esbuild.config.mjs` (default, Chrome): manifest as-is — Chrome ≥ 121
+  silently ignores `background.scripts`.
+- `node esbuild.config.mjs --firefox`: removes `offscreen` and
+  `background.service_worker`. Firefox clears the clipboard from its
+  background page instead (no offscreen API needed).
+
+`npm run lint:firefox` builds the Firefox flavour first, then lints:
+**0 errors, 0 warnings**.
 
 ### Packaging for the stores
 
@@ -228,7 +250,7 @@ Packages are generated in production mode (no sourcemaps) and versioned from
 
 ## Load the extension (developer mode)
 
-1. `npm run build` (generates `dist/`)
+1. `npm run build` (Chrome) or `npm run build:firefox` (Firefox) — generates `dist/`
 
 **Chrome**
 2. Open `chrome://extensions` → enable **Developer mode**.
@@ -241,15 +263,23 @@ Packages are generated in production mode (no sourcemaps) and versioned from
    package as `.xpi` via `web-ext build`.)
 
 4. Click the extension icon → **“Open a vault…”** opens a small window where you
-   pick the `.mpvault` file and type the password (tick “Remember this vault” to
-   get one-click unlocking from the popup afterwards).
+   pick the `.mpvault` file and type the password (tick “Remember the vault
+   file” to skip the file picker afterwards — the master password is still
+   asked every time; it is never stored).
 
 ## Security
 
 - The master password is used once to open the envelope, then discarded (not
-  stored, not logged).
+  stored, not logged). “Remember” keeps only a copy of the **encrypted file**;
+  passwords persisted by versions ≤ 0.6 are wiped on update.
 - Decrypted entries live in `chrome.storage.session` (memory only) and are
-  locked after 5 min of inactivity or via the "Lock" button.
+  locked after 5 min of user inactivity (alarm-enforced) or via the "Lock"
+  button. Passive page activity (DOM mutations) never extends the unlock.
+- Minimal exposure: a content script only receives entries matching its own
+  frame URL; the full vault travels only on explicit user action, and the fill
+  shortcut sends the password to a single validated frame — never broadcast to
+  third-party iframes.
+- Copied passwords / TOTP codes are cleared from the clipboard after 45 s.
 - Autofill happens locally in the page; entries only travel between the
   extension and itself (`chrome.runtime`), never over the network.
 - No field the user cannot see (`display:none`, `opacity:0`, off-screen,

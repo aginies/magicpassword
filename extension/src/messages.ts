@@ -30,9 +30,27 @@ export interface GetStateMsg {
   type: 'GET_STATE';
 }
 
-/** Toutes les entrées (pour le popup et le remplissage). */
+/**
+ * Entrées du coffre ouvert.
+ *
+ * Réponse **filtrée par le background** selon l'expéditeur :
+ * - popup / fenêtre (pas de `sender.tab`) : toutes les entrées ;
+ * - content script (`sender.tab` présent) : uniquement les entrées dont l'URL
+ *   correspond à `sender.url` — l'URL de la frame émettrice, jamais celle de
+ *   la page hôte. Une page (ou une iframe tierce) ne reçoit donc passivement
+ *   que ce qui la concerne ; le reste du coffre n'est jamais transmis sans
+ *   action explicite de l'utilisateur (voir [GetAllEntriesMsg]).
+ */
 export interface GetEntriesMsg {
   type: 'GET_ENTRIES';
+}
+/**
+ * Toutes les entrées, sur **action explicite** de l'utilisateur uniquement :
+ * clic sur « Afficher toutes les entrées » ou recherche dans le panneau.
+ * Même réponse que [GetEntriesMsg], sans filtrage.
+ */
+export interface GetAllEntriesMsg {
+  type: 'GET_ALL_ENTRIES';
 }
 /**
  * Mémorise la dernière entrée réellement utilisée (raccourci clavier).
@@ -62,13 +80,38 @@ export interface LockMsg {
   type: 'LOCK';
 }
 
+/**
+ * Réponse d'une frame à [FillOfferMsg] : « je suis la frame principale, j'ai
+ * un formulaire, envoie-moi l'entrée ».
+ *
+ * Le background identifie la frame par `sender.frameId` et **revalide**
+ * `sender.url` contre l'URL de l'entrée avant d'envoyer le mot de passe, ciblé
+ * sur cette seule frame. Le nonce lie la réponse à l'offre en cours (usage
+ * unique, expiration courte).
+ */
+export interface FillAcceptMsg {
+  type: 'FILL_ACCEPT';
+  nonce: string;
+}
+
+/**
+ * Un secret (mot de passe, code TOTP) vient d'être copié dans le
+ * presse-papiers : le background programme son effacement différé.
+ */
+export interface ClipboardCopiedMsg {
+  type: 'CLIPBOARD_COPIED';
+}
+
 export type RequestMsg =
   | OpenVaultMsg
   | GetStateMsg
   | GetEntriesMsg
+  | GetAllEntriesMsg
   | NoteUsedMsg
   | TopFrameHasFormMsg
-  | LockMsg;
+  | LockMsg
+  | FillAcceptMsg
+  | ClipboardCopiedMsg;
 
 // ─── Messages background → content script ────────────────────────────────────
 
@@ -80,15 +123,37 @@ export interface PingFormMsg {
 /**
  * Remplissage demandé par le background (raccourci clavier).
  *
- * Diffusé à toutes les frames de l'onglet ; seule la frame principale remplit
- * (voir `isPrimaryFrame` dans `content.ts`).
+ * Envoyé **à une seule frame** — celle qui a répondu [FillAcceptMsg] — après
+ * revalidation de son URL côté background. Le content script revérifie en
+ * plus `isPrimaryFrame` et la correspondance d'URL (défense en profondeur).
  */
 export interface FillEntryMsg {
   type: 'FILL_ENTRY';
   entry: KdbxEntry;
 }
 
-export type ContentMsg = PingFormMsg | FillEntryMsg;
+/**
+ * Offre de remplissage (raccourci clavier), diffusée à toutes les frames :
+ * **ne contient aucun secret** (juste un nonce). Seule la frame principale
+ * avec un formulaire y répond ([FillAcceptMsg]) ; le background lui envoie
+ * alors l'entrée, ciblée. Évite de diffuser le mot de passe aux iframes
+ * tierces qui n'en ont rien à faire.
+ */
+export interface FillOfferMsg {
+  type: 'FILL_OFFER';
+  nonce: string;
+}
+
+export type ContentMsg = PingFormMsg | FillEntryMsg | FillOfferMsg;
+
+/**
+ * Message background → document offscreen (Chrome) : effacer le
+ * presse-papiers. Canal séparé du protocole extension (le document offscreen
+ * n'a accès qu'à `chrome.runtime`).
+ */
+export interface ClearClipboardMsg {
+  type: 'CLEAR_CLIPBOARD';
+}
 
 // ─── Réponses ────────────────────────────────────────────────────────────────
 
@@ -107,14 +172,22 @@ export interface GetStateResponse {
 
 export interface GetEntriesResponse {
   /**
-   * Entrées du coffre ouvert.
+   * Entrées du coffre ouvert — filtrées par `sender.url` pour un content
+   * script (voir [GetEntriesMsg]), complètes pour le popup ou sur
+   * [GetAllEntriesMsg].
    *
-   * Pas d'URL de page dans la réponse : chaque frame fait la correspondance
-   * avec **sa** propre URL (voir `PAGE_URL` dans `content.ts`). Renvoyer l'URL de
-   * l'onglet amènerait une iframe tierce à se servir dans les identifiants du
-   * site qui l'héberge.
+   * Pas d'URL de page dans la réponse : le background filtre sur l'URL de la
+   * frame émettrice (`sender.url`) et chaque frame revérifie avec **sa** propre
+   * URL (voir `PAGE_URL` dans `content.ts`). Renvoyer l'URL de l'onglet amènerait
+   * une iframe tierce à se servir dans les identifiants du site qui l'héberge.
    */
   entries: KdbxEntry[];
+  /**
+   * Nombre d'entrées **non** correspondantes, non incluses dans `entries`
+   * (réponse filtrée d'un content script). Sert au bouton « Afficher toutes
+   * les entrées (N) » sans exposer les entrées elles-mêmes.
+   */
+  othersCount?: number;
 }
 
 /** Réponse à [TopFrameHasFormMsg]. */
@@ -122,13 +195,19 @@ export interface TopFrameHasFormResponse {
   hasForm: boolean;
 }
 
-/** Réponse à [PingFormMsg] / [FillEntryMsg]. */
+/** Réponse à [PingFormMsg] / [FillEntryMsg] / [FillOfferMsg]. */
 export interface ContentFormResponse {
   hasForm?: boolean;
   filled?: boolean;
+  accepted?: boolean;
 }
 
 export interface LockResponse {
+  ok: boolean;
+}
+
+/** Réponse à [FillAcceptMsg] / [ClipboardCopiedMsg]. */
+export interface OkResponse {
   ok: boolean;
 }
 
@@ -137,7 +216,8 @@ export type ResponseMsg =
   | GetStateResponse
   | GetEntriesResponse
   | TopFrameHasFormResponse
-  | LockResponse;
+  | LockResponse
+  | OkResponse;
 
 // ─── Helpers d'envoi ─────────────────────────────────────────────────────────
 
