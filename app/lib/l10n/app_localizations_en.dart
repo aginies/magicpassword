@@ -778,6 +778,53 @@ class AppLocalizationsEn extends AppLocalizations {
   String get biometricNoPassword => 'No password stored for biometrics.';
 
   @override
+  String get fprintNoDevice => 'No fingerprint reader detected.';
+
+  @override
+  String get fprintNotEnrolled => 'No fingerprint enrolled.';
+
+  @override
+  String get fprintSetup => 'Set up fingerprint';
+
+  @override
+  String get fprintBusy => 'Fingerprint reader is busy.';
+
+  @override
+  String get fprintDenied => 'Access to the fingerprint reader was denied.';
+
+  @override
+  String get fprintNoMatch => 'Fingerprint not recognized.';
+
+  @override
+  String get fprintDeviceError => 'Fingerprint reader error.';
+
+  @override
+  String get fprintPlacingFinger => 'Place your finger on the reader…';
+
+  @override
+  String get fprintRetryScan => 'Please try again.';
+
+  @override
+  String get fprintSwipeTooShort => 'Swipe too short, try again.';
+
+  @override
+  String get fprintNotCentered => 'Finger not centered, try again.';
+
+  @override
+  String get fprintRemoveAndRetry => 'Remove your finger and try again.';
+
+  @override
+  String get fprintEnrollHint =>
+      'Enroll a fingerprint in your system settings.';
+
+  @override
+  String get fprintEnrollWhere =>
+      'GNOME: Settings → System → Users → Fingerprint\nKDE: System Settings → Fingerprint\nor in a terminal: fprintd-enroll [-f finger]';
+
+  @override
+  String get fprintRecheck => 'Re-check';
+
+  @override
   String get strengthVeryWeak => 'Very weak';
 
   @override

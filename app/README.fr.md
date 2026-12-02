@@ -10,8 +10,10 @@ Dart pur [`../core`](../core) ; cette app est une couche Flutter fine au-dessus
 
 ## Fonctionnalités
 
-- **Déverrouillage** : mot de passe maître + biométrie (`local_auth`, la clé de
-  déchiffrement est en `flutter_secure_storage`, jamais le mot de passe maître) ;
+- **Déverrouillage** : mot de passe maître + biométrie — `local_auth` sur
+  Android/iOS/macOS/Windows/web, **fprintd** via D-Bus sur Linux. Pour le
+  chemin biométrique, le mot de passe maître est mis en cache dans
+  `flutter_secure_storage` (keystore de la plateforme / Secret Service) ;
   création du coffre au premier lancement.
 - **Liste** : recherche plein texte, onglets *Tous / Favoris / Faibles /
   Réutilisés*, favoris épinglés, tri alphabétique, **URL cliquables** (ouvrent
@@ -95,6 +97,32 @@ smartphone (`deploy` : APK release + `adb install`) sont centralisés dans
 [`../build.sh`](../build.sh). La CI (`.github/workflows/dart.yml`)
 lance `flutter analyze` + `flutter test` + `flutter build` (web + linux + android) à
 chaque push.
+
+## Déverrouillage biométrique sur Linux (fprintd)
+
+Sur Linux, le lecteur d'empreintes est piloté par **fprintd** via D-Bus
+(`net.reactivated.Fprint`), et non par `local_auth`. Deux paquets d'exécution
+sont nécessaires (les dépendances de build sont dans
+[`../INSTALL.fr.md`](../INSTALL.fr.md)) :
+
+| Paquet | Rôle | Installation (openSUSE / SUSE) |
+|---|---|---|
+| `fprintd` | démon d'empreintes (activé par D-Bus) + `fprintd-enroll` | `sudo zypper install fprintd` |
+| `gnome-keyring` (ou KWallet) | Secret Service derrière `flutter_secure_storage` | `sudo zypper install gnome-keyring` |
+
+Puis **enregistrer une empreinte** dans les réglages du bureau (GNOME :
+*Paramètres → Système → Utilisateurs → Empreinte* ; KDE : *Configuration du
+système → Empreinte digitale*), ou en terminal avec `fprintd-enroll`. Un
+lecteur + une empreinte enregistrée affichent le bouton de déblocage normal ;
+avec un lecteur mais aucune empreinte, l'app affiche un indice « configurer
+l'empreinte » (avec un bouton de revérification).
+
+> Le mot de passe maître mis en cache pour le chemin biométrique vit dans le
+> Secret Service (GNOME Keyring / KWallet). S'il ne tourne pas, le déblocage
+> biométrique échoue avec « aucun mot de passe stocké » — installer le keyring
+> et se connecter une fois pour qu'il démarre et se déverrouille. Le cache est
+> rafraîchi à chaque déblocage par mot de passe tant que la biométrie est
+> activée.
 
 > **Bibliothèques de design** : depuis Flutter 3.47 les widgets Material et
 > Cupertino sont dans les paquets autonomes `material_ui` / `cupertino_ui`, et
