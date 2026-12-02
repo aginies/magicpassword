@@ -6,8 +6,8 @@ import 'package:test/test.dart';
 ///
 /// Une unité casse silencieusement au déploiement : on la « teste » donc en
 /// vérifiant que ses valeurs restent cohérentes avec le reste du dépôt (nom du
-/// binaire produit par `build.sh`, répertoire d'état, variables d'environnement
-/// documentées). L'unité elle-même est validée syntaxiquement par
+/// binaire produit par `build.sh`, répertoire d'état, options de ligne de
+/// commande documentées). L'unité elle-même est validée syntaxiquement par
 /// `systemd-analyze verify` (voir INSTALL.md).
 void main() {
   final serviceFile = File('systemd/magicpassword-sync.service');
@@ -45,13 +45,11 @@ void main() {
     expect(value('Service', 'Type'), 'simple');
   });
 
-  test('ExecStart lance le binaire produit par build.sh', () {
+  test('ExecStart lance le binaire produit par build.sh, avec les options', () {
     final exec = value('Service', 'ExecStart');
     expect(exec, isNotNull);
     expect(exec, startsWith('/'), reason: 'chemin absolu obligatoire');
-    expect(exec, isNot(contains(' ')),
-        reason: 'pas d’argument : tout passe par l’environnement');
-    expect(exec!.split('/').last, 'magicpassword-sync-server');
+    expect(exec!.split(' ').first.split('/').last, 'magicpassword-sync-server');
 
     final build = File('../build.sh').readAsStringSync();
     expect(build, contains('magicpassword-sync-server'),
@@ -72,21 +70,24 @@ void main() {
     expect(value('Service', 'ProtectSystem'), 'strict',
         reason: 'strict rend /usr et /etc en lecture seule');
 
-    final dbPath = _env('DB_PATH');
-    expect(dbPath, isNotNull);
+    final dbPath = _arg(value('Service', 'ExecStart')!, '--db');
+    expect(dbPath, isNotNull, reason: '--db doit être passé en argument');
     final dir = dbPath!.substring(0, dbPath.lastIndexOf('/'));
     expect(dir, '/var/lib/$state',
         reason: 'sinon le serveur ne peut pas écrire sa base');
   });
 
-  test('les variables du serveur sont surchargeables par un fichier local', () {
+  test('les réglages du serveur passent en arguments, pas en environnement', () {
+    final exec = value('Service', 'ExecStart')!;
+    expect(_arg(exec, '--port'), '8888', reason: 'port par défaut');
+    expect(_arg(exec, '--stale-days'), '360', reason: 'purge par défaut');
+    expect(_arg(exec, '--db'), isNotNull, reason: 'chemin de la base');
+
+    // Les arguments surchargeraient l'environnement de toute façon : ne pas
+    // laisser de variables mortes dans l'unité.
     for (final key in ['PORT', 'DB_PATH', 'STALE_DAYS']) {
-      expect(_env(key), isNotNull, reason: '$key doit avoir une valeur par défaut');
+      expect(_env(key), isNull, reason: '$key ne doit plus être dans l’unité');
     }
-    final envFile = value('Service', 'EnvironmentFile');
-    expect(envFile, isNotNull);
-    expect(envFile, startsWith('-'),
-        reason: 'le fichier doit rester facultatif (sinon démarrage en échec)');
   });
 
   test('redémarrage automatique en cas d’échec', () {
@@ -126,6 +127,14 @@ void main() {
           reason: '$doc doit expliquer comment installer l’unité');
     }
   });
+}
+
+/// Valeur de l'option `--opt VALEUR` de la ligne ExecStart.
+String? _arg(String exec, String opt) {
+  final parts = exec.split(' ');
+  final i = parts.indexOf(opt);
+  if (i < 0 || i + 1 >= parts.length) return null;
+  return parts[i + 1];
 }
 
 /// Valeur d'une variable `Environment=CLÉ=valeur` de l'unité.

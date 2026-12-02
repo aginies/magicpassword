@@ -37,8 +37,8 @@ ready-to-install, hardened unit: dedicated `magicpassword` system user,
 and a sandbox (`ProtectSystem=strict`, system-call filter, no privileges).
 
 Install steps are in [INSTALL.md](../INSTALL.md). Machine-local settings go in
-`/etc/default/magicpassword-sync` (same `PORT`, `DB_PATH`, `STALE_DAYS`
-variables) rather than in the unit, so updates never overwrite them.
+a systemd drop-in (`sudo systemctl edit magicpassword-sync`, rewriting
+`ExecStart=`) rather than in the unit, so updates never overwrite them.
 
 ## API
 

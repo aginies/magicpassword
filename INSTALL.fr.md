@@ -64,14 +64,18 @@ sudo systemd-analyze verify /etc/systemd/system/magicpassword-sync.service
 
 La base vit dans `/var/lib/magicpassword/` (créé par systemd, mode `0700`,
 propriété de `magicpassword`). Pour changer le port, le chemin de la base ou
-`STALE_DAYS`, ne **pas** éditer l'unité — déposer une surcharge locale :
+la valeur de purge, ne **pas** éditer l'unité — ajouter un drop-in
+(`sudo systemctl edit magicpassword-sync`) :
 
-```sh
-# /etc/default/magicpassword-sync
-PORT=9000
-DB_PATH=/var/lib/magicpassword/magicpassword_server.db
-STALE_DAYS=0
+```ini
+[Service]
+ExecStart=
+ExecStart=/usr/local/bin/magicpassword-sync-server --port 9000 \
+    --db /var/lib/magicpassword/magicpassword_server.db --stale-days 0
 ```
+
+(la ligne `ExecStart=` vide vide la commande de l'unité avant la nouvelle),
+puis `sudo systemctl daemon-reload && sudo systemctl restart magicpassword-sync`.
 
 Sauvegarder ce répertoire (service arrêté, ou via `.backup` de SQLite) : il
 contient tous les comptes et tous les coffres chiffrés.
