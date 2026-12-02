@@ -60,9 +60,12 @@ Pure logic lives in `src/autofill.ts` (no DOM, tested in Node), the widget in
 `src/content.ts`. Nothing is filled without a click — or without the opt-in
 below.
 
-- **Badge**: appears only if the page has an `input[type="password"]`, floating
-  bottom-right inside a **closed Shadow DOM** (page CSS cannot restyle or hide
-  it). Re-checked on DOM mutations, throttled to 150 ms, so SPA logins get it.
+- **Badge**: appears only if the page has an `input[type="password"]`, or a
+  lone identifier field (`autocomplete="username"`, first step of a two-step
+  login — Google, Microsoft, Dealabs…), floating bottom-right inside a **closed
+  Shadow DOM** (page CSS cannot restyle or hide it). Re-checked on DOM
+  mutations, throttled to 150 ms, so SPA logins get it. A newsletter field
+  (`type="email"`, `autocomplete="email"`) triggers nothing.
 - **Panel**: entries whose URL matches the page first (`matchesUrl()`: same
   hostname, plus path prefix when the entry has a path; an `https` entry never
   matches an `http` page — no password over plaintext), the rest behind a
@@ -75,6 +78,12 @@ below.
   `storage.local`): when the matched entry exists and both fields are empty, the
   form is filled once and the badge shows *“Filled”*. One attempt per URL, so a
   SPA moving from `/` to `/login` retries — the same page is never filled twice.
+- **Two-step logins** (email, then password): on a step that only has an
+  identifier, the username alone is filled and the badge shows *“Filled”*; when
+  the password field shows up, a new attempt fills it. Only empty fields are
+  written, so a field you typed in is never overwritten — and if the identifier
+  is already filled with something else than the entry's, nothing happens
+  (filling the password of another account would only fail the login).
 - **Keyboard shortcut** `Ctrl+Shift+L` / `Cmd+Shift+L` (`commands.fill-last-used`):
   fills with the last entry used (`lastUsed` in `storage.local`). It only fires
   when the active tab URL matches that entry — never your bank credentials on
@@ -104,8 +113,8 @@ npm run typecheck    # tsc (src + tests)
 `shouldAutofill`) plus wiring checks read from the source;
 `test/content_dom.test.ts` runs the **real esbuild bundle** of `content.ts` in a
 DOM (`linkedom`) with stubbed `browser.*` — badge, panel filtering, fill,
-“already typed in” protection, `FILL_ENTRY`. `linkedom` is a dev dependency, it
-never ships in `dist/`.
+“already typed in” protection, two-step login (identifier, then password),
+`FILL_ENTRY`. `linkedom` is a dev dependency, it never ships in `dist/`.
 
 ### Localization
 

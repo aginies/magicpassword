@@ -13,6 +13,10 @@
  * Dans les deux cas l'URL de référence est celle de la frame qui remplit, pas
  * celle de la page hôte (voir `PAGE_URL` dans `content.ts`) : une iframe tierce
  * ne doit jamais recevoir les identifiants du site qui l'embarque.
+ *
+ * Une page peut n'exposer qu'un champ d'identifiant (connexion en deux temps :
+ * e-mail d'abord, mot de passe ensuite). Le remplissage s'y limite alors à
+ * l'identifiant : le mot de passe suit quand son champ apparaît.
  */
 
 import type { KdbxEntry } from './kdbx/parser.js';
