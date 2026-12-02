@@ -3,15 +3,21 @@
  *
  * Seule instance à détenir les entrées déchiffrées. Elles vivent dans
  * `chrome.storage.session` (mémoire, purgée à la fermeture du navigateur)
- * avec un auto-lock par inactivité : une alarme `vault-lock` purge le coffre
- * après 5 minutes sans activité **utilisateur** (ouverture depuis le popup,
- * remplissage effectif). L'activité passive d'une page (mutations DOM →
- * GET_ENTRIES) ne reporte jamais le verrouillage.
+ * avec un auto-lock par inactivité, **configurable (1–5 min)** : une alarme
+ * `vault-lock` purge le coffre après N minutes sans activité **utilisateur**
+ * (ouverture depuis le popup, remplissage effectif). L'activité passive d'une
+ * page (mutations DOM → GET_ENTRIES) ne reporte jamais le verrouillage.
  *
- * Le mot de passe maître n'est JAMAIS persisté : il est utilisé une fois
- * pour ouvrir l'enveloppe, puis jeté. La « mémorisation » du popup ne conserve
- * qu'une copie du fichier chiffré ; les mots de passe persistés par les
- * versions ≤ 0.6 sont effacés à la mise à jour ([sanitizeRemembered]).
+ * Deux sources de coffre, au choix de l'utilisateur (`vaultSource`) :
+ * - **local** : un fichier `.mpvault` chargé par le popup ;
+ * - **online** : le serveur de synchronisation (login → jeton en
+ *   `storage.session`, pull → blob chiffré, déchiffrement local). Lecture
+ *   seule : l'extension n'écrit jamais au serveur.
+ *
+ * Le mot de passe maître (et le mot de passe serveur, en ligne) ne sont
+ * JAMAIS persistés : utilisés une fois, puis jetés. Les préférences non
+ * sensibles (source, auto-lock, serveur, dernière entrée) restent en
+ * `storage.local`.
  *
  * Exposition minimale : `GET_ENTRIES` venu d'un content script ne renvoie que
  * les entrées correspondant à l'URL de la frame émettrice (`sender.url`) ;
@@ -27,7 +33,10 @@ import type {
   ResponseMsg,
   ContentMsg,
   ContentFormResponse,
+  VaultSource,
 } from './messages.js';
+import { SyncClient } from './sync/sync_client.js';
+import { SyncAuthError, SyncNetworkError, SyncError } from './sync/types.js';
 import { matchesUrl } from './url_match.js';
 import browser from './browser.js';
 import type { Runtime } from 'webextension-polyfill';
@@ -36,8 +45,10 @@ import type { Runtime } from 'webextension-polyfill';
 // au module via le hook `self.loadArgon2WasmBinary` (`crypto/argon2.ts`) : le
 // service worker ne peut pas compter sur le fetch relatif interne du module.
 
-/** Durée d'inactivité avant verrouillage automatique. */
-const LOCK_MS = 5 * 60 * 1000; // 5 minutes
+/** Durée d'inactivité avant verrouillage automatique (défaut, en minutes). */
+const DEFAULT_AUTO_LOCK_MIN = 5;
+/** Plafond de l'auto-lock (réglable de 1 à 5 min). */
+const AUTO_LOCK_MIN_MAX = 5;
 const VAULT_KEY = 'vault';
 /** Alarme de verrouillage dur (purge même sans aucune requête). */
 const LOCK_ALARM = 'vault-lock';
@@ -49,8 +60,28 @@ const CLIPBOARD_CLEAR_MS = 45_000;
 const PENDING_FILL_KEY = 'pendingFill';
 /** Durée de validité d'une offre de remplissage. */
 const PENDING_FILL_TTL_MS = 10_000;
-/** Clé `storage.local` de la copie mémorisée du fichier (jamais du mot de passe). */
+
+// ─── Réglages non sensibles (storage.local) ─────────────────────────────────
+/** Clé `storage.local` de la source du coffre ('local' | 'online'). */
+const VAULT_SOURCE_KEY = 'vaultSource';
+/** Clé `storage.local` de l'auto-lock en minutes (1–5). */
+const AUTO_LOCK_KEY = 'autoLockMinutes';
+/** Clé `storage.local` de l'URL du serveur (mode online). */
+const SERVER_URL_KEY = 'serverUrl';
+/** Clé `storage.local` de l'email de connexion (mode online). */
+const EMAIL_KEY = 'email';
+/**
+ * Clé `storage.local` de la copie mémorisée du fichier (versions ≤ 0.6.0).
+ * La « mémorisation » a été retirée : on purge la clé orpheline à la mise à
+ * jour ([cleanupRemembered]).
+ */
 const REMEMBERED_KEY = 'rememberedVault';
+
+// ─── Session de synchronisation (storage.session, JAMAIS storage.local) ─────
+/** Jeton serveur (effacé à la fermeture du navigateur). */
+const SYNC_TOKEN_KEY = 'syncToken';
+/** Dernier blob chiffré (repli hors-ligne, dans la session uniquement). */
+const LAST_BLOB_KEY = 'lastBlob';
 
 /** Clé `storage.local` de la dernière entrée utilisée (raccourci clavier). */
 const LAST_USED_KEY = 'lastUsed';
@@ -120,9 +151,31 @@ interface StoredVault {
   lastActivity: number;
 }
 
-/** (Re)programme le verrouillage dur dans `LOCK_MS`. */
+/**
+ * Durée d'inactivité avant verrouillage (ms), lue des réglages (1–5 min).
+ *
+ * Non bloquant : un échec de lecture retombe sur le défaut (5 min).
+ */
+async function getLockMs(): Promise<number> {
+  try {
+    const stored = (await browser.storage.local.get(AUTO_LOCK_KEY)) as Record<
+      string,
+      number | undefined
+    >;
+    const min = stored[AUTO_LOCK_KEY];
+    if (typeof min === 'number' && min >= 1 && min <= AUTO_LOCK_MIN_MAX) {
+      return min * 60_000;
+    }
+  } catch {
+    /* défaut */
+  }
+  return DEFAULT_AUTO_LOCK_MIN * 60_000;
+}
+
+/** (Re)programme le verrouillage dur selon la durée réglée. */
 async function scheduleVaultLock(): Promise<void> {
-  await browser.alarms.create(LOCK_ALARM, { delayInMinutes: LOCK_MS / 60_000 });
+  const ms = await getLockMs();
+  await browser.alarms.create(LOCK_ALARM, { delayInMinutes: ms / 60_000 });
 }
 
 /** Lit le coffre stocké ; verrouille s'il est périmé (auto-lock). */
@@ -133,7 +186,8 @@ async function getVault(): Promise<StoredVault | null> {
   >;
   const vault = stored[VAULT_KEY];
   if (!vault) return null;
-  if (Date.now() - vault.lastActivity > LOCK_MS) {
+  const lockMs = await getLockMs();
+  if (Date.now() - vault.lastActivity > lockMs) {
     await browser.storage.session.remove(VAULT_KEY);
     await browser.alarms.clear(LOCK_ALARM);
     return null;
@@ -156,29 +210,158 @@ async function touchVault(vault: StoredVault): Promise<void> {
 }
 
 /**
- * Migration : les versions ≤ 0.6 stockaient le mot de passe maître en clair
- * dans `storage.local` (option « Mémoriser »). On l'efface à la mise à jour :
- * seule la copie du fichier chiffré est conservée. Sans copie de fichier,
- * l'entrée ne servait à rien : on la supprime entièrement.
+ * Migration : la « mémorisation » du fichier (versions ≤ 0.6.0) a été retirée.
+ * On purge la clé orpheline `rememberedVault` à la mise à jour : la copie du
+ * fichier n'est plus utilisée (le mode local re-charge le fichier à chaque
+ * session, le mode online le récupère du serveur).
  */
-async function sanitizeRemembered(): Promise<void> {
+async function cleanupRemembered(): Promise<void> {
   try {
-    const stored = (await browser.storage.local.get(REMEMBERED_KEY)) as Record<
-      string,
-      { name?: string; password?: string; bytesB64?: string; savedAt?: number } | undefined
-    >;
-    const v = stored[REMEMBERED_KEY];
-    if (!v || !('password' in v)) return;
-    if (v.bytesB64) {
-      await browser.storage.local.set({
-        [REMEMBERED_KEY]: { name: v.name ?? '', bytesB64: v.bytesB64, savedAt: v.savedAt },
-      });
-    } else {
-      await browser.storage.local.remove(REMEMBERED_KEY);
-    }
+    await browser.storage.local.remove(REMEMBERED_KEY);
   } catch {
-    /* non bloquant : le popup re-nettoie à la lecture */
+    /* non bloquant */
   }
+}
+
+// ─── Réglages non sensibles (storage.local) ─────────────────────────────────
+
+/** Réglages non sensibles de l'extension. */
+interface ExtensionSettings {
+  vaultSource: VaultSource;
+  autoLockMinutes: number;
+  serverUrl: string;
+  email: string;
+}
+
+/**
+ * Lit les réglages (`storage.local`) avec leurs valeurs par défaut : source
+ * `local`, auto-lock 5 min, serveur/email vides.
+ */
+async function getSettings(): Promise<ExtensionSettings> {
+  const stored = (await browser.storage.local.get([
+    VAULT_SOURCE_KEY,
+    AUTO_LOCK_KEY,
+    SERVER_URL_KEY,
+    EMAIL_KEY,
+  ])) as Record<string, unknown>;
+  return {
+    vaultSource: stored[VAULT_SOURCE_KEY] === 'online' ? 'online' : 'local',
+    autoLockMinutes:
+      typeof stored[AUTO_LOCK_KEY] === 'number'
+        ? (stored[AUTO_LOCK_KEY] as number)
+        : DEFAULT_AUTO_LOCK_MIN,
+    serverUrl:
+      typeof stored[SERVER_URL_KEY] === 'string'
+        ? (stored[SERVER_URL_KEY] as string)
+        : '',
+    email: typeof stored[EMAIL_KEY] === 'string' ? (stored[EMAIL_KEY] as string) : '',
+  };
+}
+
+/** Écrit les réglages fournis (les autres sont laissés tels quels). */
+async function setSettings(partial: Partial<ExtensionSettings>): Promise<void> {
+  const updates: Record<string, unknown> = {};
+  if (partial.vaultSource !== undefined) updates[VAULT_SOURCE_KEY] = partial.vaultSource;
+  if (partial.autoLockMinutes !== undefined) {
+    const min = Math.min(Math.max(Math.round(partial.autoLockMinutes), 1), AUTO_LOCK_MIN_MAX);
+    updates[AUTO_LOCK_KEY] = min;
+  }
+  if (partial.serverUrl !== undefined) updates[SERVER_URL_KEY] = partial.serverUrl.trim();
+  if (partial.email !== undefined) updates[EMAIL_KEY] = partial.email.trim();
+  if (Object.keys(updates).length) await browser.storage.local.set(updates);
+}
+
+// ─── Synchronisation (serveur en ligne, lecture seule) ─────────────────────
+
+/** Dernier blob chiffré récupéré (repli hors-ligne, dans la session). */
+interface CachedBlob {
+  blobB64: string;
+  version: number;
+  timestamp: number;
+  checksum: string;
+}
+
+/**
+ * Déverrouillage en ligne : connexion (si [serverPassword]) + pull +
+ * déchiffrement, puis mise en cache du coffre (même `StoredVault` que le mode
+ * local). Lecture seule : aucun push.
+ *
+ * - Jeton : s'il est déjà en session et que [serverPassword] est absent, on le
+ *   réutilise (pas de re-connexion) ; sinon on se reconnecte.
+ * - Hors-ligne : si le pull échoue par une erreur réseau ET qu'un blob est en
+ *   cache de session, on le réutilise (le coffre reste utilisable dans la
+ *   session). Un jeton invalide (401/403) ne déclenche jamais le repli.
+ *
+ * Lève [WrongPasswordError] (mot de passe maître), [KdbxError] (blob corrompu),
+ * [SyncAuthError] (connexion serveur), [SyncNetworkError] (serveur injoignable).
+ */
+async function syncUnlock(
+  serverPassword: string | undefined,
+  masterPassword: string,
+): Promise<{ name: string; count: number }> {
+  const settings = await getSettings();
+  if (!settings.serverUrl || !settings.email) {
+    throw new SyncError('serveur non configuré');
+  }
+
+  const client = new SyncClient(settings.serverUrl);
+
+  // 1) Jeton : re-connexion si mot de passe serveur fourni, sinon session.
+  let token: string | undefined;
+  if (serverPassword) {
+    token = await client.login(settings.email, serverPassword);
+    await browser.storage.session.set({ [SYNC_TOKEN_KEY]: token });
+  } else {
+    const stored = (await browser.storage.session.get(SYNC_TOKEN_KEY)) as Record<
+      string,
+      string | undefined
+    >;
+    token = stored[SYNC_TOKEN_KEY];
+  }
+  if (!token) throw new SyncAuthError('connexion requise');
+
+  // 2) Pull : blob frais ; repli sur le dernier blob de session si hors-ligne.
+  let blobB64: string;
+  try {
+    const meta = await client.pull(token);
+    if (!meta) throw new SyncError('aucun coffre sur le serveur');
+    blobB64 = meta.blob;
+    await browser.storage.session.set({
+      [LAST_BLOB_KEY]: {
+        blobB64: meta.blob,
+        version: meta.version,
+        timestamp: meta.timestamp,
+        checksum: meta.checksum,
+      } satisfies CachedBlob,
+    });
+  } catch (e) {
+    // Seul un échec réseau (serveur injoignable) autorise le repli ; un jeton
+    // invalide ou une erreur HTTP ne doit pas masquer le problème.
+    if (!(e instanceof SyncNetworkError)) throw e;
+    const cached = (await browser.storage.session.get(LAST_BLOB_KEY)) as Record<
+      string,
+      CachedBlob | undefined
+    >;
+    const c = cached[LAST_BLOB_KEY];
+    if (!c) throw e; // pas de cache de session → on propage
+    blobB64 = c.blobB64;
+  }
+
+  // 3) Décryptage (même flux qu'OPEN_VAULT) + mise en cache du coffre.
+  const bytes = b64ToBytes(blobB64);
+  const { innerKdbx, kdfKey } = await openEnvelope(bytes, masterPassword);
+  const parsed = await parseKdbx(innerKdbx, kdfKey);
+  const now = Date.now();
+  await browser.storage.session.set({
+    [VAULT_KEY]: {
+      name: parsed.name,
+      entries: parsed.entries,
+      openedAt: now,
+      lastActivity: now,
+    } satisfies StoredVault,
+  });
+  await scheduleVaultLock();
+  return { name: parsed.name, count: parsed.entries.length };
 }
 
 /** URL (relative à l'extension) de la page d'accueil de première installation. */
@@ -193,9 +376,9 @@ const WELCOME_PAGE = 'welcome.html';
  */
 browser.runtime.onInstalled.addListener(
   (details: { reason: string }): void => {
-    // Toutes raisons confondues (install, update, browser_update) : purge un
-    // éventuel mot de passe persisté par une version antérieure.
-    void sanitizeRemembered();
+    // Toutes raisons confondues (install, update, browser_update) : purge la
+    // clé orpheline de la « mémorisation » (retirée en 0.7.0).
+    void cleanupRemembered();
     if (details.reason !== 'install') return;
     void browser.tabs.create({ url: browser.runtime.getURL(WELCOME_PAGE) });
   },
@@ -532,6 +715,39 @@ browser.runtime.onMessage.addListener(
             await browser.alarms.clear(LOCK_ALARM);
             return { ok: true };
           }
+
+          case 'GET_SETTINGS': {
+            const settings = await getSettings();
+            const stored = (await browser.storage.session.get(SYNC_TOKEN_KEY)) as Record<
+              string,
+              string | undefined
+            >;
+            return {
+              vaultSource: settings.vaultSource,
+              autoLockMinutes: settings.autoLockMinutes,
+              serverUrl: settings.serverUrl,
+              email: settings.email,
+              hasToken: !!stored[SYNC_TOKEN_KEY],
+            };
+          }
+
+          case 'SET_SETTINGS': {
+            await setSettings({
+              vaultSource: msg.vaultSource,
+              autoLockMinutes: msg.autoLockMinutes,
+              serverUrl: msg.serverUrl,
+              email: msg.email,
+            });
+            return { ok: true };
+          }
+
+          case 'SYNC_UNLOCK': {
+            const { name, count } = await syncUnlock(
+              msg.serverPassword,
+              msg.masterPassword,
+            );
+            return { ok: true, name, count };
+          }
         }
         return { ok: false, error: 'unknown message' };
       } catch (e) {
@@ -539,6 +755,9 @@ browser.runtime.onMessage.addListener(
         let error = (e as Error).message ?? 'unknown error';
         if (e instanceof WrongPasswordError) error = 'wrong password';
         else if (e instanceof KdbxError) error = 'corrupt vault';
+        else if (e instanceof SyncAuthError) error = 'auth';
+        else if (e instanceof SyncNetworkError) error = 'network';
+        else if (e instanceof SyncError) error = 'sync';
         return { ok: false, error };
       }
     })(),

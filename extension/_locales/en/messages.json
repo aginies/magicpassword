@@ -29,29 +29,77 @@
   "searchPlaceholder": {
     "message": "Search (title, username, URL)…"
   },
-  "rememberVault": {
-    "message": "Remember the vault file (never the password)"
-  },
-  "rememberWarning": {
-    "message": "⚠️ Only a copy of the encrypted file is kept locally. The master password is never stored: it will be asked again every time you open the vault."
-  },
-  "unlockVault": {
-    "message": "🔓 Unlock"
-  },
-  "forgetVault": {
-    "message": "Forget this vault"
-  },
-  "rememberedHint": {
-    "message": "File remembered — enter the master password to reopen."
-  },
   "openVaultWindow": {
     "message": "🔓 Open a vault…"
   },
   "windowPickerHint": {
     "message": "The file is chosen in a dedicated window — the file picker closes the popup."
   },
-  "refreshFile": {
-    "message": "↻ Refresh file"
+  "modeLocal": {
+    "message": "Local file"
+  },
+  "modeOnline": {
+    "message": "Online server"
+  },
+  "unlockOnline": {
+    "message": "🔓 Connect"
+  },
+  "onlineNotConfigured": {
+    "message": "Server not configured. Open the settings (⚙️) to set the server address and email."
+  },
+  "openConfig": {
+    "message": "Settings"
+  },
+  "serverUrl": {
+    "message": "Server address"
+  },
+  "serverPassword": {
+    "message": "Server password"
+  },
+  "email": {
+    "message": "Email"
+  },
+  "vaultSource": {
+    "message": "Vault source"
+  },
+  "sourceLocal": {
+    "message": "Local file (.mpvault)"
+  },
+  "sourceOnline": {
+    "message": "Online server"
+  },
+  "onlineHint": {
+    "message": "Online: the vault is fetched from the server (read-only). The server password is asked at the first connection of the session, then the token is kept."
+  },
+  "autoLock": {
+    "message": "Auto-lock (minutes)"
+  },
+  "configTitle": {
+    "message": "Settings"
+  },
+  "modeLabel": {
+    "message": "Vault source"
+  },
+  "autoLock1": {
+    "message": "1 minute"
+  },
+  "autoLock2": {
+    "message": "2 minutes"
+  },
+  "autoLock3": {
+    "message": "3 minutes"
+  },
+  "autoLock4": {
+    "message": "4 minutes"
+  },
+  "autoLock5": {
+    "message": "5 minutes"
+  },
+  "saveConfig": {
+    "message": "Save"
+  },
+  "configSaved": {
+    "message": "✓ Saved"
   },
   "errorChooseFile": {
     "message": "Choose the vault file first."
@@ -59,8 +107,26 @@
   "errorEnterPassword": {
     "message": "Enter the master password."
   },
+  "errorEnterServerPassword": {
+    "message": "Enter the server password."
+  },
+  "errorEnterServerUrl": {
+    "message": "Enter the server address."
+  },
+  "errorEnterEmail": {
+    "message": "Enter the email."
+  },
   "errorWrongPassword": {
     "message": "Wrong password."
+  },
+  "errorServerAuth": {
+    "message": "Wrong server credentials."
+  },
+  "errorServerUnreachable": {
+    "message": "Server unreachable."
+  },
+  "errorSync": {
+    "message": "Synchronization error."
   },
   "errorCorruptVault": {
     "message": "Unreadable or corrupted vault file."

@@ -116,8 +116,13 @@ function makeEnv(opts: {
   view: 'window' | 'popup';
   entries: KdbxEntry[];
   open: boolean;
-  /** Contenu initial de `storage.local` (migration, coffre mémorisé…). */
+  /** Contenu initial de `storage.local` (réglages…). */
   storage?: Record<string, unknown>;
+  /** Réglages renvoyés par `GET_SETTINGS` (source, serveur, jeton). */
+  vaultSource?: 'local' | 'online';
+  serverUrl?: string;
+  email?: string;
+  hasToken?: boolean;
 }): Env {
   const { window, document } = parseHTML(POPUP_HTML);
   const clipboard: string[] = [];
@@ -138,7 +143,20 @@ function makeEnv(opts: {
             return { open, name: 'Test', count: opts.entries.length };
           case 'GET_ENTRIES':
             return { entries: opts.entries };
+          case 'GET_SETTINGS':
+            return {
+              vaultSource: opts.vaultSource ?? 'local',
+              autoLockMin: 5,
+              serverUrl: opts.serverUrl ?? '',
+              email: opts.email ?? '',
+              hasToken: opts.hasToken ?? false,
+            };
+          case 'SET_SETTINGS':
+            return { ok: true };
           case 'OPEN_VAULT':
+            open = true;
+            return { ok: true, name: 'Test', count: opts.entries.length };
+          case 'SYNC_UNLOCK':
             open = true;
             return { ok: true, name: 'Test', count: opts.entries.length };
           case 'LOCK':
@@ -416,14 +434,18 @@ async function main(): Promise<void> {
     check('surbrillance retirée', !env.document.body.classList.contains('dragover'));
   }
 
-  // ── 5. Mémorisation : copie du fichier, JAMAIS le mot de passe ─────────
-  console.log('mémorisation (fenêtre) :');
+  // ── 5. Mode local (fenêtre) : fichier en mémoire, rien n'est persisté ──
+  console.log('mode local (fenêtre) :');
   {
-    const env = makeEnv({ view: 'window', entries: [], open: false });
+    const env = makeEnv({ view: 'window', entries: [], open: false, vaultSource: 'local' });
     env.run();
     await tick();
 
-    // Dépôt du fichier, saisie du mot de passe, case « Mémoriser » cochée.
+    // Le formulaire local est affiché (fenêtre dédiée), l'en ligne masqué.
+    check('formulaire local affiché', env.document.getElementById('localBox').hidden === false);
+    check('formulaire en ligne masqué', env.document.getElementById('onlineBox').hidden === true);
+
+    // Dépôt du fichier, saisie du mot de passe, ouverture.
     const file = {
       name: 'coffre.mpvault',
       arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer,
@@ -433,62 +455,77 @@ async function main(): Promise<void> {
     env.document.dispatchEvent(drop);
     await tick();
     env.document.getElementById('passwordInput').value = 'mot-de-passe-maître';
-    env.document.getElementById('rememberChk').checked = true;
     env.document.getElementById('openBtn').dispatchEvent(new env.window.Event('click'));
     await tick();
 
-    const v = env.storage.rememberedVault as
-      | { name?: string; bytesB64?: string; password?: string }
-      | undefined;
-    check('copie du fichier mémorisée', !!v?.bytesB64, JSON.stringify(v));
+    // Rien n'est persisté en storage.local (plus de « Mémoriser »).
     check(
-      'mot de passe JAMAIS persisté',
-      !!v && !('password' in v) && !JSON.stringify(env.storage).includes('mot-de-passe-maître'),
+      'aucune copie du fichier persistée',
+      !('rememberedVault' in env.storage) && !JSON.stringify(env.storage).includes('bytesB64'),
       JSON.stringify(env.storage),
     );
     check('champ mot de passe vidé après ouverture', env.document.getElementById('passwordInput').value === '');
   }
 
-  // ── 6. Migration : un mot de passe persisté par ≤ 0.6 est effacé ────────
-  console.log('migration de la mémorisation :');
+  // ── 6. Mode en ligne (popup) : formulaire de connexion, pas de fichier ──
+  console.log('mode en ligne (popup) :');
   {
     const env = makeEnv({
       view: 'popup',
       entries: [],
       open: false,
-      storage: {
-        rememberedVault: { name: 'v', password: 'secret-clair', bytesB64: 'AAEC' },
-      },
+      vaultSource: 'online',
+      serverUrl: 'https://vault.example.com',
+      email: 'moi@example.com',
+      hasToken: false,
     });
     env.run();
     await tick();
-    const v = env.storage.rememberedVault as { password?: string; bytesB64?: string };
-    check('mot de passe hérité effacé', !!v && !('password' in v), JSON.stringify(v));
-    check('copie du fichier conservée', v?.bytesB64 === 'AAEC');
-    check('déverrouillage mémorisé proposé', env.document.getElementById('rememberedBox').hidden === false);
-    // Sans mot de passe saisi, pas d'ouverture.
-    env.document.getElementById('unlockBtn').dispatchEvent(new env.window.Event('click'));
+
+    // Le formulaire en ligne est affiché (popup ET fenêtre), le local masqué.
+    check('formulaire en ligne affiché', env.document.getElementById('onlineBox').hidden === false);
+    check('formulaire local masqué', env.document.getElementById('localBox').hidden === true);
+    check('bouton fenêtre masqué', env.document.getElementById('openWindowBox').hidden === true);
+    // Serveur configuré : le bloc « non configuré » est masqué, le formulaire visible.
+    check('serveur configuré → formulaire visible', env.document.getElementById('onlineConfigured').hidden === false);
+    check('URL du serveur affichée', env.document.getElementById('onlineServerUrl').value === 'https://vault.example.com');
+    check('email affiché', env.document.getElementById('onlineEmail').value === 'moi@example.com');
+    // Pas de jeton : le mot de passe serveur est demandé.
+    check('sans jeton → mot de passe serveur demandé', env.document.getElementById('onlineServerField').hidden === false);
+
+    // Saisie des deux mots de passe, connexion.
+    env.document.getElementById('onlineServerPassword').value = 'pw-serveur';
+    env.document.getElementById('onlineMasterPassword').value = 'pw-maître';
+    env.document.getElementById('onlineUnlockBtn').dispatchEvent(new env.window.Event('click'));
     await tick();
-    check(
-      'déverrouillage sans mot de passe → erreur',
-      env.document.getElementById('error').hidden === false,
-    );
-    check(
-      'aucun OPEN_VAULT sans mot de passe',
-      !env.sent.some((m) => m.type === 'OPEN_VAULT'),
-    );
+    check('SYNC_UNLOCK envoyé', env.sent.some((m) => m.type === 'SYNC_UNLOCK'));
+    check('champs vidés après connexion', env.document.getElementById('onlineMasterPassword').value === '');
   }
+
+  // ── 6b. Mode en ligne non configuré : message + bouton configuration ──
+  console.log('mode en ligne non configuré :');
   {
-    // Mot de passe seul (quota, ≤ 0.6) : rien à conserver, entrée supprimée.
-    const env = makeEnv({
-      view: 'popup',
-      entries: [],
-      open: false,
-      storage: { rememberedVault: { name: 'v', password: 'secret-clair' } },
-    });
+    const env = makeEnv({ view: 'popup', entries: [], open: false, vaultSource: 'online' });
     env.run();
     await tick();
-    check('mémorisation sans fichier supprimée', !('rememberedVault' in env.storage));
+    check('message « non configuré » affiché', env.document.getElementById('onlineNotConfigured').hidden === false);
+    check('formulaire masqué', env.document.getElementById('onlineConfigured').hidden === true);
+    check('bouton configuration présent', !!env.document.getElementById('configBtn'));
+  }
+
+  // ── 6c. Bascule de mode : SET_SETTINGS envoyé, formulaire bascule ──
+  console.log('bascule de mode :');
+  {
+    const env = makeEnv({ view: 'window', entries: [], open: false, vaultSource: 'local' });
+    env.run();
+    await tick();
+    check('au départ, local actif', env.document.getElementById('modeLocalBtn').classList.contains('active'));
+    // Clic sur « Serveur en ligne ».
+    env.document.getElementById('modeOnlineBtn').dispatchEvent(new env.window.Event('click'));
+    await tick();
+    check('SET_SETTINGS envoyé', env.sent.some((m) => m.type === 'SET_SETTINGS'));
+    check('en ligne actif', env.document.getElementById('modeOnlineBtn').classList.contains('active'));
+    check('formulaire local masqué', env.document.getElementById('localBox').hidden === true);
   }
 
   // ── 7. Copie d'un secret → effacement différé programmé ────────────────

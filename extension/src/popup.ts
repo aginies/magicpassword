@@ -6,26 +6,24 @@
  * - **popup** (barre d'outils) — un sélecteur de fichiers n'y est PAS utilisable :
  *   dès que la boîte de dialogue native prend le focus, le navigateur ferme le
  *   popup et détruit la page AVANT l'événement `change` → le fichier choisi
- *   n'arrive jamais (c'était le bug : « je choisis le fichier, le popup se
- *   ferme, et au retour c'est vide »). Le popup ne fait donc que :
- *     · déverrouiller un coffre mémorisé sans sélecteur (copie du fichier
- *       conservée, mot de passe maître redemandé — jamais stocké) ;
- *     · sinon proposer un bouton qui ouvre la fenêtre ci-dessous ;
+ *   n'arrive jamais. Le popup ne fait donc que :
+ *     · en mode **local**, proposer un bouton qui ouvre la fenêtre ci-dessous ;
+ *     · en mode **en ligne**, afficher le formulaire de connexion (pas de
+ *       sélecteur de fichiers) ;
  *     · afficher les entrées une fois le coffre ouvert.
  * - **fenêtre dédiée** (`popup.html?view=window`, `browser.windows.create`) —
- *   une page ordinaire : le formulaire fichier + mot de passe y fonctionne, et
- *   la liste des entrées s'y affiche après ouverture.
+ *   une page ordinaire : le formulaire fichier + mot de passe y fonctionne
+ *   (mode local), et la liste des entrées s'y affiche après ouverture.
+ *
+ * **Deux sources de coffre**, au choix de l'utilisateur (`vaultSource`) :
+ * - **local** : un fichier `.mpvault` chargé par le popup (re-choisi à chaque
+ *   session — plus de « mémorisation » du fichier) ;
+ * - **en ligne** : le serveur de synchronisation (login → jeton en
+ *   `storage.session`, pull → blob chiffré, déchiffrement local). Lecture
+ *   seule. Le mot de passe serveur (si pas de jeton) et le mot de passe maître
+ *   ne sont JAMAIS persistés.
  *
  * Le travail crypto est délégué au background ; ce document n'est qu'une vue.
- *
- * Mémorisation (optionnelle, désactivée par défaut) : si l'utilisateur coche
- * « Mémoriser », une COPIE du fichier (chiffré) est conservée dans
- * `chrome.storage.local` → au prochain ouverture, plus de sélecteur de
- * fichiers : seul le mot de passe maître est redemandé. Le mot de passe n'est
- * JAMAIS persisté (stocké en clair sur disque, il annulerait le chiffrement du
- * coffre) ; les versions ≤ 0.6 qui le stockaient sont nettoyées au chargement.
- * « Actualiser » re-choisit le fichier pour rafraîchir la copie ; « Oublier »
- * efface tout.
  *
  * Presse-papiers : chaque copie d'un secret (mot de passe, code TOTP,
  * mot de passe généré) est signalée au background, qui l'efface après 45 s.
@@ -39,7 +37,10 @@ import {
   sendRequest,
   type GetEntriesResponse,
   type GetStateResponse,
+  type GetSettingsResponse,
   type OpenVaultResponse,
+  type SyncUnlockResponse,
+  type VaultSource,
 } from './messages.js';
 import type { KdbxEntry } from './kdbx/parser.js';
 import { applyI18n, t } from './i18n.js';
@@ -62,6 +63,9 @@ const IS_WINDOW = new URLSearchParams(location.search).get('view') === 'window';
 /** URL (relative à l'extension) de la fenêtre d'ouverture du coffre. */
 const WINDOW_PAGE = 'popup.html?view=window';
 
+/** URL (relative à l'extension) de la page de configuration (accueil). */
+const CONFIG_PAGE = 'welcome.html';
+
 // ─── Références DOM ──────────────────────────────────────────────────────────
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -69,23 +73,26 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const lockedView = $('lockedView');
 const unlockedView = $('unlockedView');
 const lockBtn = $('lockBtn');
-const forgetBtn = $('forgetBtn');
 const fileInput = $('fileInput') as HTMLInputElement;
 const fileRow = $('fileRow');
 const fileName = $('fileName');
 const passwordInput = $('passwordInput') as HTMLInputElement;
 const openBtn = $('openBtn') as HTMLButtonElement;
-const rememberChk = $('rememberChk') as HTMLInputElement;
-const rememberedBox = $('rememberedBox');
-const rememberedName = $('rememberedName');
-const rememberedMeta = $('rememberedMeta');
-const unlockBtn = $('unlockBtn') as HTMLButtonElement;
-const unlockPasswordInput = $('unlockPasswordInput') as HTMLInputElement;
-const refreshBtn = $('refreshBtn');
-const forgetBtnLocked = $('forgetBtnLocked');
+const localBox = $('localBox');
 const openWindowBox = $('openWindowBox');
 const openWindowBtn = $('openWindowBtn') as HTMLButtonElement;
-const firstOpenBox = $('firstOpenBox');
+const modeLocalBtn = $('modeLocalBtn') as HTMLButtonElement;
+const modeOnlineBtn = $('modeOnlineBtn') as HTMLButtonElement;
+const onlineBox = $('onlineBox');
+const onlineNotConfigured = $('onlineNotConfigured');
+const onlineConfigured = $('onlineConfigured');
+const onlineServerUrl = $('onlineServerUrl') as HTMLInputElement;
+const onlineEmail = $('onlineEmail') as HTMLInputElement;
+const onlineServerField = $('onlineServerField');
+const onlineServerPassword = $('onlineServerPassword') as HTMLInputElement;
+const onlineMasterPassword = $('onlineMasterPassword') as HTMLInputElement;
+const onlineUnlockBtn = $('onlineUnlockBtn') as HTMLButtonElement;
+const configBtn = $('configBtn') as HTMLButtonElement;
 const errorBox = $('error');
 const vaultName = $('vaultName');
 const searchInput = $('searchInput') as HTMLInputElement;
@@ -97,33 +104,25 @@ const autofillQuickChk = $('autofillQuickChk') as HTMLInputElement;
 const autofillWarning = $('autofillWarning');
 const shortcutHint = $('shortcutHint');
 
+// ─── État ────────────────────────────────────────────────────────────────────
+
 let entries: KdbxEntry[] = [];
 /**
- * Fichier choisi (fenêtre dédiée), en base64 + nom.
+ * Fichier choisi (fenêtre dédiée, mode local), en base64 + nom.
  *
  * Vit uniquement en mémoire de cette page : le sélecteur ne s'ouvre que dans
- * la fenêtre dédiée, donc le fichier n'a pas besoin de survivre à une fermeture
- * (pas de session storage, pas de copie persistée sans accord explicite).
+ * la fenêtre dédiée, donc le fichier n'a pas besoin de survivre à une
+ * fermeture (pas de session storage, pas de copie persistée).
  */
 let pendingB64: string | null = null;
 let pendingName: string | null = null;
-let refreshingFile = false;
-let remembered: RememberedVault | null = null;
-
-/**
- * Coffre mémorisé dans `chrome.storage.local` : une copie du fichier chiffré,
- * JAMAIS le mot de passe maître (en clair sur disque, il annulerait le
- * chiffrement du coffre). Le déverrouillage redemande le mot de passe.
- */
-type RememberedVault = {
-  name: string;
-  /** Copie du fichier chiffré (base64) pour le déverrouillage sans sélecteur. */
-  bytesB64?: string;
-  /** Horodatage de la copie (afin de savoir si elle est à jour). */
-  savedAt?: number;
-};
-
-const STORAGE_KEY = 'rememberedVault';
+/** Source du coffre courante (synchronisée au chargement depuis les réglages). */
+let mode: VaultSource = 'local';
+/** Un jeton de synchronisation est-il en session (pas de re-connexion) ? */
+let hasToken = false;
+/** Coordonnées du serveur (mode en ligne, non sensibles). */
+let serverUrl = '';
+let email = '';
 
 /** Clé `storage.local` du remplissage automatique (lue aussi par `content.ts`). */
 const AUTOFILL_KEY = 'autofillOnLoad';
@@ -387,80 +386,154 @@ function makeCopyBtn(value: string, label: string, icon: SVGElement, isSecret = 
   return btn;
 }
 
+// ─── Vues ────────────────────────────────────────────────────────────────────
+
 function showLocked(): void {
   lockedView.hidden = false;
   unlockedView.hidden = true;
   lockBtn.hidden = true;
-  forgetBtn.hidden = !remembered; // « Oublier » dès qu'un coffre est mémorisé
   stopTotpTicker();
-
-  const canAutoUnlock = !!(remembered && remembered.bytesB64);
-  rememberedBox.hidden = !canAutoUnlock;
-  // Le formulaire fichier + mot de passe n'est utilisable QUE dans la fenêtre
-  // dédiée : dans le popup, le sélecteur ferme le popup avant la lecture du
-  // fichier. Le popup propose donc un bouton qui ouvre cette fenêtre.
-  firstOpenBox.hidden = !IS_WINDOW;
-  openWindowBox.hidden = IS_WINDOW || canAutoUnlock;
-
-  unlockPasswordInput.value = '';
-  if (canAutoUnlock && remembered) {
-    rememberedName.textContent = remembered.name;
-    rememberedMeta.textContent = remembered.savedAt
-      ? new Date(remembered.savedAt).toLocaleString()
-      : '';
-  }
+  renderMode();
 }
 
 function showUnlocked(name: string): void {
   lockedView.hidden = true;
   unlockedView.hidden = false;
   lockBtn.hidden = false;
-  forgetBtn.hidden = !remembered; // « Oublier » seulement si le coffre est mémorisé
   vaultName.textContent = `${name} (${entries.length})`;
   // Section Favoris repliée à chaque ouverture du coffre.
   favSection.open = false;
   renderEntries();
 }
 
-// ─── Mémorisation (chrome.storage.local) ─────────────────────────────────────
+/**
+ * Affiche le formulaire correspondant à la source courante (local / en ligne)
+ * et au contexte (popup / fenêtre dédiée).
+ *
+ * - local + fenêtre : sélecteur de fichier + mot de passe ;
+ * - local + popup : bouton « ouvrir la fenêtre » (pas de sélecteur possible) ;
+ * - en ligne : formulaire de connexion (popup ET fenêtre, pas de fichier).
+ */
+function renderMode(): void {
+  modeLocalBtn.classList.toggle('active', mode === 'local');
+  modeOnlineBtn.classList.toggle('active', mode === 'online');
+  modeLocalBtn.setAttribute('aria-selected', String(mode === 'local'));
+  modeOnlineBtn.setAttribute('aria-selected', String(mode === 'online'));
 
-async function loadRemembered(): Promise<RememberedVault | null> {
-  try {
-    const { rememberedVault } = await browser.storage.local.get(STORAGE_KEY);
-    const v = rememberedVault as
-      | (RememberedVault & { password?: string })
-      | undefined;
-    if (!v) return null;
-    // Migration défensive (le background nettoie aussi à la mise à jour) :
-    // une version ≤ 0.6 a pu laisser le mot de passe en clair sur disque.
-    if ('password' in v) {
-      delete v.password;
-      if (v.bytesB64) await browser.storage.local.set({ [STORAGE_KEY]: v });
-      else await browser.storage.local.remove(STORAGE_KEY);
-    }
-    // Sans copie du fichier, la mémorisation n'apporte rien.
-    return v.bytesB64 ? v : null;
-  } catch {
-    return null;
+  const localActive = mode === 'local';
+  localBox.hidden = !(localActive && IS_WINDOW);
+  openWindowBox.hidden = !(localActive && !IS_WINDOW);
+  onlineBox.hidden = mode !== 'online';
+
+  if (mode === 'online') {
+    const configured = !!(serverUrl && email);
+    onlineNotConfigured.hidden = configured;
+    onlineConfigured.hidden = !configured;
+    onlineServerUrl.value = serverUrl;
+    onlineEmail.value = email;
+    // Le mot de passe serveur n'est demandé que s'il n'y a pas de jeton en
+    // session (re-connexion après un auto-lock n'en a pas besoin).
+    onlineServerField.hidden = hasToken;
+    onlineServerPassword.value = '';
+    onlineMasterPassword.value = '';
   }
 }
+
+// ─── Réglages (source, auto-lock, serveur) ───────────────────────────────────
+
+/** Charge les réglages non sensibles + l'état de session (jeton). */
+async function loadSettings(): Promise<void> {
+  const s = await sendRequest<GetSettingsResponse>({ type: 'GET_SETTINGS' });
+  if (!s) return;
+  mode = s.vaultSource;
+  hasToken = s.hasToken;
+  serverUrl = s.serverUrl;
+  email = s.email;
+}
+
+/** Bascule la source du coffre (persistée en `storage.local`). */
+async function setMode(newMode: VaultSource): Promise<void> {
+  if (newMode === mode) return;
+  mode = newMode;
+  clearError();
+  await sendRequest({ type: 'SET_SETTINGS', vaultSource: newMode });
+  renderMode();
+}
+
+// ─── Mode en ligne (connexion au serveur) ────────────────────────────────────
 
 /**
- * Stocke la mémorisation (copie du fichier chiffré uniquement). Si le coffre
- * est trop grand pour le quota, rien n'est mémorisé — jamais de repli qui
- * persisterait un secret. Renvoie `true` si la copie est bien stockée.
+ * Déverrouillage en ligne : le background se connecte (si pas de jeton),
+ * récupère le blob chiffré et le déchiffre avec le mot de passe maître.
  */
-async function saveRemembered(v: RememberedVault): Promise<boolean> {
+async function onlineUnlock(): Promise<void> {
+  clearError();
+  const master = onlineMasterPassword.value;
+  if (!master) {
+    showError(t('errorEnterPassword', 'Saisissez le mot de passe maître.'));
+    return;
+  }
+  const needServerPw = !onlineServerField.hidden;
+  const serverPw = needServerPw ? onlineServerPassword.value : undefined;
+  if (needServerPw && !serverPw) {
+    showError(t('errorEnterServerPassword', 'Saisissez le mot de passe serveur.'));
+    return;
+  }
+  onlineUnlockBtn.disabled = true;
+  const original = onlineUnlockBtn.textContent;
+  onlineUnlockBtn.textContent = t('openingVault', 'Ouverture…');
   try {
-    await browser.storage.local.set({ [STORAGE_KEY]: v });
-    return true;
-  } catch {
-    return false;
+    const resp = await sendRequest<SyncUnlockResponse>({
+      type: 'SYNC_UNLOCK',
+      serverPassword: serverPw,
+      masterPassword: master,
+    });
+    if (resp?.ok) {
+      hasToken = true; // un jeton est maintenant en session
+      onlineServerPassword.value = '';
+      onlineMasterPassword.value = '';
+      await refresh();
+    } else {
+      showError(mapSyncError(resp?.error));
+    }
+  } catch (e) {
+    showError((e as Error).message);
+  } finally {
+    onlineUnlockBtn.disabled = false;
+    onlineUnlockBtn.textContent = original;
   }
 }
 
-async function clearRemembered(): Promise<void> {
-  await browser.storage.local.remove(STORAGE_KEY);
+/** Traduit les codes d'erreur du background en message lisible. */
+function mapSyncError(code?: string): string {
+  switch (code) {
+    case 'wrong password':
+      return t('errorWrongPassword', 'Mot de passe incorrect.');
+    case 'auth':
+      return t('errorServerAuth', 'Identifiants serveur incorrects.');
+    case 'network':
+      return t('errorServerUnreachable', 'Serveur injoignable.');
+    case 'sync':
+      return t('errorSync', 'Erreur de synchronisation.');
+    case 'corrupt vault':
+      return t('errorCorruptVault', 'Fichier de coffre illisible ou corrompu.');
+    default:
+      return code ?? t('errorUnknown', 'Erreur inconnue.');
+  }
+}
+
+/** Ouvre la page de configuration (source, auto-lock, serveur). */
+async function openConfig(): Promise<void> {
+  try {
+    await browser.windows.create({
+      url: browser.runtime.getURL(CONFIG_PAGE),
+      type: 'popup',
+      width: 680,
+      height: 760,
+    });
+  } catch {
+    await browser.tabs.create({ url: browser.runtime.getURL(CONFIG_PAGE) });
+  }
 }
 
 // ─── Réglages : remplissage automatique + raccourci ─────────────────────────
@@ -501,10 +574,7 @@ async function renderShortcutHint(): Promise<void> {
 
 /**
  * Ouvre la fenêtre dédiée (`popup.html?view=window`) où le formulaire
- * fichier + mot de passe est utilisable.
- *
- * Appelée depuis le popup : un sélecteur de fichiers y est impossible, le
- * navigateur ferme le popup dès que la boîte de dialogue native a le focus.
+ * fichier + mot de passe est utilisable (mode local).
  */
 async function openVaultWindow(): Promise<void> {
   clearError();
@@ -524,7 +594,7 @@ async function openVaultWindow(): Promise<void> {
   window.close();
 }
 
-// ─── Choix du fichier ────────────────────────────────────────────────────────
+// ─── Choix du fichier (mode local, fenêtre dédiée) ───────────────────────────
 
 /** Ouvre le sélecteur via l'`<input type="file">` (fenêtre dédiée uniquement). */
 function pickFile(): void {
@@ -536,50 +606,9 @@ function pickFile(): void {
   fileInput.click();
 }
 
-/**
- * Lit un fichier `.mpvault` choisi (sélecteur) ou déposé (glisser-déposer).
- *
- * Deux cas : rafraîchissement de la copie mémorisée (le mot de passe connu est
- * réutilisé) ou première ouverture (le fichier reste en mémoire de la page,
- * prêt pour « Ouvrir le coffre »).
- */
+/** Lit un fichier `.mpvault` choisi (sélecteur) ou déposé (glisser-déposer). */
 async function handleFile(file: File): Promise<void> {
-  if (refreshingFile) {
-    refreshingFile = false;
-    if (!remembered) return;
-    try {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      const b64 = bytesToB64(bytes);
-      const v: RememberedVault = {
-        name: file.name,
-        bytesB64: b64,
-        savedAt: Date.now(),
-      };
-      const stored = await saveRemembered(v);
-      if (stored) {
-        // Copie rafraîchie : il ne reste qu'à saisir le mot de passe maître
-        // (jamais stocké) pour ouvrir la nouvelle version du fichier.
-        remembered = v;
-        showLocked();
-        unlockPasswordInput.focus();
-      } else {
-        // Quota : pas de mémorisation possible, on bascule sur le flux
-        // « première ouverture » avec le fichier déjà chargé.
-        remembered = null;
-        pendingB64 = b64;
-        pendingName = file.name;
-        fileName.textContent = file.name;
-        showLocked();
-      }
-    } catch (e) {
-      showError((e as Error).message);
-      showLocked();
-    }
-    return;
-  }
-
-  // Première ouverture (fenêtre dédiée) : le fichier reste en mémoire de la
-  // page, prêt pour « Ouvrir le coffre ».
+  // Le fichier reste en mémoire de la page, prêt pour « Ouvrir le coffre ».
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
     pendingB64 = bytesToB64(bytes);
@@ -604,16 +633,7 @@ async function refresh(): Promise<void> {
   }
 }
 
-async function openWithBytes(bytesB64: string, password: string): Promise<boolean> {
-  const resp = await sendRequest<OpenVaultResponse>({ type: 'OPEN_VAULT', bytesB64, password });
-  if (resp?.ok) {
-    await refresh();
-    return true;
-  }
-  showError(mapError(resp?.error));
-  return false;
-}
-
+/** Ouverture d'un coffre local (fichier + mot de passe maître). */
 async function openVault(): Promise<void> {
   clearError();
   if (!pendingB64) {
@@ -635,94 +655,16 @@ async function openVault(): Promise<void> {
       password,
     });
     if (resp?.ok) {
-      if (rememberChk.checked) {
-        // Mémorisation = copie du fichier chiffré uniquement. Le mot de passe
-        // n'est jamais persisté ; en cas d'échec (quota), rien n'est gardé.
-        const v: RememberedVault = {
-          name: pendingName ?? '',
-          bytesB64: pendingB64,
-          savedAt: Date.now(),
-        };
-        remembered = (await saveRemembered(v)) ? v : null;
-      }
       passwordInput.value = ''; // on ne laisse pas le mot de passe affiché
       await refresh();
     } else {
-      showError(mapError(resp?.error));
+      showError(mapSyncError(resp?.error));
     }
   } catch (e) {
     showError((e as Error).message);
   } finally {
     openBtn.disabled = false;
     openBtn.textContent = t('openVault', 'Ouvrir le coffre');
-  }
-}
-
-/**
- * Déverrouillage à partir de la copie stockée du fichier : plus de sélecteur,
- * mais le mot de passe maître est redemandé (il n'est jamais stocké).
- */
-async function unlockRemembered(): Promise<void> {
-  if (!remembered?.bytesB64) {
-    showLocked();
-    return;
-  }
-  clearError();
-  const password = unlockPasswordInput.value;
-  if (!password) {
-    showError(t('errorEnterPassword', 'Saisissez le mot de passe maître.'));
-    return;
-  }
-  unlockBtn.disabled = true;
-  const original = unlockBtn.textContent;
-  unlockBtn.textContent = t('openingVault', 'Ouverture…');
-  try {
-    const opened = await openWithBytes(remembered.bytesB64, password);
-    if (opened) unlockPasswordInput.value = '';
-  } catch (e) {
-    showError((e as Error).message);
-  } finally {
-    unlockBtn.disabled = false;
-    unlockBtn.textContent = original;
-  }
-}
-
-/** Re-choisit le fichier pour rafraîchir la copie stockée (coffre modifié). */
-function refreshFile(): void {
-  if (!remembered) return;
-  if (!IS_WINDOW) {
-    // Popup : impossible de lire un fichier ici → on passe par la fenêtre.
-    void openVaultWindow();
-    return;
-  }
-  refreshingFile = true;
-  fileInput.click();
-}
-
-/** Efface la mémorisation (copie du fichier) et repasse en saisie manuelle. */
-async function forgetVault(): Promise<void> {
-  await clearRemembered();
-  remembered = null;
-  pendingB64 = null;
-  pendingName = null;
-  refreshingFile = false;
-  fileName.textContent = t('chooseVaultFile', 'Choisir un fichier .mpvault…');
-  fileInput.value = '';
-  passwordInput.value = '';
-  unlockPasswordInput.value = '';
-  rememberChk.checked = false;
-  clearError();
-  showLocked();
-}
-
-function mapError(code?: string): string {
-  switch (code) {
-    case 'wrong password':
-      return t('errorWrongPassword', 'Mot de passe incorrect.');
-    case 'corrupt vault':
-      return t('errorCorruptVault', 'Fichier de coffre illisible ou corrompu.');
-    default:
-      return code ?? t('errorUnknown', 'Erreur inconnue.');
   }
 }
 
@@ -738,10 +680,7 @@ fileRow.addEventListener('keydown', (e) => {
 fileInput.addEventListener('change', async () => {
   const file = fileInput.files?.[0] ?? null;
   if (file) fileInput.value = ''; // permet de re-choisir le même fichier
-  if (!file) {
-    refreshingFile = false; // annulé
-    return;
-  }
+  if (!file) return;
   await handleFile(file);
 });
 
@@ -763,24 +702,31 @@ document.addEventListener('drop', (e) => {
   const file = e.dataTransfer?.files?.[0];
   if (file) void handleFile(file);
 });
+
+// Bascule de la source du coffre (local / en ligne).
+modeLocalBtn.addEventListener('click', () => void setMode('local'));
+modeOnlineBtn.addEventListener('click', () => void setMode('online'));
+
 openBtn.addEventListener('click', openVault);
-unlockBtn.addEventListener('click', unlockRemembered);
 openWindowBtn.addEventListener('click', () => void openVaultWindow());
-refreshBtn.addEventListener('click', refreshFile);
-forgetBtn.addEventListener('click', forgetVault);
-forgetBtnLocked.addEventListener('click', forgetVault);
+onlineUnlockBtn.addEventListener('click', onlineUnlock);
+configBtn.addEventListener('click', () => void openConfig());
 passwordInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') void openVault();
 });
-unlockPasswordInput.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') void unlockRemembered();
+onlineMasterPassword.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') void onlineUnlock();
+});
+onlineServerPassword.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') onlineMasterPassword.focus();
 });
 lockBtn.addEventListener('click', async () => {
   await sendRequest({ type: 'LOCK' });
   entries = [];
-  refreshingFile = false;
+  pendingB64 = null;
   passwordInput.value = '';
-  unlockPasswordInput.value = '';
+  onlineServerPassword.value = '';
+  onlineMasterPassword.value = '';
   stopTotpTicker();
   // Dans la fenêtre, on garde le fichier choisi : re-déverrouiller ne demande
   // alors que le mot de passe.
@@ -833,10 +779,11 @@ browser.storage.onChanged.addListener((changes, area) => {
 document.documentElement.classList.toggle('window-mode', IS_WINDOW);
 
 applyI18n();
-// Bouton icône sans texte visible : libellé accessible localisé.
+// Bouton icône sans texte visible : libellés accessibles localisés.
 generateBtn.setAttribute('aria-label', t('generatePassword', 'Générer un mot de passe'));
+configBtn.setAttribute('aria-label', t('openConfig', 'Configuration'));
 void (async () => {
-  remembered = await loadRemembered();
+  await loadSettings();
   await loadAutofillSetting();
   void renderShortcutHint();
   await refresh();

@@ -29,29 +29,77 @@
   "searchPlaceholder": {
     "message": "Suchen (Titel, Benutzer, URL)…"
   },
-  "rememberVault": {
-    "message": "Tresordatei merken (niemals das Passwort)"
-  },
-  "rememberWarning": {
-    "message": "⚠️ Nur eine Kopie der verschlüsselten Datei wird lokal gespeichert. Das Master-Passwort wird nie gespeichert: Es wird bei jedem Öffnen erneut abgefragt."
-  },
-  "unlockVault": {
-    "message": "🔓 Entsperren"
-  },
-  "forgetVault": {
-    "message": "Diesen Tresor vergessen"
-  },
-  "rememberedHint": {
-    "message": "Datei gemerkt — Master-Passwort eingeben, um erneut zu öffnen."
-  },
   "openVaultWindow": {
     "message": "🔓 Tresor öffnen…"
   },
   "windowPickerHint": {
     "message": "Die Datei wird in einem eigenen Fenster gewählt — der Dateiauswahldialog schließt das Popup."
   },
-  "refreshFile": {
-    "message": "↻ Datei aktualisieren"
+  "modeLocal": {
+    "message": "Lokale Datei"
+  },
+  "modeOnline": {
+    "message": "Online-Server"
+  },
+  "unlockOnline": {
+    "message": "🔓 Verbinden"
+  },
+  "onlineNotConfigured": {
+    "message": "Server nicht konfiguriert. Öffnen Sie die Einstellungen (⚙️), um die Serveradresse und die E-Mail-Adresse einzugeben."
+  },
+  "openConfig": {
+    "message": "Einstellungen"
+  },
+  "serverUrl": {
+    "message": "Serveradresse"
+  },
+  "serverPassword": {
+    "message": "Server-Passwort"
+  },
+  "email": {
+    "message": "E-Mail-Adresse"
+  },
+  "vaultSource": {
+    "message": "Tresorquelle"
+  },
+  "sourceLocal": {
+    "message": "Lokale Datei (.mpvault)"
+  },
+  "sourceOnline": {
+    "message": "Online-Server"
+  },
+  "onlineHint": {
+    "message": "Online: Der Tresor wird vom Server abgerufen (nur Lesezugriff). Das Server-Passwort wird bei der ersten Verbindung der Sitzung abgefragt, dann wird das Token aufbewahrt."
+  },
+  "autoLock": {
+    "message": "Auto-Sperre (Minuten)"
+  },
+  "configTitle": {
+    "message": "Einstellungen"
+  },
+  "modeLabel": {
+    "message": "Tresorquelle"
+  },
+  "autoLock1": {
+    "message": "1 Minute"
+  },
+  "autoLock2": {
+    "message": "2 Minuten"
+  },
+  "autoLock3": {
+    "message": "3 Minuten"
+  },
+  "autoLock4": {
+    "message": "4 Minuten"
+  },
+  "autoLock5": {
+    "message": "5 Minuten"
+  },
+  "saveConfig": {
+    "message": "Speichern"
+  },
+  "configSaved": {
+    "message": "✓ Gespeichert"
   },
   "errorChooseFile": {
     "message": "Wählen Sie zuerst die Tresor-Datei."
@@ -59,8 +107,26 @@
   "errorEnterPassword": {
     "message": "Geben Sie das Master-Passwort ein."
   },
+  "errorEnterServerPassword": {
+    "message": "Geben Sie das Server-Passwort ein."
+  },
+  "errorEnterServerUrl": {
+    "message": "Geben Sie die Serveradresse ein."
+  },
+  "errorEnterEmail": {
+    "message": "Geben Sie die E-Mail-Adresse ein."
+  },
   "errorWrongPassword": {
     "message": "Falsches Passwort."
+  },
+  "errorServerAuth": {
+    "message": "Falsche Server-Zugangsdaten."
+  },
+  "errorServerUnreachable": {
+    "message": "Server nicht erreichbar."
+  },
+  "errorSync": {
+    "message": "Synchronisationsfehler."
   },
   "errorCorruptVault": {
     "message": "Tresor-Datei unlesbar oder beschädigt."
