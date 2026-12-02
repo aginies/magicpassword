@@ -138,6 +138,7 @@ function makeEnv(opts: {
   const api = {
     runtime: {
       id: 'test',
+      getManifest: () => ({ version: '0.0.0-test' }),
       sendMessage: asyncStub((msgRaw: unknown) => {
         const msg = msgRaw as { type: string };
         sent.push(msg);
@@ -621,6 +622,10 @@ async function main(): Promise<void> {
     env.run();
     await tick();
     check('formulaire en ligne affiché', env.document.getElementById('onlineBox').hidden === false);
+    check(
+      'version du bundle affichée (diagnostic build)',
+      env.document.getElementById('versionHint').textContent === 'v0.0.0-test',
+    );
     check('hint « non configuré » visible', env.document.getElementById('onlineNotConfigured').hidden === false);
     const btn = env.document.getElementById('onlineConfigBtn');
     check(
