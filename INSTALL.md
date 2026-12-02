@@ -93,6 +93,11 @@ In the app (*Settings → sync account*), enter the server URL
     (`adb install` or copy to the phone);
   - `app/build/app/outputs/bundle/release/app-release.aab` — for the store.
 
+> **Biometric unlock on Linux** needs two runtime packages, beyond the build
+> deps above: `fprintd` (fingerprint daemon + `fprintd-enroll`) and a Secret
+> Service such as `gnome-keyring` (backs `flutter_secure_storage`). See
+> [`app/README.md`](app/README.md) → *Biometric unlock on Linux (fprintd)*.
+
 ### Where is the vault file?
 
 The vault is a single file, **`magicpassword.mpvault`**, in the app's

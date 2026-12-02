@@ -783,6 +783,56 @@ class AppLocalizationsDe extends AppLocalizations {
   String get biometricNoPassword => 'Kein Passwort für Biometrie gespeichert.';
 
   @override
+  String get fprintNoDevice => 'Kein Fingerabdruck-Lesegerät erkannt.';
+
+  @override
+  String get fprintNotEnrolled => 'Kein Fingerabdruck registriert.';
+
+  @override
+  String get fprintSetup => 'Fingerabdruck einrichten';
+
+  @override
+  String get fprintBusy => 'Fingerabdruck-Lesegerät ist beschäftigt.';
+
+  @override
+  String get fprintDenied => 'Zugriff auf das Lesegerät wurde verweigert.';
+
+  @override
+  String get fprintNoMatch => 'Fingerabdruck nicht erkannt.';
+
+  @override
+  String get fprintDeviceError => 'Fehler des Fingerabdruck-Lesegeräts.';
+
+  @override
+  String get fprintPlacingFinger => 'Legen Sie Ihren Finger auf das Lesegerät…';
+
+  @override
+  String get fprintRetryScan => 'Bitte versuchen Sie es erneut.';
+
+  @override
+  String get fprintSwipeTooShort =>
+      'Wischbewegung zu kurz, bitte erneut versuchen.';
+
+  @override
+  String get fprintNotCentered =>
+      'Finger nicht zentriert, bitte erneut versuchen.';
+
+  @override
+  String get fprintRemoveAndRetry =>
+      'Entfernen Sie Ihren Finger und versuchen Sie es erneut.';
+
+  @override
+  String get fprintEnrollHint =>
+      'Registrieren Sie einen Fingerabdruck in den Systemeinstellungen.';
+
+  @override
+  String get fprintEnrollWhere =>
+      'GNOME: Einstellungen → System → Benutzer → Fingerabdruck\nKDE: Systemeinstellungen → Fingerabdruck\noder im Terminal: fprintd-enroll [-f finger]';
+
+  @override
+  String get fprintRecheck => 'Erneut prüfen';
+
+  @override
   String get strengthVeryWeak => 'Sehr schwach';
 
   @override

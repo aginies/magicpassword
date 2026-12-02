@@ -10,9 +10,10 @@ KDBX4. The crypto core and the data model live in the pure Dart package
 
 ## Features
 
-- **Unlock**: master password + biometrics (`local_auth`, the decryption key
-  lives in `flutter_secure_storage`, never the master password); vault creation
-  on first launch.
+- **Unlock**: master password + biometrics — `local_auth` on
+  Android/iOS/macOS/Windows/web, **fprintd** over D-Bus on Linux. For the
+  biometric path the master password is cached in `flutter_secure_storage`
+  (platform keystore / Secret Service); vault creation on first launch.
 - **List**: full-text search, *All / Favourites / Weak / Reused* tabs, pinned
   favourites, alphabetical sorting, **clickable URLs** (open the browser,
   http/https only), and a **type filter** to the right of the
@@ -90,6 +91,29 @@ The multi-platform build (web / linux / android) and the phone deployment
 (`deploy`: release APK + `adb install`) are centralised in
 [`../build.sh`](../build.sh). CI (`.github/workflows/dart.yml`) runs
 `flutter analyze` + `flutter test` + `flutter build` (web + linux + android) on every push.
+
+## Biometric unlock on Linux (fprintd)
+
+On Linux the fingerprint reader is driven by **fprintd** over D-Bus
+(`net.reactivated.Fprint`), not `local_auth`. Two runtime packages are needed
+(build deps are listed in [`../INSTALL.md`](../INSTALL.md)):
+
+| Package | Role | Install (openSUSE / SUSE) |
+|---|---|---|
+| `fprintd` | fingerprint daemon (D-Bus-activated) + `fprintd-enroll` | `sudo zypper install fprintd` |
+| `gnome-keyring` (or KWallet) | Secret Service backing `flutter_secure_storage` | `sudo zypper install gnome-keyring` |
+
+Then **enroll a fingerprint** in your desktop's settings (GNOME: *Settings →
+System → Users → Fingerprint*; KDE: *System Settings → Fingerprint*), or from a
+terminal with `fprintd-enroll`. A reader + an enrolled print make the app show
+the normal unlock button; with a reader but no print it shows a "set up
+fingerprint" hint (with a re-check button).
+
+> The master password cached for the biometric path lives in the Secret Service
+> (GNOME Keyring / KWallet). If it isn't running, biometric unlock fails with
+> "no password stored" — install the keyring and log in once so it starts and
+> unlocks. The cache is refreshed on every password unlock while biometrics is
+> enabled.
 
 > **Design libraries**: since Flutter 3.47 the Material and Cupertino widgets
 > live in the standalone `material_ui` / `cupertino_ui` packages, and

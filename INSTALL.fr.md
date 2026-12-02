@@ -95,6 +95,13 @@ Dans l'app (*Réglages → compte de sync*), saisir l'URL du serveur
     (`adb install` ou copie sur le téléphone) ;
   - `app/build/app/outputs/bundle/release/app-release.aab` — pour le store.
 
+> **Déverrouillage biométrique sur Linux** : deux paquets d'exécution sont
+> nécessaires, en plus des dépendances de build ci-dessus : `fprintd` (démon
+> d'empreintes + `fprintd-enroll`) et un Secret Service tel que `gnome-keyring`
+> (derrière `flutter_secure_storage`). Voir
+> [`app/README.fr.md`](app/README.fr.md) → *Déverrouillage biométrique sur
+> Linux (fprintd)*.
+
 ### Où est le fichier du coffre ?
 
 Le coffre est un fichier unique, **`magicpassword.mpvault`**, dans le

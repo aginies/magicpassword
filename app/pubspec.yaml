@@ -1,7 +1,7 @@
 name: magicpassword
 description: MagicPassword — gestionnaire de mots de passe Flutter, 100 % PQC, offline-first.
 publish_to: none
-version: 0.7.4
+version: 0.8.0
 
 environment:
   sdk: '>=3.13.0 <4.0.0'
@@ -16,6 +16,9 @@ dependencies:
     path: ../core
   provider: ^6.1.2
   local_auth: ^3.0.2
+  # D-Bus client (pur Dart, pas de code natif) : déblocage biométrique Linux
+  # via fprintd (net.reactivated.Fprint). Voir lib/platform/fprintd/.
+  dbus: ^0.8.1
   path_provider: ^2.1.4
   path: ^1.9.0
   shared_preferences: ^2.3.2
