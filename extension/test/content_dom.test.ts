@@ -26,6 +26,7 @@ import * as esbuild from 'esbuild';
 import { parseHTML } from 'linkedom';
 
 import type { KdbxEntry } from '../src/kdbx/parser.js';
+import { parseOtp, totpCodeAt } from '../src/totp.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -46,6 +47,7 @@ const ENTRY: KdbxEntry = {
   notes: '',
   tags: '',
   groupPath: '',
+  otp: '',
 };
 
 const LOGIN_HTML = `<!DOCTYPE html><html><body>
@@ -106,6 +108,7 @@ const HELLOCSE_ENTRY: KdbxEntry = {
   notes: '',
   tags: '',
   groupPath: '',
+  otp: '',
 };
 
 const DEALABS_ENTRY: KdbxEntry = {
@@ -116,6 +119,7 @@ const DEALABS_ENTRY: KdbxEntry = {
   notes: '',
   tags: '',
   groupPath: '',
+  otp: '',
 };
 
 /** Entrée d'un autre site : doit rester derrière « Afficher toutes les entrées ». */
@@ -127,6 +131,7 @@ const GITHUB_ENTRY: KdbxEntry = {
   notes: '',
   tags: 'dev',
   groupPath: 'Travail',
+  otp: '',
 };
 
 /**
@@ -164,6 +169,8 @@ function makeEnv(opts: {
   autofill: boolean;
   /** Simule une iframe : `window.top !== window.self`. */
   subFrame?: boolean;
+  /** Construit le DOM (shadow roots…) avant l'exécution du script. */
+  before?: (document: any, window: any) => void;
 }): Env {
   const { window, document } = parseHTML(opts.html);
 
@@ -180,6 +187,45 @@ function makeEnv(opts: {
     const root = origAttach.call(this, { ...init, mode: 'open' });
     shadowRoots.push(root);
     return root;
+  };
+
+  /**
+   * Simulation de layout : linkedom n'en a pas, donc sans cela les garde-fous
+   * de visibilité (`getClientRects`) seraient invérifiables — et le content
+   * script ne filtrerait rien du tout.
+   *
+   * Convention de test :
+   * - `data-hidden` (ou un ancêtre `data-hidden`) → pas de rectangle
+   *   (équivalent `display:none`) ;
+   * - `style` contenant `left:-9999px` → rectangle hors écran à gauche
+   *   (honeypot classique) ;
+   * - sinon un rectangle normal de 200 × 24.
+   */
+  proto.getClientRects = function (this: any) {
+    let node: any = this;
+    while (node) {
+      if (node.hasAttribute?.('data-hidden')) return [];
+      node = node.parentNode;
+    }
+    const style = String(this.getAttribute?.('style') ?? '');
+    const match = /left:\s*(-?\d+)px/.exec(style);
+    const left = match ? Number.parseInt(match[1], 10) : 10;
+    return [{ width: 200, height: 24, left, top: 10 }];
+  };
+
+  /**
+   * `getComputedStyle` minimal : lit `-webkit-text-security` dans l'attribut
+   * `style`, ce qui suffit à couvrir les champs `type=text` masqués par CSS
+   * (banques, SPA) que `type=password` ne révèle pas.
+   */
+  (window as any).getComputedStyle = (el: any) => {
+    const style = String(el?.getAttribute?.('style') ?? '');
+    const masked = /-webkit-text-security:\s*([\w-]+)/.exec(style)?.[1] ?? '';
+    return {
+      webkitTextSecurity: masked,
+      getPropertyValue: (name: string) =>
+        name === '-webkit-text-security' ? masked : '',
+    };
   };
 
   const noop = () => {};
@@ -218,12 +264,23 @@ function makeEnv(opts: {
 
   // `window` du script : `top === self` en frame principale, `top` distinct
   // dans une iframe (comme dans un vrai navigateur).
+  //
+  // Les timers sont `unref` : un intervalle du panneau (compte à rebours TOTP)
+  // ne doit pas empêcher le processus de test de se terminer.
+  const keepAlive = <T extends { unref?: () => void }>(handle: T): T => {
+    handle.unref?.();
+    return handle;
+  };
   const windowStub = {
     top: opts.subFrame ? {} : window,
     self: window,
-    setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms),
+    setTimeout: (fn: () => void, ms: number) => keepAlive(setTimeout(fn, ms)),
     clearTimeout: (h: number) => clearTimeout(h),
+    setInterval: (fn: () => void, ms: number) => keepAlive(setInterval(fn, ms)),
+    clearInterval: (h: number) => clearInterval(h),
   };
+
+  opts.before?.(document, window);
 
   return {
     window,
@@ -256,6 +313,8 @@ function makeEnv(opts: {
         },
         setTimeout,
         clearTimeout,
+        setInterval,
+        clearInterval,
         console,
         URL,
         Event: window.Event,
@@ -761,6 +820,352 @@ async function main(): Promise<void> {
       env.document.querySelector('input[name=identity]').value === '',
       env.document.querySelector('input[name=identity]').value,
     );
+  }
+
+  // ── 13. Champs cachés : un honeypot ne reçoit jamais le mot de passe ─────
+  console.log('champs cachés (honeypot) :');
+  {
+    const html = `<!DOCTYPE html><html><body>
+      <form>
+        <input type="text" name="username" autocomplete="username">
+        <input type="password" name="off_screen" style="position:absolute;left:-9999px">
+        <input type="password" name="display_none" data-hidden>
+        <input type="password" name="password">
+        <button type="submit">Connexion</button>
+      </form>
+    </body></html>`;
+    const fields = (env: Env) => ({
+      offScreen: env.document.querySelector('input[name=off_screen]'),
+      hidden: env.document.querySelector('input[name=display_none]'),
+      pass: env.document.querySelector('input[name=password]'),
+      user: env.document.querySelector('input[name=username]'),
+    });
+
+    // Remplissage automatique.
+    const auto = makeEnv({
+      html,
+      pageUrl: 'https://banque.fr/login',
+      entries: [ENTRY],
+      autofill: true,
+    });
+    auto.run();
+    await tick();
+    const a = fields(auto);
+    check('hors écran : non rempli', a.offScreen.value === '', `value=${JSON.stringify(a.offScreen.value)}`);
+    check('display:none : non rempli', a.hidden.value === '', `value=${JSON.stringify(a.hidden.value)}`);
+    check('champ visible : rempli', a.pass.value === 's3cr3t!', `value=${JSON.stringify(a.pass.value)}`);
+    check('identifiant rempli', a.user.value === 'moi@example.com', `value=${JSON.stringify(a.user.value)}`);
+
+    // Clic sur une entrée : même garde-fou (le remplissage manuel était le
+    // chemin qui envoyait le mot de passe à un champ invisible).
+    const manual = makeEnv({
+      html,
+      pageUrl: 'https://banque.fr/login',
+      entries: [ENTRY],
+      autofill: false,
+    });
+    manual.run();
+    await tick();
+    const m = fields(manual);
+    const badge = manual.shadowRoots.find((r) => r.querySelector('.badge'));
+    check('badge monté', !!badge);
+    click(manual, badge?.querySelector('.badge'));
+    await tick();
+    click(manual, badge?.querySelector('.panel .item'));
+    await tick();
+    check('clic : hors écran non rempli', m.offScreen.value === '', `value=${JSON.stringify(m.offScreen.value)}`);
+    check('clic : display:none non rempli', m.hidden.value === '', `value=${JSON.stringify(m.hidden.value)}`);
+    check('clic : champ visible rempli', m.pass.value === 's3cr3t!', `value=${JSON.stringify(m.pass.value)}`);
+  }
+
+  // ── 14. Création de mot de passe : jamais rempli automatiquement ────────
+  console.log('formulaire d’inscription :');
+  {
+    const signup = `<!DOCTYPE html><html><body>
+      <form>
+        <input type="password" name="new" autocomplete="new-password">
+        <input type="password" name="confirm" autocomplete="new-password">
+        <button type="submit">Créer mon compte</button>
+      </form>
+    </body></html>`;
+    const env = makeEnv({
+      html: signup,
+      pageUrl: 'https://banque.fr/login',
+      entries: [ENTRY],
+      autofill: true,
+    });
+    env.run();
+    await tick();
+    check('aucun badge', !env.document.querySelector('mp-autofill-host'));
+    check(
+      'aucun mot de passe rempli',
+      env.document.querySelector('input[name=new]').value === '' &&
+        env.document.querySelector('input[name=confirm]').value === '',
+    );
+
+    // Avec un identifiant : le badge apparaît (on peut vouloir son adresse),
+    // mais les champs `new-password` restent intacts.
+    const withId = `<!DOCTYPE html><html><body>
+      <form>
+        <input type="email" name="email" autocomplete="username">
+        <input type="password" name="new" autocomplete="new-password">
+        <button type="submit">Créer mon compte</button>
+      </form>
+    </body></html>`;
+    const env2 = makeEnv({
+      html: withId,
+      pageUrl: 'https://banque.fr/login',
+      entries: [ENTRY],
+      autofill: true,
+    });
+    env2.run();
+    await tick();
+    check('badge présent', !!env2.document.querySelector('mp-autofill-host'));
+    check(
+      'adresse remplie',
+      env2.document.querySelector('input[name=email]').value === 'moi@example.com',
+      env2.document.querySelector('input[name=email]').value,
+    );
+    check(
+      'nouveau mot de passe intact',
+      env2.document.querySelector('input[name=new]').value === '',
+      env2.document.querySelector('input[name=new]').value,
+    );
+  }
+
+  // ── 15. Formulaire dans un shadow root (web component) ──────────────────
+  console.log('formulaire dans un shadow root :');
+  {
+    const FORM_HTML = `<form>
+      <input type="text" name="username" autocomplete="username">
+      <input type="password" name="password">
+      <button type="submit">Connexion</button>
+    </form>`;
+
+    // (a) shadow root présent au chargement (composant déjà « upgradé »).
+    const env = makeEnv({
+      html: '<!DOCTYPE html><html><body><x-login></x-login></body></html>',
+      pageUrl: 'https://banque.fr/login',
+      entries: [ENTRY],
+      autofill: true,
+      before(document) {
+        const host = document.querySelector('x-login');
+        host.attachShadow({ mode: 'open' }).innerHTML = FORM_HTML;
+      },
+    });
+    env.run();
+    await tick();
+    const root = env.document.querySelector('x-login').shadowRoot;
+    check(
+      'mot de passe rempli',
+      root.querySelector('input[name=password]').value === 's3cr3t!',
+      root.querySelector('input[name=password]').value,
+    );
+    check(
+      'identifiant rempli',
+      root.querySelector('input[name=username]').value === 'moi@example.com',
+      root.querySelector('input[name=username]').value,
+    );
+    check('badge monté', !!env.document.querySelector('mp-autofill-host'));
+
+    // (b) shadow root construit après coup, hôte inséré par un framework :
+    // la racine est découverte au rafraîchissement suivant et observée.
+    const late = makeEnv({
+      html: '<!DOCTYPE html><html><body><div id="app"></div></body></html>',
+      pageUrl: 'https://banque.fr/login',
+      entries: [ENTRY],
+      autofill: true,
+    });
+    late.run();
+    await tick();
+    check('avant : aucun badge', !late.document.querySelector('mp-autofill-host'));
+
+    const host = late.document.createElement('x-late');
+    late.document.querySelector('#app').appendChild(host);
+    host.attachShadow({ mode: 'open' }).innerHTML = FORM_HTML;
+    late.pokeMutation();
+    await new Promise((r) => setTimeout(r, 350));
+    check('après : badge monté', !!late.document.querySelector('mp-autofill-host'));
+    check(
+      'après : mot de passe rempli',
+      host.shadowRoot.querySelector('input[name=password]').value === 's3cr3t!',
+      host.shadowRoot.querySelector('input[name=password]').value,
+    );
+  }
+
+  // ── 16. Mot de passe masqué en CSS (`type=text` + -webkit-text-security) ─
+  console.log('mot de passe masqué par CSS :');
+  {
+    const env = makeEnv({
+      html: `<!DOCTYPE html><html><body>
+        <form>
+          <input type="text" name="login" autocomplete="username">
+          <input type="text" name="pass" style="-webkit-text-security: disc">
+          <button type="submit">Connexion</button>
+        </form>
+      </body></html>`,
+      pageUrl: 'https://banque.fr/login',
+      entries: [ENTRY],
+      autofill: true,
+    });
+    env.run();
+    await tick();
+    const pass = env.document.querySelector('input[name=pass]');
+    check('badge monté', !!env.document.querySelector('mp-autofill-host'));
+    check('mot de passe masqué rempli', pass.value === 's3cr3t!', `value=${JSON.stringify(pass.value)}`);
+    check(
+      'identifiant rempli',
+      env.document.querySelector('input[name=login]').value === 'moi@example.com',
+      env.document.querySelector('input[name=login]').value,
+    );
+  }
+
+  // ── 17. Codes TOTP (2FA) ─────────────────────────────────────────────────
+  console.log('codes à usage unique :');
+  {
+    const OTP_URI = 'otpauth://totp/Banque:moi@example.com?secret=JBSWY3DPEHPK3PXP';
+    const OTP_ENTRY: KdbxEntry = { ...ENTRY, otp: OTP_URI };
+    /** Codes acceptés : la fenêtre courante, avec la tolérance du passage à la suivante. */
+    const accepted = (): string[] => {
+      const config = parseOtp(OTP_URI);
+      if (!config) return [];
+      const now = Math.floor(Date.now() / 1000);
+      return [now, now - 1, now + 1].map((t) => totpCodeAt(config, t));
+    };
+
+    // (a) Champ explicite `autocomplete=one-time-code` : rempli sans clic.
+    const env = makeEnv({
+      html: `<!DOCTYPE html><html><body>
+        <form>
+          <input type="text" name="username" autocomplete="username">
+          <input type="password" name="password">
+          <input type="text" name="code" autocomplete="one-time-code" inputmode="numeric">
+          <button type="submit">Connexion</button>
+        </form>
+      </body></html>`,
+      pageUrl: 'https://banque.fr/login',
+      entries: [OTP_ENTRY],
+      autofill: true,
+    });
+    env.run();
+    await tick();
+    const code = env.document.querySelector('input[name=code]');
+    check(
+      'code rempli automatiquement',
+      /^\d{6}$/.test(code.value) && accepted().includes(code.value),
+      `value=${JSON.stringify(code.value)}`,
+    );
+    check(
+      'code écrit sans espaces',
+      !/\s/.test(code.value),
+      `value=${JSON.stringify(code.value)}`,
+    );
+
+    // (b) Champ deviné (`name=otp_code`, pas d'autocomplete) : le remplissage
+    // automatique reste prudent — le code n'est proposé que dans le panneau.
+    const heuristic = makeEnv({
+      html: `<!DOCTYPE html><html><body>
+        <form>
+          <input type="text" name="username" autocomplete="username">
+          <input type="password" name="password">
+          <input type="text" name="otp_code" inputmode="numeric" maxlength="6">
+          <button type="submit">Connexion</button>
+        </form>
+      </body></html>`,
+      pageUrl: 'https://banque.fr/login',
+      entries: [OTP_ENTRY],
+      autofill: true,
+    });
+    heuristic.run();
+    await tick();
+    const guessed = heuristic.document.querySelector('input[name=otp_code]');
+    check(
+      'champ deviné : pas de remplissage automatique',
+      guessed.value === '',
+      `value=${JSON.stringify(guessed.value)}`,
+    );
+    check(
+      'identifiant + mot de passe remplis',
+      heuristic.document.querySelector('input[name=password]').value === 's3cr3t!',
+    );
+
+    const shadow = heuristic.shadowRoots.find((r) => r.querySelector('.badge'));
+    click(heuristic, shadow?.querySelector('.badge'));
+    await tick();
+    const row = shadow?.querySelector('.panel .otp');
+    check('ligne « code » proposée dans le panneau', !!row);
+    check(
+      'code affiché (groupé)',
+      /^\d{3} \d{3}$/.test(row?.querySelector('code')?.textContent ?? ''),
+      row?.querySelector('code')?.textContent,
+    );
+    click(heuristic, row);
+    await tick();
+    check(
+      'clic sur la ligne → code rempli',
+      accepted().includes(guessed.value),
+      `value=${JSON.stringify(guessed.value)}`,
+    );
+
+    // (c) Entrée sans secret : pas de ligne « code » (rien d'inventé).
+    const noOtp = makeEnv({
+      html: `<!DOCTYPE html><html><body>
+        <form>
+          <input type="text" name="username" autocomplete="username">
+          <input type="password" name="password">
+          <input type="text" name="otp_code" inputmode="numeric">
+          <button type="submit">Connexion</button>
+        </form>
+      </body></html>`,
+      pageUrl: 'https://banque.fr/login',
+      entries: [ENTRY],
+      autofill: false,
+    });
+    noOtp.run();
+    await tick();
+    const shadow3 = noOtp.shadowRoots.find((r) => r.querySelector('.badge'));
+    click(noOtp, shadow3?.querySelector('.badge'));
+    await tick();
+    check('entrée sans 2FA : aucune ligne « code »', !shadow3?.querySelector('.panel .otp'));
+
+    // (d) Page « code seul » (étape 2) : le champ explicite est rempli même
+    // sans formulaire identifiant/mot de passe.
+    const step2 = makeEnv({
+      html: `<!DOCTYPE html><html><body>
+        <form>
+          <input type="text" name="code" autocomplete="one-time-code" inputmode="numeric">
+          <button type="submit">Valider</button>
+        </form>
+      </body></html>`,
+      pageUrl: 'https://banque.fr/login',
+      entries: [OTP_ENTRY],
+      autofill: true,
+    });
+    step2.run();
+    await tick();
+    const step2Code = step2.document.querySelector('input[name=code]');
+    check(
+      'étape 2 : code rempli',
+      accepted().includes(step2Code.value),
+      `value=${JSON.stringify(step2Code.value)}`,
+    );
+
+    // (e) Page sans formulaire de connexion, champ de code seulement *deviné* :
+    // le badge est là (le code se lit et se recopie) mais rien n'est écrit
+    // sans clic — un champ « code » n'est pas forcément un champ 2FA.
+    const guessedOnly = makeEnv({
+      html: `<!DOCTYPE html><html><body>
+        <form><input type="text" name="otp_code" inputmode="numeric" maxlength="6"></form>
+      </body></html>`,
+      pageUrl: 'https://banque.fr/login',
+      entries: [OTP_ENTRY],
+      autofill: true,
+    });
+    guessedOnly.run();
+    await tick();
+    const only = guessedOnly.document.querySelector('input[name=otp_code]');
+    check('champ deviné seul : badge présent', !!guessedOnly.document.querySelector('mp-autofill-host'));
+    check('champ deviné seul : rien rempli', only.value === '', `value=${JSON.stringify(only.value)}`);
   }
 
   if (failures > 0) {

@@ -114,6 +114,15 @@ export interface KdbxEntry {
   tags: string;
   /** Chemin du groupe (ex. "Sites web/Example"). */
   groupPath: string;
+  /**
+   * Secret TOTP de l'entrée : URI `otpauth://totp/…` (champ `OTPAuth` de
+   * MagicPassword, `otp` de KeePassXC ≥ 2.6) ou secret Base32 nu (champ
+   * historique `TOTP Seed` + `TOTP Settings`). Vide si l'entrée n'a pas de 2FA.
+   *
+   * Transmis tel quel au content script, qui en calcule le code au moment du
+   * remplissage (`src/totp.ts`) : aucun code n'est stocké.
+   */
+  otp: string;
 }
 
 export interface ParsedKdbx {
@@ -582,6 +591,7 @@ async function parseXml(
       notes: getStr('Notes'),
       tags: getStr('Tags'),
       groupPath: path,
+      otp: readOtp(getStr),
     };
   }
 
@@ -591,6 +601,36 @@ async function parseXml(
   }
 
   return { name, entries };
+}
+
+/**
+ * Champ TOTP d'une entrée, ramené à une valeur que `src/totp.ts` sait lire.
+ *
+ * KDBX4 ne normalise pas le 2FA : trois conventions coexistent, toutes lues
+ * ici, sans jamais réécrire le coffre (l'extension est en lecture seule).
+ *
+ * 1. `OTPAuth` — convention MagicPassword (voir `core/lib/vault/entry.dart`) ;
+ * 2. `otp` — convention KeePassXC ≥ 2.6 et KeeWeb : URI `otpauth://` complète ;
+ * 3. `TOTP Seed` + `TOTP Settings` — convention historique (secret Base32 nu,
+ *    réglages dans une chaîne `période;chiffres` voire `période;chiffres;algo`).
+ *    Recomposée en URI pour n'avoir qu'un seul format en aval.
+ */
+function readOtp(getStr: (field: string) => string): string {
+  for (const key of ['OTPAuth', 'otp', 'OTP']) {
+    const value = getStr(key);
+    if (value) return value;
+  }
+
+  const seed = getStr('TOTP Seed');
+  if (!seed) return '';
+  const [rawPeriod, rawDigits, rawAlgorithm] = (getStr('TOTP Settings') || '30;6').split(';');
+  const period = Number.parseInt(rawPeriod, 10) || 30;
+  const digits = Number.parseInt(rawDigits, 10) || 6;
+  const algorithm = (rawAlgorithm || 'SHA1').toUpperCase();
+  return (
+    `otpauth://totp/?secret=${encodeURIComponent(seed)}` +
+    `&period=${period}&digits=${digits}&algorithm=${algorithm}`
+  );
 }
 
 // ---------------------------------------------------------------------------

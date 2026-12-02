@@ -156,5 +156,9 @@
   },
   "badgeFilled": {
     "message": "Rempli"
+  },
+  "otpFill": {
+    "message": "Remplir le code de vérification",
+    "description": "Bouton du panneau : code TOTP de l'entrée affiché au-dessus de la liste."
   }
 }

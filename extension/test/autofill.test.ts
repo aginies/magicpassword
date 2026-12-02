@@ -54,6 +54,7 @@ function entry(title: string, url: string): KdbxEntry {
     notes: '',
     tags: '',
     groupPath: '',
+    otp: '',
   };
 }
 
