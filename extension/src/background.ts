@@ -32,11 +32,50 @@ const VAULT_KEY = 'vault';
 
 /** Clé `storage.local` de la dernière entrée utilisée (raccourci clavier). */
 const LAST_USED_KEY = 'lastUsed';
+/**
+ * Clé `storage.local` de la dernière entrée utilisée **par site** (panneau +
+ * remplissage automatique : sur un site à plusieurs comptes, la plus récente
+ * d'abord). Distinct de [LAST_USED_KEY], qui sert au raccourci clavier et ne
+ * retient qu'une seule entrée globale.
+ */
+const LAST_USED_SITE_KEY = 'lastUsedBySite';
+/** Taille maximale de l'historique par site (les plus anciens sont évincés). */
+const LAST_USED_SITE_MAX = 200;
 const COMMAND_FILL_LAST = 'fill-last-used';
 
 interface LastUsed {
   url: string;
   username: string;
+}
+
+/** Historique par site : URL d'entrée → identifiant + horodatage. */
+type LastUsedBySiteMap = Record<string, { username: string; at: number }>;
+
+/**
+ * Retient la dernière entrée utilisée pour un site (panneau + autofill).
+ *
+ * Non bloquant : un échec de stockage n'empêche pas le remplissage, il ne
+ * prive que de l'ordre « dernière utilisée d'abord ».
+ */
+async function noteUsedSite(url: string, username: string): Promise<void> {
+  try {
+    const stored = (await browser.storage.local.get(LAST_USED_SITE_KEY)) as Record<
+      string,
+      LastUsedBySiteMap | undefined
+    >;
+    const map: LastUsedBySiteMap = { ...(stored[LAST_USED_SITE_KEY] ?? {}) };
+    map[url] = { username, at: Date.now() };
+    // Plafond de taille : on évince les plus anciens (l'historique n'est pas
+    // une donnée de valeur, pas de quota à faire exploser).
+    const keys = Object.keys(map);
+    if (keys.length > LAST_USED_SITE_MAX) {
+      keys.sort((a, b) => map[a].at - map[b].at);
+      for (const k of keys.slice(0, keys.length - LAST_USED_SITE_MAX)) delete map[k];
+    }
+    await browser.storage.local.set({ [LAST_USED_SITE_KEY]: map });
+  } catch {
+    /* non bloquant (voir plus haut) */
+  }
 }
 
 /**
@@ -236,6 +275,7 @@ browser.runtime.onMessage.addListener(
                 username: msg.username,
               } satisfies LastUsed,
             });
+            void noteUsedSite(msg.url, msg.username);
             return { ok: true };
           }
 

@@ -52,11 +52,15 @@ import {
 } from './messages.js';
 import type { KdbxEntry } from './kdbx/parser.js';
 import {
+  orderMatched,
   partitionEntries,
   pickAutofill,
   shouldAutofill,
   type EntryPartition,
+  type LastUsedBySite,
 } from './autofill.js';
+import { entryTypeMeta } from './entry_type.js';
+import { generatePassword } from './generate.js';
 import { t } from './i18n.js';
 import { filterEntries } from './search.js';
 import { otpFromEntry, totpCodeAt, totpSecondsLeft } from './totp.js';
@@ -65,6 +69,13 @@ import { matchesUrl } from './url_match.js';
 
 /** Réglage utilisateur : remplissage automatique (désactivé par défaut). */
 const AUTOFILL_KEY = 'autofillOnLoad';
+/**
+ * Clé `storage.local` de l'historique « dernière entrée par site » (écrit par
+ * le background, lu ici pour l'autofill et l'ordre du panneau).
+ */
+const LAST_USED_SITE_KEY = 'lastUsedBySite';
+/** Clé `storage.local` de la position du badge (déplacement par glisser). */
+const BADGE_POS_KEY = 'badgePosition';
 /** Délai avant de retenter quand le coffre est verrouillé. */
 const LOCKED_RETRY_MS = 5000;
 
@@ -107,6 +118,12 @@ let autofillTriedFor: string | null = null;
 let usernameFilledFor: string | null = null;
 let autofillInFlight = false;
 let autofillRetryAfter = 0;
+/**
+ * Dernière entrée utilisée par site (lue depuis `storage.local`, mise à jour
+ * par le background à chaque remplissage). Sur un site à plusieurs comptes,
+ * la plus récente d'abord — autofill et panneau.
+ */
+let lastUsedBySite: LastUsedBySite | null = null;
 
 // ─── Détection du formulaire ─────────────────────────────────────────────────
 
@@ -170,6 +187,32 @@ function hasUsernameToken(el: Element): boolean {
  */
 function isNewPasswordField(el: Element): boolean {
   return autocompleteTokens(el).includes('new-password');
+}
+
+/**
+ * Champs de **création** de mot de passe remplissables (inscription,
+ * changement de mot de passe).
+ *
+ * Deux signaux : `autocomplete=new-password` (le site le déclare) ou un
+ * nom/id/placeholder évocateur (`new_password`, `confirm_password`,
+ * `retype`, `repeat`…). Seuls les champs mot de passe sont considérés : un
+ * `confirm_email` n'est jamais un mot de passe.
+ *
+ * Sert à la ligne « Générer et remplir » du panneau : on y propose un mot de
+ * passe **nouveau** (jamais un mot de passe existant du coffre — voir
+ * [isNewPasswordField]).
+ */
+function findNewPasswordFields(): HTMLInputElement[] {
+  const out: HTMLInputElement[] = [];
+  for (const el of queryDeep('input') as HTMLInputElement[]) {
+    if (!isPasswordLike(el)) continue;
+    const declared = isNewPasswordField(el);
+    const named = /new[-_]?pass|confirm|re-?type|repeat/i.test(
+      `${el.name} ${el.id} ${el.placeholder}`,
+    );
+    if ((declared || named) && isFillable(el)) out.push(el);
+  }
+  return out;
 }
 
 /**
@@ -394,7 +437,11 @@ function findLoginForm(
  */
 function hasFillTarget(): boolean {
   const inputs = queryDeep('input') as HTMLInputElement[];
-  return !!findLoginForm(inputs) || !!findOtpField(inputs);
+  return (
+    !!findLoginForm(inputs) ||
+    !!findOtpField(inputs) ||
+    findNewPasswordFields().length > 0
+  );
 }
 
 // ─── Champ de code à usage unique (2FA) ─────────────────────────────────────
@@ -517,11 +564,14 @@ style.textContent = `
     background: #1e293b; color: #fff; border: none; cursor: pointer;
     padding: 10px 16px; border-radius: 999px; font-size: 14px; font-weight: 600;
     box-shadow: 0 4px 16px rgba(0,0,0,.25);
+    /* Glisser-déposer du badge : pas de défilement ni de sélection pendant.
+       (les pointerevents couvrent souris + tactile) */
+    touch-action: none; -webkit-user-select: none; user-select: none;
   }
   .badge:hover { background: #334155; }
   .panel {
-    width: 300px; background: #fff; color: #0f172a; border-radius: 12px;
-    box-shadow: 0 8px 30px rgba(0,0,0,.3); overflow: hidden;
+    position: absolute; width: 300px; background: #fff; color: #0f172a;
+    border-radius: 12px; box-shadow: 0 8px 30px rgba(0,0,0,.3); overflow: hidden;
   }
   .panel header {
     display: flex; align-items: center; justify-content: space-between;
@@ -544,6 +594,8 @@ style.textContent = `
   .item.sel { background: #eff6ff; }
   .item .title { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .item .user { font-size: 12px; color: #64748b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .item .type { flex: none; font-size: 15px; }
+  .item .fav { flex: none; color: #f59e0b; font-size: 13px; }
   .empty { padding: 16px 14px; font-size: 13px; color: #64748b; text-align: center; }
   .more {
     display: block; width: 100%; border: none; background: #f8fafc; color: #0369a1;
@@ -561,17 +613,144 @@ style.textContent = `
   .otp code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 15px; letter-spacing: 1px; }
   .otp .left { display: flex; align-items: center; gap: 8px; min-width: 0; }
   .otp .count { font-size: 11px; font-weight: 500; color: #047857; }
+  .gen { background: #eff6ff; color: #1e40af; }
+  .gen:hover { background: #dbeafe; }
 `;
 shadow.appendChild(style);
 
 const badge = document.createElement('button');
 badge.className = 'badge';
+badge.title = t('badgeDragHint', 'Glisser pour déplacer · double-clic pour réinitialiser');
 const badgeIcon = document.createElement('span');
 badgeIcon.textContent = '🔑';
 const badgeLabel = document.createElement('span');
 badgeLabel.textContent = 'MagicPassword';
 badge.append(badgeIcon, badgeLabel);
 shadow.appendChild(badge);
+
+// ─── Position du badge (déplacement par glisser) ────────────────────────────
+
+/**
+ * Position du badge en pixels depuis le coin haut-gauche du viewport.
+ * `null` = position par défaut (bas-droite, définie dans le CSS du host).
+ * Persistée dans `storage.local` (clé [BADGE_POS_KEY]).
+ */
+let badgePos: { x: number; y: number } | null = null;
+/**
+ * Clic suivant un glisser : à ignorer. Le navigateur émet un `click` après un
+ * `pointerup` sur le même élément — sans ce drapeau, un glisser ouvrirait le
+ * panneau en fin de déplacement.
+ */
+let suppressBadgeClick = false;
+/** État du glisser en cours (ou `null` si le badge n'est pas saisi). */
+let badgeDrag: {
+  startX: number;
+  startY: number;
+  origX: number;
+  origY: number;
+  moved: boolean;
+} | null = null;
+
+/** Taille du viewport (les tests linkedom n'ont pas de layout). */
+function viewportSize(): { w: number; h: number } {
+  return {
+    w: window.innerWidth || document.documentElement.clientWidth || 1024,
+    h: window.innerHeight || document.documentElement.clientHeight || 768,
+  };
+}
+
+/** Position bornée au viewport (le badge ne sort jamais de l'écran). */
+function clampBadgePos(p: { x: number; y: number }): { x: number; y: number } {
+  const { w, h } = viewportSize();
+  const bw = badge.offsetWidth || 140;
+  const bh = badge.offsetHeight || 40;
+  return {
+    x: Math.min(Math.max(0, p.x), Math.max(0, w - bw)),
+    y: Math.min(Math.max(0, p.y), Math.max(0, h - bh)),
+  };
+}
+
+/** Applique [badgePos] au host (ou restaure la position par défaut). */
+function applyBadgePos(): void {
+  if (badgePos) {
+    const p = clampBadgePos(badgePos);
+    host.style.left = `${p.x}px`;
+    host.style.top = `${p.y}px`;
+    host.style.right = 'auto';
+    host.style.bottom = 'auto';
+  } else {
+    host.style.left = '';
+    host.style.top = '';
+    host.style.right = '';
+    host.style.bottom = '';
+  }
+}
+
+/**
+ * Place le panneau autour du badge sans jamais sortir du viewport :
+ * en dessous s'il y a de la place, sinon au-dessus ; même chose en
+ * horizontal. (Le panneau est `position: absolute` dans le host.)
+ */
+function positionPanel(): void {
+  const rect = host.getBoundingClientRect();
+  const { w, h } = viewportSize();
+  const pw = panel.offsetWidth || 300;
+  const ph = panel.offsetHeight || 300;
+  const right = w - rect.left >= pw + 12;
+  const below = h - rect.bottom >= ph + 12;
+  panel.style.left = right ? '0' : 'auto';
+  panel.style.right = right ? 'auto' : '0';
+  panel.style.top = below ? 'calc(100% + 8px)' : 'auto';
+  panel.style.bottom = below ? 'auto' : 'calc(100% + 8px)';
+}
+
+// Glisser-déposer du badge : pointerdown sur le badge, puis pointermove/up au
+// niveau du document (le curseur peut sortir du badge pendant le déplacement).
+badge.addEventListener('pointerdown', (e: PointerEvent) => {
+  const rect = host.getBoundingClientRect();
+  badgeDrag = {
+    startX: e.clientX,
+    startY: e.clientY,
+    origX: rect.left,
+    origY: rect.top,
+    moved: false,
+  };
+  // Pas de sélection de texte ni de défilement pendant le glisser.
+  e.preventDefault();
+});
+
+document.addEventListener('pointermove', (e: PointerEvent) => {
+  if (!badgeDrag) return;
+  const dx = e.clientX - badgeDrag.startX;
+  const dy = e.clientY - badgeDrag.startY;
+  // Seuil : un clic ne se transforme pas en glisser au moindre tremblement.
+  if (!badgeDrag.moved && Math.abs(dx) + Math.abs(dy) < 5) return;
+  badgeDrag.moved = true;
+  badgePos = clampBadgePos({ x: badgeDrag.origX + dx, y: badgeDrag.origY + dy });
+  applyBadgePos();
+});
+
+document.addEventListener('pointerup', () => {
+  if (!badgeDrag) return;
+  if (badgeDrag.moved) {
+    suppressBadgeClick = true; // le `click` suivant est l'écho du glisser
+    void browser.storage.local.set({ [BADGE_POS_KEY]: badgePos }).catch(() => {});
+  }
+  badgeDrag = null;
+});
+
+// Double-clic : retour à la position par défaut (bas-droite).
+badge.addEventListener('dblclick', () => {
+  badgePos = null;
+  void browser.storage.local.remove(BADGE_POS_KEY).catch(() => {});
+  applyBadgePos();
+});
+
+// Redimensionnement du viewport : on reborne le badge (et le panneau ouvert).
+window.addEventListener('resize', () => {
+  if (badgePos) applyBadgePos();
+  if (panel.style.display === 'block') positionPanel();
+});
 
 const panel = document.createElement('div');
 panel.className = 'panel';
@@ -637,19 +816,30 @@ function fillOtpField(entry: KdbxEntry, onlyEmpty = false): boolean {
   return true;
 }
 
-/** Retour visuel après remplissage automatique (2,5 s). */
-function flashFilled(): void {
+/** Retour visuel après une action du panneau (2,5 s). */
+function flashBadge(label: string): void {
   if (flashTimer !== undefined) clearTimeout(flashTimer);
-  badgeLabel.textContent = `✓ ${t('badgeFilled', 'Rempli')}`;
+  badgeLabel.textContent = `✓ ${label}`;
   flashTimer = window.setTimeout(() => {
     flashTimer = undefined;
     badgeLabel.textContent = 'MagicPassword';
   }, 2500);
 }
 
+/** Retour visuel après remplissage automatique (2,5 s). */
+function flashFilled(): void {
+  flashBadge(t('badgeFilled', 'Rempli'));
+}
+
 function makeItem(entry: KdbxEntry): HTMLElement {
   const item = document.createElement('div');
   item.className = 'item';
+  // Icône de type + étoile favori : même lecture que dans l'application.
+  const meta = entryTypeMeta(entry.entryType);
+  const icon = document.createElement('span');
+  icon.className = 'type';
+  icon.textContent = meta.icon;
+  icon.title = t(meta.labelKey, meta.labelKey);
   const info = document.createElement('div');
   info.style.minWidth = '0';
   const title = document.createElement('div');
@@ -659,7 +849,14 @@ function makeItem(entry: KdbxEntry): HTMLElement {
   user.className = 'user';
   user.textContent = entry.username || entry.url || '';
   info.append(title, user);
-  item.appendChild(info);
+  item.append(icon, info);
+  if (entry.favorite) {
+    const fav = document.createElement('span');
+    fav.className = 'fav';
+    fav.textContent = '★';
+    fav.title = t('favorite', 'Favori');
+    item.appendChild(fav);
+  }
   item.addEventListener('click', () => fillForm(entry));
   return item;
 }
@@ -714,6 +911,33 @@ function renderOtpRow(entry: KdbxEntry | null): void {
 }
 
 /**
+ * Ligne « Générer et remplir » du panneau : visible quand la page expose des
+ * champs de création de mot de passe (inscription, changement de mot de
+ * passe).
+ *
+ * Le mot de passe est généré sur l'appareil (même générateur que
+ * l'application, `src/generate.ts`) et versé dans **tous** les champs
+ * `new-password` du formulaire (mot de passe + confirmation). Complément
+ * naturel du refus d'y remplir un mot de passe existant.
+ */
+function renderGenerateRow(): void {
+  const fields = findNewPasswordFields();
+  if (fields.length === 0) return;
+  const row = document.createElement('button');
+  row.type = 'button';
+  row.className = 'otp gen';
+  row.setAttribute('aria-label', t('generateFill', 'Générer et remplir'));
+  row.textContent = `🔐 ${t('generateFill', 'Générer et remplir')}`;
+  row.addEventListener('click', () => {
+    const pw = generatePassword();
+    for (const field of fields) setField(field, pw);
+    flashBadge(t('badgeGenerated', 'Généré'));
+    hidePanel();
+  });
+  panel.appendChild(row);
+}
+
+/**
  * Rendu du panneau : champ de recherche en haut, puis la liste.
  *
  * Ordre par défaut : entrées correspondant à la page d'abord, le reste derrière
@@ -730,7 +954,10 @@ function renderPanel({ matched, others }: EntryPartition): void {
 
   const list = document.createElement('div');
   list.className = 'list';
-  panelState = { matched, others, query: '', showAll: false, list };
+  // Sur un site à plusieurs comptes, la dernière utilisée d'abord (l'historique
+  // vient du background via `storage.local`) ; sans historique, ordre du coffre.
+  const ordered = orderMatched(matched, lastUsedBySite ?? undefined);
+  panelState = { matched: ordered, others, query: '', showAll: false, list };
 
   const header = document.createElement('header');
   const headerTitle = document.createElement('span');
@@ -789,9 +1016,13 @@ function renderPanel({ matched, others }: EntryPartition): void {
   panel.appendChild(search);
 
   if (findOtpField()) {
-    const entry = matched.find((e) => !!otpFromEntry(e)) ?? null;
+    const entry = ordered.find((e) => !!otpFromEntry(e)) ?? null;
     renderOtpRow(entry);
   }
+
+  // Page de création de mot de passe (inscription, changement) : on propose
+  // un mot de passe **nouveau** — jamais un mot de passe existant du coffre.
+  renderGenerateRow();
 
   panel.appendChild(list);
 
@@ -915,13 +1146,14 @@ async function showPanel(): Promise<void> {
   // Re-détecte le formulaire (SPA) avant d'afficher le panneau.
   currentForm = findLoginForm();
   // Une page peut n'exposer qu'un champ de code (2FA) : le panneau reste utile.
-  if (!currentForm && !findOtpField()) {
+  if (!currentForm && !findOtpField() && findNewPasswordFields().length === 0) {
     refreshBadge();
     return;
   }
   badge.style.display = 'none';
   panel.style.display = 'block';
   panel.innerHTML = '';
+  positionPanel();
 
   const resp = await sendRequest<GetEntriesResponse>({ type: 'GET_ENTRIES' });
   // Coffre verrouillé entre-temps : on renvoie le badge.
@@ -946,7 +1178,13 @@ async function isLocked(): Promise<boolean> {
   return !resp?.open;
 }
 
-badge.addEventListener('click', () => void showPanel());
+badge.addEventListener('click', () => {
+  if (suppressBadgeClick) {
+    suppressBadgeClick = false;
+    return;
+  }
+  void showPanel();
+});
 document.addEventListener(
   'click',
   (e) => {
@@ -962,20 +1200,34 @@ document.addEventListener(
 
 async function loadSettings(): Promise<void> {
   try {
-    const stored = await browser.storage.local.get(AUTOFILL_KEY);
+    const stored = await browser.storage.local.get([
+      AUTOFILL_KEY,
+      LAST_USED_SITE_KEY,
+      BADGE_POS_KEY,
+    ]);
     autofillEnabled = stored[AUTOFILL_KEY] === true;
+    lastUsedBySite = (stored[LAST_USED_SITE_KEY] as LastUsedBySite | undefined) ?? null;
+    badgePos = (stored[BADGE_POS_KEY] as { x: number; y: number } | undefined) ?? null;
   } catch {
     autofillEnabled = false;
   }
 }
 
 browser.storage.onChanged.addListener((changes, area) => {
-  if (area !== 'local' || !(AUTOFILL_KEY in changes)) return;
-  autofillEnabled = changes[AUTOFILL_KEY]?.newValue === true;
-  if (autofillEnabled) {
-    autofillTriedFor = null;
-    usernameFilledFor = null;
-    void tryAutofill();
+  if (area !== 'local') return;
+  if (AUTOFILL_KEY in changes) {
+    autofillEnabled = changes[AUTOFILL_KEY]?.newValue === true;
+    if (autofillEnabled) {
+      autofillTriedFor = null;
+      usernameFilledFor = null;
+      void tryAutofill();
+    }
+  }
+  if (LAST_USED_SITE_KEY in changes) {
+    // L'historique a changé (remplissage dans un autre onglet) : on le prend
+    // en compte sans recharger la page.
+    lastUsedBySite =
+      (changes[LAST_USED_SITE_KEY]?.newValue as LastUsedBySite | undefined) ?? null;
   }
 });
 
@@ -1033,7 +1285,9 @@ async function tryAutofill(): Promise<void> {
     }
 
     const stillThere = findLoginForm();
-    const entry = pickAutofill(resp.entries, PAGE_URL);
+    // Sur un site à plusieurs comptes, la dernière utilisée d'abord (parité
+    // avec l'ordre du panneau).
+    const entry = pickAutofill(resp.entries, PAGE_URL, lastUsedBySite ?? undefined);
     const targets = stillThere ? fillTargets(stillThere, entry) : NO_TARGET;
     // Une page qui n'affiche plus que le champ de code : c'est lui la cible.
     const otpTarget = !stillThere && otpFromEntry(entry) ? findExplicitOtpField() : null;
@@ -1117,7 +1371,10 @@ function refreshBadge(): void {
   const inputs = queryDeep('input') as HTMLInputElement[];
   const form = findLoginForm(inputs);
   currentForm = form;
-  const hasTarget = !!form || !!findOtpField(inputs);
+  // Un champ de **création** de mot de passe compte aussi : le panneau y
+  // propose de générer (jamais de remplir depuis le coffre).
+  const hasTarget =
+    !!form || !!findOtpField(inputs) || findNewPasswordFields().length > 0;
   if (hasTarget && isPrimaryFrame) {
     if (!document.body.contains(host)) {
       document.body.appendChild(host);
@@ -1221,6 +1478,8 @@ function startObserving(): void {
 
 async function init(): Promise<void> {
   await loadSettings();
+  // Position du badge mémorisée (glisser-déposer), bornée au viewport.
+  applyBadgePos();
 
   // Sous-frame : le badge n'apparaît que si la frame du haut n'a pas déjà un
   // formulaire (sinon deux badges se superposeraient sur la même page).

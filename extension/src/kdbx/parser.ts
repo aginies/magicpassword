@@ -112,8 +112,28 @@ export interface KdbxEntry {
   url: string;
   notes: string;
   tags: string;
-  /** Chemin du groupe (ex. "Sites web/Example"). */
+  /**
+   * Chemin du groupe (ex. "Sites web/Example").
+   *
+   * Affiché en ligne 2 du popup et du panneau : utile quand le coffre est
+   * organisé en groupes et que plusieurs entrées portent le même titre.
+   */
   groupPath: string;
+  /**
+   * Favori (champ MagicPassword `Favorite` = `true`).
+   *
+   * Les favoris sont gérés par l'application ; l'extension n'en fait que
+   * l'affichage (étoile dans la liste) — elle ne les réordonne pas.
+   */
+  favorite: boolean;
+  /**
+   * Type d'entrée (champ MagicPassword `EntryType` : `web`, `card`,
+   * `identity`, `bankAccount`, `server`, `database`, `apiKey`, `other`).
+   *
+   * Vide si l'entrée n'en a pas (importée depuis KeePassXC, par exemple) :
+   * l'affichage retombe sur « autre » (voir `src/entry_type.ts`).
+   */
+  entryType: string;
   /**
    * Secret TOTP de l'entrée : URI `otpauth://totp/…` (champ `OTPAuth` de
    * MagicPassword, `otp` de KeePassXC ≥ 2.6) ou secret Base32 nu (champ
@@ -591,6 +611,8 @@ async function parseXml(
       notes: getStr('Notes'),
       tags: getStr('Tags'),
       groupPath: path,
+      favorite: getStr('Favorite') === 'true',
+      entryType: getStr('EntryType'),
       otp: readOtp(getStr),
     };
   }

@@ -44,17 +44,69 @@ export function partitionEntries(
 }
 
 /**
+ * Dernière entrée utilisée par site : URL d'entrée → identifiant + horodatage.
+ *
+ * Écrite par le background à chaque remplissage (`NOTE_USED`, clé
+ * `lastUsedBySite` de `storage.local`) et lue par le content script. Sert à
+ * choisir — sur les sites à plusieurs comptes — l'entrée la plus récemment
+ * utilisée plutôt que toujours la première du coffre.
+ */
+export type LastUsedBySite = Readonly<
+  Record<string, { username: string; at: number }>
+>;
+
+/**
  * Entrée à remplir automatiquement, ou `null`.
  *
  * Seules les entrées dont l'URL correspond à la page sont éligibles : en
  * l'absence de correspondance on ne remplit rien (jamais de « première entrée
  * du coffre » sur un site inconnu).
+ *
+ * Si `lastUsedBySite` est fourni et qu'une des entrées correspondantes y
+ * figure avec le même identifiant, c'est elle qui est choisie (parité avec
+ * le panneau : la dernière utilisée pour ce site reste la plus proche).
  */
 export function pickAutofill(
   entries: readonly KdbxEntry[],
   pageUrl: string,
+  lastUsedBySite?: LastUsedBySite,
 ): KdbxEntry | null {
-  return partitionEntries(entries, pageUrl).matched[0] ?? null;
+  const matched = partitionEntries(entries, pageUrl).matched;
+  if (matched.length === 0) return null;
+  if (lastUsedBySite) {
+    const preferred = matched.find((e) => {
+      const last = lastUsedBySite[e.url];
+      return !!last && !!last.username && last.username === e.username;
+    });
+    if (preferred) return preferred;
+  }
+  return matched[0];
+}
+
+/**
+ * Ordonne les entrées correspondant à la page : la plus récemment utilisée
+ * pour ce site d'abord, les autres dans l'ordre du coffre (tri stable).
+ *
+ * Sans historique, l'ordre du coffre est conservé tel quel.
+ */
+export function orderMatched(
+  matched: readonly KdbxEntry[],
+  lastUsedBySite?: LastUsedBySite,
+): KdbxEntry[] {
+  if (!lastUsedBySite) return [...matched];
+  // Score : (1) l'entrée dont l'identifiant est le dernier utilisé sur son
+  // site (un site peut avoir plusieurs comptes), (2) la plus récente des
+  // utilisations, (3) l'ordre du coffre (tri stable).
+  const score = (e: KdbxEntry): [number, number] => {
+    const last = lastUsedBySite[e.url];
+    const isLast = last && last.username === e.username ? 1 : 0;
+    return [isLast, last?.at ?? 0];
+  };
+  return [...matched].sort((a, b) => {
+    const sa = score(a);
+    const sb = score(b);
+    return sb[0] - sa[0] || sb[1] - sa[1];
+  });
 }
 
 export interface AutofillContext {

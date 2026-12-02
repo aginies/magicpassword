@@ -86,8 +86,10 @@ below.
 - **Panel**: entries whose URL matches the page first (`matchesUrl()`: same
   hostname, plus path prefix when the entry has a path; an `https` entry never
   matches an `http` page — no password over plaintext), the rest behind a
-  *“Show all entries (n)”* button. With no match the panel says *“No entry for
-  this site”* — the list never silently hides what the vault holds.
+  *“Show all entries (n)”* button. Each row shows the **entry type icon**
+  (🌐 web, 💳 card, 🪪 identity, 🏦 bank account…) and a ★ for favorites — the
+  same metadata the app's detail screen shows. With no match the panel says
+  *“No entry for this site”* — the list never silently hides what the vault holds.
 - **Search** (`src/search.ts`): the panel opens with a focused field, so you can
   type straight away. Terms are matched against title, username, URL, tags and
   group path — not the password — ignoring case **and accents** (`cafe` finds
@@ -144,12 +146,15 @@ npm run typecheck    # tsc (src + tests)
 ```
 
 `test/autofill.test.ts` covers the pure decisions (`pickAutofill`,
-`shouldAutofill`) plus wiring checks read from the source;
-`test/content_dom.test.ts` runs the **real esbuild bundle** of `content.ts` in a
-DOM (`linkedom`) with stubbed `browser.*` — badge, panel filtering, fill,
+`shouldAutofill`, `orderMatched` — last entry per site) plus wiring checks
+read from the source; `test/content_dom.test.ts` runs the **real esbuild
+bundle** of `content.ts` in a DOM (`linkedom`) with stubbed `browser.*` —
+badge, panel filtering (type icon, favorite, last-used order), fill,
 “already typed in” protection, two-step login (identifier, then password),
-hidden/honeypot fields, sign-up forms, shadow-DOM forms, TOTP filling,
-`FILL_ENTRY`. `linkedom` is a dev dependency, it never ships in `dist/`.
+hidden/honeypot fields, sign-up forms (generate & fill), shadow-DOM forms,
+TOTP filling, draggable badge, `FILL_ENTRY`. `test/popup_dom.test.ts` does the
+same for the popup/window (TOTP dashboard, generator, drag & drop of the
+`.mpvault`). `linkedom` is a dev dependency, it never ships in `dist/`.
 `test/totp.test.ts` checks the codes against the RFC 6238 vectors (SHA1, SHA256,
 SHA512): a wrong code would just fail the login.
 

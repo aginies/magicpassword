@@ -160,5 +160,53 @@
   "otpFill": {
     "message": "Remplir le code de vérification",
     "description": "Bouton du panneau : code TOTP de l'entrée affiché au-dessus de la liste."
+  },
+  "typeWeb": {
+    "message": "Site web"
+  },
+  "typeCard": {
+    "message": "Carte bancaire"
+  },
+  "typeIdentity": {
+    "message": "Identité"
+  },
+  "typeBank": {
+    "message": "Compte bancaire"
+  },
+  "typeServer": {
+    "message": "Serveur"
+  },
+  "typeDatabase": {
+    "message": "Base de données"
+  },
+  "typeApiKey": {
+    "message": "Clé API"
+  },
+  "typeOther": {
+    "message": "Autre"
+  },
+  "favorite": {
+    "message": "Favori"
+  },
+  "totpSection": {
+    "message": "Codes 2FA"
+  },
+  "totpCopy": {
+    "message": "Copier le code"
+  },
+  "generatePassword": {
+    "message": "🔐 Générer un mot de passe"
+  },
+  "generateFill": {
+    "message": "🔐 Générer et remplir"
+  },
+  "badgeGenerated": {
+    "message": "Généré"
+  },
+  "dropVaultFile": {
+    "message": "Glissez-déposez votre fichier .mpvault ici"
+  },
+  "badgeDragHint": {
+    "message": "Glisser pour déplacer · double-clic pour réinitialiser"
   }
 }
