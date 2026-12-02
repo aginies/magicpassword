@@ -285,6 +285,15 @@ async function main(): Promise<void> {
     // qui le porte (ENTRY_WEB). ENTRY_PLAIN n'en a pas.
     const codes = env.document.querySelectorAll('#entryList .entry .totp-code');
     check('un code 2FA par entrée qui en porte un', codes.length === 1, `codes=${codes.length}`);
+    // Le code vit sur une ligne dédiée : dernier enfant de l'entrée, après
+    // la ligne principale (infos + boutons) — jamais coincé/tronqué.
+    const codeLi = codes[0]?.parentElement;
+    check(
+      'code sur une ligne dédiée sous les infos',
+      codeLi?.classList.contains('entry') === true &&
+        codeLi?.firstElementChild?.classList.contains('entry-main') === true &&
+        codeLi?.lastElementChild === codes[0],
+    );
     check(
       'le code est dans l’entrée « Banque »',
       /Banque/.test(codes[0]?.parentElement?.textContent ?? ''),
@@ -333,6 +342,12 @@ async function main(): Promise<void> {
     check('section visible (une entrée est favorite)', section.hidden === false);
     check('repliée par défaut', section.open === false);
     const favs = env.document.querySelectorAll('#favList .entry');
+    // Fond distinct des entrées classiques : la règle CSS existe (linkedom
+    // ne calcule pas les styles, on vérifie la feuille).
+    check(
+      'fond dédié aux favoris dépliés',
+      /\.fav-section \.entry \{ background: #2b2a20; \}/.test(POPUP_HTML),
+    );
     check('un favori listé (ENTRY_WEB)', favs.length === 1, `favs=${favs.length}`);
     check('le favori est « Banque »', /Banque/.test(favs[0]?.textContent ?? ''));
 

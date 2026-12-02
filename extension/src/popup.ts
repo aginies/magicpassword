@@ -193,8 +193,9 @@ function renderEntries(): void {
 
 /**
  * Construit la ligne d'une entrée : icône de type, titre (+ étoile favori),
- * identifiant, chemin de groupe, code 2FA (si l'entrée en porte un) et les
- * boutons de copie en icône (utilisateur, mot de passe).
+ * identifiant, chemin de groupe et boutons de copie en icône (utilisateur,
+ * mot de passe) sur la ligne principale ; le code 2FA (si l'entrée en porte
+ * un) sur une **ligne dédiée en dessous**, pleine largeur — jamais tronqué.
  */
 function makeEntryLi(entry: KdbxEntry): HTMLLIElement {
   const li = document.createElement('li');
@@ -231,10 +232,20 @@ function makeEntryLi(entry: KdbxEntry): HTMLLIElement {
     info.appendChild(group);
   }
 
-  li.append(icon, info);
+  const main = document.createElement('div');
+  main.className = 'entry-main';
+  main.append(icon, info);
 
-  // Code 2FA : affiché dans l'entrée (plus de tableau en tête), clic pour
-  // copier. Enregistré pour la mise à jour par le ticker (1 s).
+  // Boutons de copie en icône (utilisateur, mot de passe) : moins de texte,
+  // plus de place pour le titre et l'identifiant.
+  main.append(
+    makeCopyBtn(entry.username, t('copyUsername', 'Utilisateur'), userIcon(), false),
+    makeCopyBtn(entry.password, t('copyPassword', 'Mot de passe'), keyIcon(), true),
+  );
+  li.appendChild(main);
+
+  // Code 2FA : ligne dédiée sous les infos (pleine largeur, clic pour
+  // copier). Enregistré pour la mise à jour par le ticker (1 s).
   if (otpFromEntry(entry)) {
     const codeEl = document.createElement('button');
     codeEl.type = 'button';
@@ -245,12 +256,6 @@ function makeEntryLi(entry: KdbxEntry): HTMLLIElement {
     totpCodeEls.push({ entry, codeEl });
   }
 
-  // Boutons de copie en icône (utilisateur, mot de passe) : moins de texte,
-  // plus de place pour le titre et l'identifiant.
-  li.append(
-    makeCopyBtn(entry.username, t('copyUsername', 'Utilisateur'), userIcon(), false),
-    makeCopyBtn(entry.password, t('copyPassword', 'Mot de passe'), keyIcon(), true),
-  );
   return li;
 }
 
