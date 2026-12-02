@@ -107,6 +107,53 @@ export interface ClipboardCopiedMsg {
   type: 'CLIPBOARD_COPIED';
 }
 
+// ─── Réglages (source du coffre, auto-lock, serveur) ───────────────────────
+
+/** Source du coffre : fichier local (`.mpvault`) ou serveur en ligne. */
+export type VaultSource = 'local' | 'online';
+
+/**
+ * Récupère les réglages non sensibles (`storage.local`) + l'état de session
+ * (un jeton de synchronisation est-il présent ?).
+ */
+export interface GetSettingsMsg {
+  type: 'GET_SETTINGS';
+}
+
+/**
+ * Met à jour les réglages non sensibles (`storage.local`) : seuls les champs
+ * fournis sont écrits. Le mot de passe serveur n'est JAMAIS pris ici (il est
+ * saisi au déverrouillage, jamais persisté).
+ */
+export interface SetSettingsMsg {
+  type: 'SET_SETTINGS';
+  vaultSource?: VaultSource;
+  /** Durée d'inactivité avant verrouillage (1–5 min). */
+  autoLockMinutes?: number;
+  serverUrl?: string;
+  email?: string;
+}
+
+// ─── Synchronisation (serveur en ligne, lecture seule) ─────────────────────
+
+/**
+ * Déverrouillage en ligne : connexion (si [serverPassword]) + pull +
+ * déchiffrement.
+ *
+ * - Le jeton de session vit en `storage.session` (effacé à la fermeture du
+ *   navigateur). S'il est déjà présent et que [serverPassword] est absent, on
+ *   le réutilise (pas de re-connexion) — pratique après un auto-lock.
+ * - Le mot de passe serveur ET le mot de passe maître ne sont JAMAIS
+ *   persistés : utilisés une fois, puis jetés.
+ */
+export interface SyncUnlockMsg {
+  type: 'SYNC_UNLOCK';
+  /** Mot de passe serveur (si absent, on réutilise le jeton de session). */
+  serverPassword?: string;
+  /** Mot de passe maître (déchiffre le blob). */
+  masterPassword: string;
+}
+
 export type RequestMsg =
   | OpenVaultMsg
   | GetStateMsg
@@ -116,7 +163,10 @@ export type RequestMsg =
   | TopFrameHasFormMsg
   | LockMsg
   | FillAcceptMsg
-  | ClipboardCopiedMsg;
+  | ClipboardCopiedMsg
+  | GetSettingsMsg
+  | SetSettingsMsg
+  | SyncUnlockMsg;
 
 // ─── Messages background → content script ────────────────────────────────────
 
@@ -216,13 +266,33 @@ export interface OkResponse {
   ok: boolean;
 }
 
+/** Réponse à [GetSettingsMsg]. */
+export interface GetSettingsResponse {
+  vaultSource: VaultSource;
+  autoLockMinutes: number;
+  serverUrl: string;
+  email: string;
+  /** Un jeton de synchronisation est-il présent en session ? */
+  hasToken: boolean;
+}
+
+/** Réponse à [SyncUnlockMsg]. */
+export interface SyncUnlockResponse {
+  ok: boolean;
+  error?: string;
+  name?: string;
+  count?: number;
+}
+
 export type ResponseMsg =
   | OpenVaultResponse
   | GetStateResponse
   | GetEntriesResponse
   | TopFrameHasFormResponse
   | LockResponse
-  | OkResponse;
+  | OkResponse
+  | GetSettingsResponse
+  | SyncUnlockResponse;
 
 // ─── Helpers d'envoi ─────────────────────────────────────────────────────────
 

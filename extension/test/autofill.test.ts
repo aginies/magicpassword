@@ -351,11 +351,13 @@ const wiring: Array<[boolean, string, string]> = [
     'background.ts ne programme pas l’effacement du presse-papiers',
   ],
   [
-    !/password/.test(
-      popupTs.match(/type RememberedVault = \{[\s\S]*?\};/)?.[0] ?? 'password',
-    ),
-    'popup : la mémorisation ne persiste jamais le mot de passe maître',
-    'popup.ts stocke le mot de passe en clair dans storage.local',
+    // Le popup ne persiste en storage.local que le réglage autofill (booléen) :
+    // jamais de mot de passe ni de fichier (le « Mémoriser » est supprimé, le
+    // jeton de session vit en storage.session, géré par le background).
+    !/storage\.local\.set\([^)]*[Pp]assword/.test(popupTs) &&
+      !/storage\.local\.set\([^)]*bytesB64/.test(popupTs),
+    'popup : storage.local ne contient que le réglage autofill (jamais de secret)',
+    'popup.ts stocke un secret (mot de passe, fichier) en storage.local',
   ],
   [
     !/"scripting"/.test(readFileSync('manifest.json', 'utf8')) &&

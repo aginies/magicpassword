@@ -50,6 +50,34 @@
     #close { background: var(--panel-2); color: var(--text); }
     #close:hover { background: #475569; }
     footer { margin-top: 18px; font-size: 12px; color: var(--muted); }
+    .field { margin-bottom: 14px; }
+    .field-label { display: block; margin-bottom: 6px; font-size: 12px; color: var(--muted); }
+    .field label { display: block; margin-bottom: 6px; font-size: 12px; color: var(--muted); }
+    .field input, .field select {
+      width: 100%;
+      padding: 9px 11px;
+      border: 1px solid #475569;
+      border-radius: 8px;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+    }
+    .hint { font-size: 12px; color: var(--muted); margin: 8px 0 0; }
+    .mode-radio { display: flex; gap: 10px; }
+    .radio {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 11px;
+      border: 1px solid #475569;
+      border-radius: 8px;
+      background: var(--bg);
+      cursor: pointer;
+      font-size: 14px;
+    }
+    .radio:has(input:checked) { border-color: var(--accent); }
+    .radio input { margin: 0; }
   </style>
 </head>
 <body>
@@ -63,6 +91,45 @@
       Une dernière étape : garder l'icône MagicPassword dans la barre d'outils
       pour ouvrir votre coffre en un clic.
     </p>
+
+    <!-- Configuration : source du coffre + auto-lock + serveur. -->
+    <section id="config">
+      <h2 data-i18n="configTitle">Configuration</h2>
+      <div class="field">
+        <span class="field-label" data-i18n="modeLabel">Source du coffre</span>
+        <div class="mode-radio">
+          <label class="radio">
+            <input type="radio" name="vaultSource" id="sourceLocal" value="local" checked>
+            <span data-i18n="modeLocal">Fichier local</span>
+          </label>
+          <label class="radio">
+            <input type="radio" name="vaultSource" id="sourceOnline" value="online">
+            <span data-i18n="modeOnline">Serveur en ligne</span>
+          </label>
+        </div>
+      </div>
+      <div id="serverConfig" hidden>
+        <div class="field">
+          <label for="serverUrlInput" data-i18n="serverUrl">Adresse du serveur</label>
+          <input id="serverUrlInput" type="text" placeholder="https://vault.example.com" autocomplete="url" spellcheck="false">
+        </div>
+        <div class="field">
+          <label for="emailInput" data-i18n="email">Email</label>
+          <input id="emailInput" type="email" placeholder="moi@example.com" autocomplete="email" spellcheck="false">
+        </div>
+        <p class="hint" data-i18n="onlineHint">Lecture seule : le coffre est récupéré du serveur et déchiffré localement. Le mot de passe serveur est saisi à la connexion, jamais enregistré.</p>
+      </div>
+      <div class="field">
+        <label for="autoLockSelect" data-i18n="autoLock">Verrouillage automatique</label>
+        <select id="autoLockSelect">
+          <option value="1" data-i18n="autoLock1">1 minute</option>
+          <option value="2" data-i18n="autoLock2">2 minutes</option>
+          <option value="3" data-i18n="autoLock3">3 minutes</option>
+          <option value="4" data-i18n="autoLock4">4 minutes</option>
+          <option value="5" selected data-i18n="autoLock5">5 minutes</option>
+        </select>
+      </div>
+    </section>
 
     <!-- Chrome / Edge / Brave / Opera : l'épinglage n'est pas programmable. -->
     <section id="chromePin" hidden>

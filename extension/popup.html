@@ -186,6 +186,17 @@
     .settings .remember-row { margin-top: 0; }
     .settings .hint { margin-top: 8px; text-align: left; }
     #autofillWarning { color: #fbbf24; }
+    /* Choix de la source du coffre (local / en ligne) : deux boutons-joncs. */
+    .mode-switch { display: flex; gap: 6px; margin-bottom: 14px; }
+    .mode-btn {
+      flex: 1; padding: 8px 6px; border: 1px solid var(--panel-2);
+      border-radius: 8px; background: var(--panel); color: var(--muted);
+      font-size: 12px; cursor: pointer;
+    }
+    .mode-btn:hover { color: var(--text); }
+    .mode-btn.active { border-color: var(--accent); color: var(--text); background: rgba(56,189,248,.12); }
+    /* Champs en lecture seule (URL du serveur, email) : grisés. */
+    input.readonly { background: var(--panel-2); color: var(--muted); cursor: default; }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -193,7 +204,6 @@
   <header>
     <h1><img src="icons/icon-32.png" alt="" aria-hidden="true"> MagicPassword</h1>
     <div class="header-actions">
-      <button id="forgetBtn" class="lock-btn danger" data-i18n="forgetVault" hidden>🗑 Oublier</button>
       <button id="lockBtn" class="lock-btn" data-i18n="lock" hidden>🔒 Verrouiller</button>
     </div>
   </header>
@@ -210,29 +220,14 @@
 
     <!-- Vue verrouillé -->
     <section id="lockedView">
-      <!-- Coffre mémorisé : fichier déjà là, seul le mot de passe est redemandé -->
-      <div id="rememberedBox" hidden>
-        <div class="remembered-name" id="rememberedName"></div>
-        <div class="remembered-meta" id="rememberedMeta"></div>
-        <label for="unlockPasswordInput" data-i18n="masterPassword">Mot de passe maître</label>
-        <input type="password" id="unlockPasswordInput" placeholder="••••••••••" autocomplete="off">
-        <button id="unlockBtn" class="primary-btn" data-i18n="unlockVault">🔓 Déverrouiller</button>
-        <div class="remembered-actions">
-          <button id="refreshBtn" class="link-btn" data-i18n="refreshFile">↻ Actualiser le fichier</button>
-          <button id="forgetBtnLocked" class="link-btn danger" data-i18n="forgetVault">Oublier ce coffre</button>
-        </div>
-        <p class="hint" data-i18n="rememberedHint">Fichier mémorisé — saisissez le mot de passe maître pour rouvrir.</p>
+      <!-- Choix de la source du coffre (local / en ligne). -->
+      <div id="modeSwitch" class="mode-switch" role="tablist">
+        <button id="modeLocalBtn" class="mode-btn" role="tab" data-i18n="modeLocal">Fichier local</button>
+        <button id="modeOnlineBtn" class="mode-btn" role="tab" data-i18n="modeOnline">Serveur en ligne</button>
       </div>
 
-      <!-- Popup, aucun coffre mémorisé : le choix du fichier se fait dans une
-           fenêtre dédiée (un sélecteur fermerait le popup). -->
-      <div id="openWindowBox" hidden>
-        <button id="openWindowBtn" class="primary-btn" data-i18n="openVaultWindow">🔓 Ouvrir un coffre…</button>
-        <p class="hint" data-i18n="windowPickerHint">Le choix du fichier se fait dans une fenêtre dédiée — le sélecteur de fichiers referme le popup.</p>
-      </div>
-
-      <!-- Première ouverture : fichier + mot de passe (fenêtre dédiée) -->
-      <div id="firstOpenBox" hidden>
+      <!-- Mode local, fenêtre dédiée : fichier + mot de passe. -->
+      <div id="localBox" hidden>
         <label data-i18n="vaultFile">Fichier du coffre</label>
         <div class="file-row" id="fileRow" role="button" tabindex="0">
           <span>📁</span>
@@ -243,16 +238,34 @@
         <label for="passwordInput" data-i18n="masterPassword">Mot de passe maître</label>
         <input type="password" id="passwordInput" placeholder="••••••••••" autocomplete="off">
 
-        <label class="remember-row">
-          <input type="checkbox" id="rememberChk">
-          <span data-i18n="rememberVault">Mémoriser le fichier du coffre (jamais le mot de passe)</span>
-        </label>
-
         <button id="openBtn" class="primary-btn" data-i18n="openVault">Ouvrir le coffre</button>
-        <p class="hint" data-i18n="rememberWarning">⚠️ Seule une copie du fichier chiffré est conservée localement. Le mot de passe maître n'est jamais enregistré : il sera redemandé à chaque ouverture.</p>
       </div>
 
-      <!-- Erreurs de la vue verrouillée (ouverture ET déverrouillage mémorisé) -->
+      <!-- Mode local, popup : pas de sélecteur de fichiers possible ici. -->
+      <div id="openWindowBox" hidden>
+        <button id="openWindowBtn" class="primary-btn" data-i18n="openVaultWindow">🔓 Ouvrir un coffre…</button>
+        <p class="hint" data-i18n="windowPickerHint">Le choix du fichier se fait dans une fenêtre dédiée — le sélecteur de fichiers referme le popup.</p>
+      </div>
+
+      <!-- Mode en ligne : connexion au serveur + mot de passe maître. -->
+      <div id="onlineBox" hidden>
+        <p id="onlineNotConfigured" class="hint" hidden data-i18n="onlineNotConfigured">Serveur non configuré. Ouvrez la configuration (⚙️) pour renseigner l'adresse du serveur et l'email.</p>
+        <div id="onlineConfigured">
+          <label for="onlineServerUrl" data-i18n="serverUrl">Adresse du serveur</label>
+          <input type="text" id="onlineServerUrl" readonly class="readonly">
+          <label for="onlineEmail" data-i18n="email">Email</label>
+          <input type="text" id="onlineEmail" readonly class="readonly">
+          <div id="onlineServerField">
+            <label for="onlineServerPassword" data-i18n="serverPassword">Mot de passe serveur</label>
+            <input type="password" id="onlineServerPassword" placeholder="••••••••••" autocomplete="off">
+          </div>
+          <label for="onlineMasterPassword" data-i18n="masterPassword">Mot de passe maître</label>
+          <input type="password" id="onlineMasterPassword" placeholder="••••••••••" autocomplete="off">
+          <button id="onlineUnlockBtn" class="primary-btn" data-i18n="unlockOnline">🔓 Se connecter</button>
+        </div>
+      </div>
+
+      <!-- Erreurs de la vue verrouillée. -->
       <div id="error" class="error" hidden></div>
     </section>
 
@@ -267,6 +280,7 @@
           <input type="checkbox" id="autofillQuickChk">
           <span data-i18n="autofillShort">Remplissage auto</span>
         </label>
+        <button id="configBtn" class="gen-icon" data-i18n-title="openConfig" title="Configuration">⚙️</button>
       </div>
       <input type="search" id="searchInput" data-i18n-placeholder="searchPlaceholder" placeholder="Rechercher (titre, utilisateur, URL)…">
       <!-- Favoris : section repliée en haut (remplace l'ancien tableau 2FA).

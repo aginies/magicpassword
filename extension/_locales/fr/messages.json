@@ -31,29 +31,77 @@
   "searchPlaceholder": {
     "message": "Rechercher (titre, utilisateur, URL)…"
   },
-  "rememberVault": {
-    "message": "Mémoriser le fichier du coffre (jamais le mot de passe)"
-  },
-  "rememberWarning": {
-    "message": "⚠️ Seule une copie du fichier chiffré est conservée localement. Le mot de passe maître n'est jamais enregistré : il sera redemandé à chaque ouverture."
-  },
-  "unlockVault": {
-    "message": "🔓 Déverrouiller"
-  },
-  "forgetVault": {
-    "message": "Oublier ce coffre"
-  },
-  "rememberedHint": {
-    "message": "Fichier mémorisé — saisissez le mot de passe maître pour rouvrir."
-  },
   "openVaultWindow": {
     "message": "🔓 Ouvrir un coffre…"
   },
   "windowPickerHint": {
     "message": "Le choix du fichier se fait dans une fenêtre dédiée — le sélecteur de fichiers referme le popup."
   },
-  "refreshFile": {
-    "message": "↻ Actualiser le fichier"
+  "modeLocal": {
+    "message": "Fichier local"
+  },
+  "modeOnline": {
+    "message": "Serveur en ligne"
+  },
+  "unlockOnline": {
+    "message": "🔓 Se connecter"
+  },
+  "onlineNotConfigured": {
+    "message": "Serveur non configuré. Ouvrez la configuration (⚙️) pour renseigner l'adresse du serveur et l'email."
+  },
+  "openConfig": {
+    "message": "Configuration"
+  },
+  "serverUrl": {
+    "message": "Adresse du serveur"
+  },
+  "serverPassword": {
+    "message": "Mot de passe serveur"
+  },
+  "email": {
+    "message": "Email"
+  },
+  "vaultSource": {
+    "message": "Source du coffre"
+  },
+  "sourceLocal": {
+    "message": "Fichier local (.mpvault)"
+  },
+  "sourceOnline": {
+    "message": "Serveur en ligne"
+  },
+  "onlineHint": {
+    "message": "En ligne : le coffre est récupéré sur le serveur (lecture seule). Le mot de passe serveur est demandé à la première connexion de la session, puis le jeton est conservé."
+  },
+  "autoLock": {
+    "message": "Auto-verrouillage (minutes)"
+  },
+  "configTitle": {
+    "message": "Configuration"
+  },
+  "modeLabel": {
+    "message": "Source du coffre"
+  },
+  "autoLock1": {
+    "message": "1 minute"
+  },
+  "autoLock2": {
+    "message": "2 minutes"
+  },
+  "autoLock3": {
+    "message": "3 minutes"
+  },
+  "autoLock4": {
+    "message": "4 minutes"
+  },
+  "autoLock5": {
+    "message": "5 minutes"
+  },
+  "saveConfig": {
+    "message": "Enregistrer"
+  },
+  "configSaved": {
+    "message": "✓ Enregistré"
   },
   "errorChooseFile": {
     "message": "Choisissez d’abord le fichier du coffre."
@@ -61,8 +109,26 @@
   "errorEnterPassword": {
     "message": "Saisissez le mot de passe maître."
   },
+  "errorEnterServerPassword": {
+    "message": "Saisissez le mot de passe serveur."
+  },
+  "errorEnterServerUrl": {
+    "message": "Saisissez l'adresse du serveur."
+  },
+  "errorEnterEmail": {
+    "message": "Saisissez l'email."
+  },
   "errorWrongPassword": {
     "message": "Mot de passe incorrect."
+  },
+  "errorServerAuth": {
+    "message": "Identifiants serveur incorrects."
+  },
+  "errorServerUnreachable": {
+    "message": "Serveur injoignable."
+  },
+  "errorSync": {
+    "message": "Erreur de synchronisation."
   },
   "errorCorruptVault": {
     "message": "Fichier de coffre illisible ou corrompu."
