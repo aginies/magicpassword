@@ -67,6 +67,11 @@ void main() {
           state['deleted'] = true;
           return http.Response('', 204);
         }
+        if (path == '/api/password' && request.method == 'POST') {
+          if (!authed) return json({'error': 'unauthorized'}, 401);
+          state['passwordChanged'] = true;
+          return json({'changed': true});
+        }
         return json({'error': 'not found'}, 404);
       });
 
@@ -263,6 +268,27 @@ void main() {
     expect(s.isAuthenticated, false);
     expect(s.lastUrl, isNull);
     expect(s.lastEmail, isNull);
+  });
+
+  test('changePassword → le serveur reçoit la requête, session conservée',
+      () async {
+    final s = makeService();
+    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    await s.changePassword('pw', 'nouveau');
+    expect(state['passwordChanged'], true); // le serveur a bien reçu le POST
+    // Le jeton courant est conservé (le serveur le préserve) : pas de
+    // reconnexion, la config et la session restent intactes.
+    expect(s.isAuthenticated, true);
+    expect(s.isConfigured, true);
+    expect(s.error, isNull);
+  });
+
+  test('changePassword sans session → SyncException', () async {
+    final s = makeService();
+    await expectLater(
+      s.changePassword('pw', 'nouveau'),
+      throwsA(isA<SyncException>()),
+    );
   });
 
   test('lastSyncAt → mis à jour après un sync effectif (push)', () async {

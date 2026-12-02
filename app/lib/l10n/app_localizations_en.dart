@@ -770,6 +770,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get syncConnected => 'Connected to server';
 
   @override
+  String get syncServerAddress => 'Server address';
+
+  @override
+  String get syncChangePassword => 'Change server password';
+
+  @override
+  String get syncChangePasswordHint => 'Password used to sign in to the server';
+
+  @override
+  String get syncCurrentPassword => 'Current password';
+
+  @override
   String get syncServerNewer => 'Server has newer data';
 
   @override

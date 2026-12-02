@@ -1429,6 +1429,30 @@ abstract class AppLocalizations {
   /// **'Connecté au serveur'**
   String get syncConnected;
 
+  /// No description provided for @syncServerAddress.
+  ///
+  /// In fr, this message translates to:
+  /// **'Adresse du serveur'**
+  String get syncServerAddress;
+
+  /// No description provided for @syncChangePassword.
+  ///
+  /// In fr, this message translates to:
+  /// **'Changer le mot de passe du serveur'**
+  String get syncChangePassword;
+
+  /// No description provided for @syncChangePasswordHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Mot de passe de connexion au serveur'**
+  String get syncChangePasswordHint;
+
+  /// No description provided for @syncCurrentPassword.
+  ///
+  /// In fr, this message translates to:
+  /// **'Mot de passe actuel'**
+  String get syncCurrentPassword;
+
   /// No description provided for @syncServerNewer.
   ///
   /// In fr, this message translates to:

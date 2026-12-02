@@ -64,10 +64,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return [
       ListTile(
         leading: const Icon(Icons.cloud_outlined),
-        title: Text(
-          sync.isAuthenticated ? l10n.syncConnected : l10n.syncSessionExpired,
-        ),
+        title: Text(l10n.syncServerAddress),
         subtitle: Text(sync.serverUrl ?? ''),
+        // Statut de connexion en fin de ligne (connecté / session expirée) :
+        // le titre est l'adresse du serveur, pas le statut. La case
+        // « Se reconnecter » (ci-dessous) prend le relais si la session a
+        // expiré.
+        trailing: Icon(
+          sync.isAuthenticated ? Icons.cloud_done : Icons.cloud_off,
+          color: sync.isAuthenticated ? Colors.green : Colors.orange,
+          size: 22,
+        ),
       ),
       if (lastSync.isNotEmpty)
         ListTile(
@@ -129,6 +136,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
           title: Text(l10n.syncNow),
           enabled: !sync.isBusy,
           onTap: () => sync.pullNow(),
+        ),
+        ListTile(
+          leading: const Icon(Icons.key_outlined),
+          title: Text(l10n.syncChangePassword),
+          subtitle: Text(l10n.syncChangePasswordHint),
+          enabled: !sync.isBusy,
+          onTap: () => _showChangeSyncPasswordDialog(context),
         ),
         ListTile(
           leading: const Icon(Icons.person_remove, color: Colors.red),
@@ -359,6 +373,119 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : Text(l10n.syncReconnect),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Dialogue de changement du mot de passe **du serveur** (compte de sync),
+  /// distinct du mot de passe maître du coffre. Exige le mot de passe courant
+  /// (vérifié par le serveur) + le nouveau (confirmé). Le jeton de session
+  /// courant reste valide : pas de reconnexion ; les autres appareils sont
+  /// déconnectés par le serveur.
+  Future<void> _showChangeSyncPasswordDialog(BuildContext context) async {
+    final l10n = AppLocalizations.of(context);
+    final sync = context.read<SyncService>();
+    final currentCtrl = TextEditingController();
+    final newCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
+    var busy = false;
+    String? error;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(l10n.syncChangePassword),
+          content: SizedBox(
+            width: 320,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  sync.serverUrl ?? '',
+                  style: Theme.of(ctx).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: currentCtrl,
+                  decoration:
+                      InputDecoration(labelText: l10n.syncCurrentPassword),
+                  obscureText: true,
+                  enabled: !busy,
+                  autofocus: true,
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: newCtrl,
+                  decoration:
+                      InputDecoration(labelText: l10n.newPassword),
+                  obscureText: true,
+                  enabled: !busy,
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: confirmCtrl,
+                  decoration:
+                      InputDecoration(labelText: l10n.confirmNewPassword),
+                  obscureText: true,
+                  enabled: !busy,
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    error!,
+                    style: TextStyle(
+                      color: Theme.of(ctx).colorScheme.error,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: busy ? null : () => Navigator.pop(ctx),
+              child: Text(l10n.cancel),
+            ),
+            FilledButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      final current = currentCtrl.text;
+                      final next = newCtrl.text;
+                      if (current.isEmpty || next.isEmpty) {
+                        setDialogState(() => error = l10n.required);
+                        return;
+                      }
+                      if (next != confirmCtrl.text) {
+                        setDialogState(() => error = l10n.passwordMismatch);
+                        return;
+                      }
+                      setDialogState(() {
+                        busy = true;
+                        error = null;
+                      });
+                      try {
+                        await sync.changePassword(current, next);
+                        if (ctx.mounted) Navigator.pop(ctx);
+                      } on Exception catch (e) {
+                        setDialogState(() {
+                          busy = false;
+                          error =
+                              e is SyncException ? e.message : e.toString();
+                        });
+                      }
+                    },
+              child: busy
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Text(l10n.syncChangePassword),
             ),
           ],
         ),

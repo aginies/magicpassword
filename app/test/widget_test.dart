@@ -580,6 +580,72 @@ void main() {
     });
   });
 
+  group('VaultScreen — logo dans la barre (responsive)', () {
+    late VaultController vault;
+    late Directory tempDir;
+
+    setUp(() async {
+      tempDir = await Directory.systemTemp.createTemp('magicpassword-test');
+      final file = File(p.join(tempDir.path, 'test.mpvault'));
+      final created = await VaultFile.create('master', config: _fastConfig);
+      created.rootGroup.createEntry()
+        ..title = 'GitHub'
+        ..url = 'https://github.com'
+        ..entryType = 'web'
+        ..password = 'pw-web-1234';
+      await file.writeAsBytes(await created.save(), flush: true);
+      vault = VaultController(vaultPath: file.path);
+      await vault.unlock('master');
+    });
+
+    tearDown(() async {
+      await tempDir.delete(recursive: true);
+    });
+
+    Future<void> pumpVault(WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final sync = SyncService(vaultPath: vault.vaultPath, prefs: prefs);
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<VaultController>.value(value: vault),
+            ChangeNotifierProvider<SyncService>.value(value: sync),
+          ],
+          child: _app(const VaultScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Finder logo() => find.byWidgetPredicate(
+          (w) =>
+              w is Image &&
+              w.image is AssetImage &&
+              (w.image as AssetImage).assetName == 'assets/logo.png',
+        );
+
+    testWidgets('étroit (smartphone) : logo seul, titre masqué', (tester) async {
+      tester.view.physicalSize = const Size(400, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await pumpVault(tester);
+
+      expect(logo(), findsOneWidget);
+      expect(tester.widget<AppBar>(find.byType(AppBar)).title, isNull);
+    });
+
+    testWidgets('large (tablette/bureau) : logo + titre', (tester) async {
+      tester.view.physicalSize = const Size(900, 700);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await pumpVault(tester);
+
+      expect(logo(), findsOneWidget);
+      expect(tester.widget<AppBar>(find.byType(AppBar)).title, isNotNull);
+    });
+  });
+
   group('VaultScreen — filtre par type à droite de la recherche', () {
     late VaultController vault;
     late Directory tempDir;
