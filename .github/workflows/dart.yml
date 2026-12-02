@@ -100,12 +100,15 @@ jobs:
           cache: true
 
       # Dépendances natives du build desktop Linux (GTK3, etc.).
+      # `libsecret-1-dev` est exigé par `flutter_secure_storage_linux` (trousseau
+      # du bureau) : sans lui, `flutter build linux` échoue à la génération CMake
+      # sur `pkg_check_modules(LIBSECRET REQUIRED … libsecret-1>=0.18.4)`.
       - name: Install Linux desktop build deps
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             clang cmake ninja-build pkg-config \
-            libgtk-3-dev liblzma-dev
+            libgtk-3-dev liblzma-dev libsecret-1-dev
 
       # `app` dépend de `core` (chemin) qui dépend de `core/kdbx` (chemin) :
       # `flutter pub get` résout la chaîne entière.

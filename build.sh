@@ -221,6 +221,13 @@ build_linux() {
     fail "gtk+-3.0 introuvable (installez libgtk-3-dev)"
     return 1
   fi
+  # `flutter_secure_storage_linux` (trousseau du bureau) exige libsecret >= 0.18.4 ;
+  # sans le fichier .pc, la génération CMake échoue sur
+  # `pkg_check_modules(LIBSECRET REQUIRED libsecret-1>=0.18.4)`.
+  if ! pkg-config --exists 'libsecret-1 >= 0.18.4' 2>/dev/null; then
+    fail "libsecret-1 >= 0.18.4 introuvable (installez libsecret-1-dev)"
+    return 1
+  fi
 
   log "Build LINUX (release, x64)"
   flutter build linux --release

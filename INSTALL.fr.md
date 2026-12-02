@@ -10,7 +10,7 @@ navigateur depuis les sources.
 | Composant | Requis pour |
 |---|---|
 | Flutter (stable) + Dart | app, serveur |
-| `clang`, `cmake`, `ninja`, `libgtk-3-dev` | build Linux uniquement |
+| `clang`, `cmake`, `ninja`, `pkg-config`, `libgtk-3-dev`, `libsecret-1-dev`, `liblzma-dev` | build Linux uniquement |
 | JDK 17 + Android SDK (`ANDROID_HOME`) | build Android uniquement |
 | Node 22 + npm | extension uniquement |
 
