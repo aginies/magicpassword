@@ -29,6 +29,9 @@
   "searchPlaceholder": {
     "message": "Suchen (Titel, Benutzer, URL)…"
   },
+  "searchClear": {
+    "message": "Suche löschen"
+  },
   "openVaultWindow": {
     "message": "🔓 Tresor öffnen…"
   },
@@ -95,12 +98,6 @@
   "autoLock5": {
     "message": "5 Minuten"
   },
-  "saveConfig": {
-    "message": "Speichern"
-  },
-  "configSaved": {
-    "message": "✓ Gespeichert"
-  },
   "errorChooseFile": {
     "message": "Wählen Sie zuerst die Tresor-Datei."
   },
@@ -109,12 +106,6 @@
   },
   "errorEnterServerPassword": {
     "message": "Geben Sie das Server-Passwort ein."
-  },
-  "errorEnterServerUrl": {
-    "message": "Geben Sie die Serveradresse ein."
-  },
-  "errorEnterEmail": {
-    "message": "Geben Sie die E-Mail-Adresse ein."
   },
   "errorWrongPassword": {
     "message": "Falsches Passwort."

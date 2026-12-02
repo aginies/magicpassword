@@ -31,6 +31,9 @@
   "searchPlaceholder": {
     "message": "Rechercher (titre, utilisateur, URL)…"
   },
+  "searchClear": {
+    "message": "Effacer la recherche"
+  },
   "openVaultWindow": {
     "message": "🔓 Ouvrir un coffre…"
   },
@@ -97,12 +100,6 @@
   "autoLock5": {
     "message": "5 minutes"
   },
-  "saveConfig": {
-    "message": "Enregistrer"
-  },
-  "configSaved": {
-    "message": "✓ Enregistré"
-  },
   "errorChooseFile": {
     "message": "Choisissez d’abord le fichier du coffre."
   },
@@ -111,12 +108,6 @@
   },
   "errorEnterServerPassword": {
     "message": "Saisissez le mot de passe serveur."
-  },
-  "errorEnterServerUrl": {
-    "message": "Saisissez l'adresse du serveur."
-  },
-  "errorEnterEmail": {
-    "message": "Saisissez l'email."
   },
   "errorWrongPassword": {
     "message": "Mot de passe incorrect."

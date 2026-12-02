@@ -96,6 +96,7 @@ const configBtn = $('configBtn') as HTMLButtonElement;
 const errorBox = $('error');
 const vaultName = $('vaultName');
 const searchInput = $('searchInput') as HTMLInputElement;
+const searchClearBtn = $('searchClearBtn') as HTMLButtonElement;
 const entryList = $('entryList');
 const favSection = $('favSection') as HTMLDetailsElement;
 const favList = $('favList');
@@ -738,7 +739,16 @@ lockBtn.addEventListener('click', async () => {
   }
   showLocked();
 });
-searchInput.addEventListener('input', renderEntries);
+searchInput.addEventListener('input', () => {
+  updateSearchClear();
+  renderEntries();
+});
+searchClearBtn.addEventListener('click', () => {
+  searchInput.value = '';
+  updateSearchClear();
+  renderEntries();
+  searchInput.focus();
+});
 generateBtn.addEventListener('click', async () => {
   // Générateur local (même famille que l'application) : le mot de passe est
   // copié (effacé du presse-papiers après 45 s), jamais stocké ni transmis.
@@ -753,6 +763,14 @@ generateBtn.addEventListener('click', async () => {
     generateBtn.title = t('generatePassword', 'Générer un mot de passe');
   }, 1200);
 });
+/**
+ * Affiche le bouton « X » d'effacement uniquement si la recherche contient du
+ * texte (comme les cases de recherche des navigateurs).
+ */
+function updateSearchClear(): void {
+  searchClearBtn.hidden = searchInput.value.length === 0;
+}
+
 /**
  * Applique le réglage à la case d'accès rapide (tête de liste — seule case
  * désormais) et le persiste. Le content script lit `storage.local` et réagit
@@ -786,5 +804,6 @@ void (async () => {
   await loadSettings();
   await loadAutofillSetting();
   void renderShortcutHint();
+  updateSearchClear();
   await refresh();
 })();

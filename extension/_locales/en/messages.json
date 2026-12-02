@@ -29,6 +29,9 @@
   "searchPlaceholder": {
     "message": "Search (title, username, URL)…"
   },
+  "searchClear": {
+    "message": "Clear search"
+  },
   "openVaultWindow": {
     "message": "🔓 Open a vault…"
   },
@@ -95,12 +98,6 @@
   "autoLock5": {
     "message": "5 minutes"
   },
-  "saveConfig": {
-    "message": "Save"
-  },
-  "configSaved": {
-    "message": "✓ Saved"
-  },
   "errorChooseFile": {
     "message": "Choose the vault file first."
   },
@@ -109,12 +106,6 @@
   },
   "errorEnterServerPassword": {
     "message": "Enter the server password."
-  },
-  "errorEnterServerUrl": {
-    "message": "Enter the server address."
-  },
-  "errorEnterEmail": {
-    "message": "Enter the email."
   },
   "errorWrongPassword": {
     "message": "Wrong password."

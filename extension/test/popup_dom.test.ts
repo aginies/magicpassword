@@ -577,6 +577,39 @@ async function main(): Promise<void> {
     check('avertissement masqué', env.document.getElementById('autofillWarning').hidden === true);
   }
 
+  // ── 9. Bouton « X » d'effacement de la recherche ────────────────────────
+  console.log('effacement de la recherche :');
+  {
+    const env = makeEnv({ view: 'popup', entries: [ENTRY_WEB, ENTRY_PLAIN], open: true });
+    env.run();
+    await tick();
+
+    const input = env.document.getElementById('searchInput');
+    const clearBtn = env.document.getElementById('searchClearBtn');
+    check('bouton X présent', !!clearBtn);
+    check('masqué sans texte', clearBtn.hidden === true);
+
+    // Saisir du texte → le bouton X apparaît, la liste principale est filtrée.
+    input.value = 'Banque';
+    input.dispatchEvent(new env.window.Event('input', { bubbles: true }));
+    await tick();
+    check('visible avec texte', clearBtn.hidden === false);
+    check(
+      'liste principale filtrée (1 entrée)',
+      env.document.querySelectorAll('#entryList .entry').length === 1,
+    );
+
+    // Clic sur X → champ vidé, bouton masqué, liste complète restaurée.
+    clearBtn.dispatchEvent(new env.window.Event('click', { bubbles: true }));
+    await tick();
+    check('champ vidé', input.value === '');
+    check('bouton masqué de nouveau', clearBtn.hidden === true);
+    check(
+      'liste principale complète (2 entrées)',
+      env.document.querySelectorAll('#entryList .entry').length === 2,
+    );
+  }
+
   if (failures > 0) {
     console.error(`\n${failures} échec(s)`);
     process.exit(1);
