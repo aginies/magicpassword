@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -209,6 +210,69 @@ void main() {
     final s = makeService();
     await s.pushAfterSave(Uint8List.fromList([1]));
     expect(state['vault'], isNull);
+  });
+
+  test('push hors ligne → pushPending, rejoué au retour au premier plan',
+      () async {
+    final s = makeService();
+    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    File(vaultPath).writeAsBytesSync([1, 2, 3]);
+    s.setVaultUnlocked(true);
+    state['unreachable'] = true;
+    await s.pushAfterSave(Uint8List.fromList([1, 2, 3]));
+    expect(s.pushPending, true);
+    expect(state['vault'], isNull);
+
+    // Réseau revenu : le retour au premier plan tire (rien de plus récent)
+    // puis REJOUE le push échoué — la modification atteint le serveur sans
+    // nouvelle édition.
+    state['unreachable'] = false;
+    s.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    for (var i = 0; i < 20; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(state['vault'], isNotNull);
+    expect(base64Decode((state['vault'] as Map)['blob'] as String), [1, 2, 3]);
+    expect(s.pushPending, false);
+    s.dispose();
+  });
+
+  test('push 401 → session perdue + pushPending ; reconnexion → poussé',
+      () async {
+    final s = makeService();
+    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    File(vaultPath).writeAsBytesSync([1, 2, 3]);
+    state['tokenValid'] = false;
+    await s.pushAfterSave(Uint8List.fromList([1, 2, 3]));
+    expect(s.isAuthenticated, false);
+    expect(s.pushPending, true);
+    expect(state['vault'], isNull);
+
+    state['tokenValid'] = true;
+    await s.reconnect('pw');
+    expect(state['vault'], isNotNull);
+    expect(s.pushPending, false);
+  });
+
+  test('push en attente + pull plus récent → pushPending effacé (serveur gagne)',
+      () async {
+    final s = makeService();
+    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    File(vaultPath).writeAsBytesSync([1]);
+    state['unreachable'] = true;
+    await s.pushAfterSave(Uint8List.fromList([1]));
+    expect(s.pushPending, true);
+
+    state['unreachable'] = false;
+    state['vault'] = {
+      'blob': base64.encode([9]),
+      'version': 5,
+      'timestamp': DateTime.now().millisecondsSinceEpoch + 100000,
+      'checksum': 'x'
+    };
+    await s.pullIfNeeded();
+    expect(File(vaultPath).readAsBytesSync(), [9]);
+    expect(s.pushPending, false);
   });
 
   test('pullIfNeeded (jeton expiré 401) → garde la config, perd la session',
