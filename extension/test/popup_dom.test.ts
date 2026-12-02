@@ -366,6 +366,11 @@ async function main(): Promise<void> {
     await tick();
     const btn = env.document.getElementById('generateBtn');
     check('bouton présent', !!btn);
+    check(
+      'icône à gauche de la case « Remplissage auto »',
+      btn.closest('.vault-name') !== null &&
+        btn.nextElementSibling?.classList.contains('autofill-quick') === true,
+    );
     btn.dispatchEvent(new env.window.Event('click', { bubbles: true }));
     await tick();
     check(
@@ -373,7 +378,11 @@ async function main(): Promise<void> {
       env.clipboard.length === 1 && env.clipboard[0].length === 20,
       `len=${env.clipboard[0]?.length}`,
     );
-    check('retour visuel « ✓ Copié »', btn.textContent === '✓ Copié', btn.textContent);
+    check(
+      'retour visuel « ✓ Copié » (fond vert + infobulle)',
+      btn.classList.contains('copied') && btn.title === '✓ Copié',
+      btn.title,
+    );
   }
 
   // ── 4. Fenêtre verrouillée : glisser-déposer du fichier ────────────────
