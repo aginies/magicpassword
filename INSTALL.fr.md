@@ -39,6 +39,39 @@ PORT=8888 DB_PATH=/var/lib/magicpassword/magicpassword_server.db \
 > de plus chiffré de bout en bout (PQC) ; le serveur ne voit jamais le
 > contenu.
 
+### En service systemd (recommandé)
+
+Une unité durcie est fournie :
+[`server/systemd/magicpassword-sync.service`](server/systemd/magicpassword-sync.service)
+— compte système dédié, `StateDirectory` pour la base, redémarrage sur échec
+et bac à sable (`ProtectSystem=strict`, filtre d'appels système, …).
+
+```sh
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin magicpassword
+sudo install -m 0755 server/bin/magicpassword-sync-server /usr/local/bin/
+sudo install -m 0644 server/systemd/magicpassword-sync.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now magicpassword-sync
+
+systemctl status magicpassword-sync      # état
+journalctl -u magicpassword-sync -f      # journaux (stdout → journal)
+sudo systemd-analyze verify /etc/systemd/system/magicpassword-sync.service
+```
+
+La base vit dans `/var/lib/magicpassword/` (créé par systemd, mode `0700`,
+propriété de `magicpassword`). Pour changer le port, le chemin de la base ou
+`STALE_DAYS`, ne **pas** éditer l'unité — déposer une surcharge locale :
+
+```sh
+# /etc/default/magicpassword-sync
+PORT=9000
+DB_PATH=/var/lib/magicpassword/magicpassword_server.db
+STALE_DAYS=0
+```
+
+Sauvegarder ce répertoire (service arrêté, ou via `.backup` de SQLite) : il
+contient tous les comptes et tous les coffres chiffrés.
+
 Dans l'app (*Réglages → compte de sync*), saisir l'URL du serveur
 (`http://<hôte>:8888`, ou l'URL HTTPS derrière le proxy), puis s'enregistrer.
 

@@ -25,6 +25,18 @@ Variables d'environnement :
 > un reverse proxy **TLS** (Caddy, nginx, …). Le chiffrement du canal est assuré
 > par TLS ; le blob est de plus chiffré de bout en bout (PQC).
 
+## systemd
+
+[`systemd/magicpassword-sync.service`](systemd/magicpassword-sync.service) est
+une unité durcie prête à installer : compte système `magicpassword` dédié,
+`StateDirectory=/var/lib/magicpassword` pour la base, redémarrage sur échec et
+bac à sable (`ProtectSystem=strict`, filtre d'appels système, aucun privilège).
+
+Les étapes d'installation sont dans [INSTALL.fr.md](../INSTALL.fr.md). Les
+réglages propres à la machine vont dans `/etc/default/magicpassword-sync`
+(mêmes variables `PORT`, `DB_PATH`, `STALE_DAYS`) plutôt que dans l'unité, pour
+que les mises à jour ne les écrasent jamais.
+
 ## API
 
 Toutes les réponses sont JSON. L'auth utilise `Authorization: Bearer <token>`.

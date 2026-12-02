@@ -38,6 +38,38 @@ PORT=8888 DB_PATH=/var/lib/magicpassword/magicpassword_server.db \
 > reverse proxy (Caddy, nginx, …). The vault blob is additionally encrypted
 > end-to-end (PQC); the server never sees the content.
 
+### As a systemd service (recommended)
+
+A hardened unit ships in [`server/systemd/magicpassword-sync.service`](server/systemd/magicpassword-sync.service):
+dedicated system account, `StateDirectory` for the database, restart on
+failure, and a sandbox (`ProtectSystem=strict`, system-call filter, …).
+
+```sh
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin magicpassword
+sudo install -m 0755 server/bin/magicpassword-sync-server /usr/local/bin/
+sudo install -m 0644 server/systemd/magicpassword-sync.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now magicpassword-sync
+
+systemctl status magicpassword-sync      # state
+journalctl -u magicpassword-sync -f      # logs (stdout → journal)
+sudo systemd-analyze verify /etc/systemd/system/magicpassword-sync.service
+```
+
+The database lives in `/var/lib/magicpassword/` (created by systemd, mode
+`0700`, owned by `magicpassword`). To change the port, the database path or
+`STALE_DAYS`, do **not** edit the unit — drop a local override:
+
+```sh
+# /etc/default/magicpassword-sync
+PORT=9000
+DB_PATH=/var/lib/magicpassword/magicpassword_server.db
+STALE_DAYS=0
+```
+
+Back up that directory (stop the service first, or use SQLite's `.backup`) — it
+holds every account and every encrypted vault.
+
 In the app (*Settings → sync account*), enter the server URL
 (`http://<host>:8888`, or the HTTPS URL behind the proxy), then register.
 
