@@ -48,6 +48,9 @@ void main() {
     expect(ctrl.isUnlocked, isTrue);
     expect(ctrl.allEntries.map((e) => e.title), contains('Distante'));
     expect(ctrl.allEntries.map((e) => e.title), isNot(contains('Locale')));
+    // L'écran ouvre par défaut sur « Favoris » : on se place sur « Tout » pour
+    // vérifier que la liste visible reflète bien le coffre rechargé.
+    ctrl.setFilter(EntryFilter.all);
     expect(ctrl.visibleEntries.map((e) => e.title), contains('Distante'));
   });
 
