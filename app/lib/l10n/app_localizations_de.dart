@@ -678,6 +678,66 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String get trash => 'Papierkorb';
+
+  @override
+  String trashCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count gelöschte Einträge',
+      one: '1 gelöschter Eintrag',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get trashEmpty => 'Papierkorb ist leer';
+
+  @override
+  String get trashEmptyHint =>
+      'Gelöschte Einträge erscheinen hier. Sie können sie wiederherstellen oder endgültig löschen.';
+
+  @override
+  String trashWasIn(Object group) {
+    return 'War in: $group';
+  }
+
+  @override
+  String get trashRestore => 'Wiederherstellen';
+
+  @override
+  String get trashRestored => 'Eintrag wiederhergestellt';
+
+  @override
+  String get trashDeleteForever => 'Endgültig löschen';
+
+  @override
+  String trashDeleteForeverConfirm(Object title) {
+    return '„$title“ wird endgültig gelöscht. Diese Aktion ist unwiderruflich.';
+  }
+
+  @override
+  String get trashDeleted => 'Eintrag endgültig gelöscht';
+
+  @override
+  String get trashEmptyAction => 'Papierkorb leeren';
+
+  @override
+  String trashEmptyConfirm(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count Einträge werden endgültig gelöscht.',
+      one: '1 Eintrag wird endgültig gelöscht.',
+    );
+    return '$_temp0 Diese Aktion ist unwiderruflich.';
+  }
+
+  @override
+  String get trashEmptied => 'Papierkorb geleert';
+
+  @override
   String get address => 'Adresse';
 
   @override

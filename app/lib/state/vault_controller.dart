@@ -514,6 +514,54 @@ class VaultController extends ChangeNotifier {
   }
 
   // -----------------------------------------------------------------
+  // Corbeille (recycle bin)
+  // -----------------------------------------------------------------
+
+  /// Nombre d'entrées dans la corbeille (badge de l'icône).
+  int get trashCount {
+    if (!isUnlocked) return 0;
+    return _vault!.trashEntries.length;
+  }
+
+  /// Entrées de la corbeille (sous-groupes inclus), pour l'écran « Corbeille ».
+  List<Entry> get trashEntries {
+    if (!isUnlocked) return const [];
+    return _vault!.trashEntries;
+  }
+
+  /// Groupe d'origine d'une entrée de la corbeille (affiché en ligne 2 : où
+  /// elle sera restaurée). Vide si c'était la racine ou si le groupe a disparu.
+  String trashOriginalPath(Entry entry) {
+    if (!isUnlocked) return '';
+    return _vault!.trashOriginalGroupName(entry);
+  }
+
+  /// Restaure une entrée de la corbeille dans son groupe d'origine et
+  /// sauvegarde.
+  Future<void> restoreEntry(Entry entry) async {
+    _invalidateCaches();
+    _requireVault().restoreEntry(entry);
+    await save();
+    notifyListeners();
+  }
+
+  /// Supprime **définitivement** une entrée de la corbeille et sauvegarde.
+  Future<void> deleteEntryPermanently(Entry entry) async {
+    _invalidateCaches();
+    _requireVault().deleteEntryPermanently(entry);
+    await save();
+    notifyListeners();
+  }
+
+  /// Vide la corbeille (suppression définitive de tout) et sauvegarde.
+  Future<void> emptyTrash() async {
+    _invalidateCaches();
+    _requireVault().emptyTrash();
+    await save();
+    notifyListeners();
+  }
+
+  // -----------------------------------------------------------------
   // Import / export CSV (navigateurs)
   // -----------------------------------------------------------------
 

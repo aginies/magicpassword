@@ -1237,6 +1237,84 @@ abstract class AppLocalizations {
   /// **'{count, plural, =1{1 entrée sera déplacée vers la corbeille.} other{{count} entrées seront déplacées vers la corbeille.}}'**
   String deleteSelectedMsg(int count);
 
+  /// No description provided for @trash.
+  ///
+  /// In fr, this message translates to:
+  /// **'Corbeille'**
+  String get trash;
+
+  /// No description provided for @trashCount.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count, plural, =1{1 entrée supprimée} other{{count} entrées supprimées}}'**
+  String trashCount(int count);
+
+  /// No description provided for @trashEmpty.
+  ///
+  /// In fr, this message translates to:
+  /// **'Corbeille vide'**
+  String get trashEmpty;
+
+  /// No description provided for @trashEmptyHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Les entrées supprimées apparaissent ici. Vous pouvez les restaurer ou les supprimer définitivement.'**
+  String get trashEmptyHint;
+
+  /// No description provided for @trashWasIn.
+  ///
+  /// In fr, this message translates to:
+  /// **'Était dans : {group}'**
+  String trashWasIn(Object group);
+
+  /// No description provided for @trashRestore.
+  ///
+  /// In fr, this message translates to:
+  /// **'Restaurer'**
+  String get trashRestore;
+
+  /// No description provided for @trashRestored.
+  ///
+  /// In fr, this message translates to:
+  /// **'Entrée restaurée'**
+  String get trashRestored;
+
+  /// No description provided for @trashDeleteForever.
+  ///
+  /// In fr, this message translates to:
+  /// **'Supprimer définitivement'**
+  String get trashDeleteForever;
+
+  /// No description provided for @trashDeleteForeverConfirm.
+  ///
+  /// In fr, this message translates to:
+  /// **'« {title} » sera supprimée définitivement. Cette action est irréversible.'**
+  String trashDeleteForeverConfirm(Object title);
+
+  /// No description provided for @trashDeleted.
+  ///
+  /// In fr, this message translates to:
+  /// **'Entrée supprimée définitivement'**
+  String get trashDeleted;
+
+  /// No description provided for @trashEmptyAction.
+  ///
+  /// In fr, this message translates to:
+  /// **'Vider la corbeille'**
+  String get trashEmptyAction;
+
+  /// No description provided for @trashEmptyConfirm.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count, plural, =1{1 entrée sera supprimée définitivement.} other{{count} entrées seront supprimées définitivement.}} Cette action est irréversible.'**
+  String trashEmptyConfirm(int count);
+
+  /// No description provided for @trashEmptied.
+  ///
+  /// In fr, this message translates to:
+  /// **'Corbeille vidée'**
+  String get trashEmptied;
+
   /// No description provided for @address.
   ///
   /// In fr, this message translates to:

@@ -388,6 +388,90 @@ class UnlockedVault {
     return trash == null ? null : Group(trash);
   }
 
+  /// Entrées de la corbeille, sous-groupes inclus (wrapper typé).
+  ///
+  /// Même ordre post-fixe que [entries]. Vide si la corbeille n'existe pas.
+  List<Entry> get trashEntries {
+    final trash = file.recycleBin;
+    if (trash == null) return const [];
+    return trash.getAllEntries().map((e) => Entry(e)).toList();
+  }
+
+  /// Restaure [entry] — retirée de la corbeille — dans son groupe d'origine,
+  /// ou à la racine si ce groupe n'existe plus (supprimé à son tour, ou qui
+  /// est lui-même dans la corbeille).
+  ///
+  /// [entry] doit se trouver dans la corbeille ; sinon [ArgumentError]. Le
+  /// fichier est laissé sale : c'est à l'appelant de [save].
+  void restoreEntry(Entry entry) {
+    final kdbxEntry = entry.kdbxEntry;
+    if (!kdbxEntry.isInRecycleBin()) {
+      throw ArgumentError.value(entry, 'entry', 'is not in the recycle bin');
+    }
+    final previous = kdbxEntry.previousParentGroup.get();
+    KdbxGroup? target;
+    if (previous != null) {
+      try {
+        target = file.findGroupByUuid(previous);
+      } on StateError {
+        target = null;
+      }
+    }
+    if (target == null || _isInRecycleBin(target)) {
+      target = file.body.rootGroup;
+    }
+    file.move(kdbxEntry, target);
+  }
+
+  /// Supprime **définitivement** [entry] : irréversible, et écrit un
+  /// enregistrement de suppression que la synchronisation rejouera partout.
+  ///
+  /// [entry] doit se trouver dans la corbeille ; sinon [ArgumentError]. Le
+  /// fichier est laissé sale : c'est à l'appelant de [save].
+  void deleteEntryPermanently(Entry entry) {
+    final kdbxEntry = entry.kdbxEntry;
+    if (!kdbxEntry.isInRecycleBin()) {
+      throw ArgumentError.value(entry, 'entry', 'is not in the recycle bin');
+    }
+    file.deletePermanently(kdbxEntry);
+  }
+
+  /// Vide la corbeille : suppression **définitive** de toutes ses entrées
+  /// (irréversible, synchronisée). La corbeille elle-même est conservée.
+  ///
+  /// Le fichier est laissé sale : c'est à l'appelant de [save].
+  void emptyTrash() {
+    final trash = file.recycleBin;
+    if (trash == null) return;
+    for (final entry in trash.getAllEntries()) {
+      file.deletePermanently(entry);
+    }
+  }
+
+  /// Vrai si [group] est la corbeille ou l'un de ses sous-groupes.
+  bool _isInRecycleBin(KdbxGroup group) {
+    final trash = file.recycleBin;
+    if (trash == null) return false;
+    return group == trash ||
+        trash.getAllGroups().contains(group) ||
+        group.getAllGroups().contains(trash);
+  }
+
+  /// Nom du groupe d'origine d'une entrée de la corbeille — celui où elle
+  /// sera restaurée. Vide si c'était la racine ou si le groupe n'existe plus.
+  String trashOriginalGroupName(Entry entry) {
+    final kdbxEntry = entry.kdbxEntry;
+    final prevUuid = kdbxEntry.previousParentGroup.get();
+    if (prevUuid == null) return '';
+    try {
+      final group = file.findGroupByUuid(prevUuid);
+      if (group == file.body.rootGroup) return '';
+      return group.name.get() ?? '';
+    } on StateError {
+      return '';
+    }
+  }
+
   /// Toutes les entrées du coffre, sous-groupes inclus (wrapper typé),
   /// **corbeille exclue**.
   ///
