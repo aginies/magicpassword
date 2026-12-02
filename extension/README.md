@@ -61,11 +61,14 @@ Pure logic lives in `src/autofill.ts` (no DOM, tested in Node), the widget in
 below.
 
 - **Badge**: appears only if the page has an `input[type="password"]`, or a
-  lone identifier field (`autocomplete="username"`, first step of a two-step
-  login — Google, Microsoft, Dealabs…), floating bottom-right inside a **closed
-  Shadow DOM** (page CSS cannot restyle or hide it). Re-checked on DOM
+  lone identifier field — first step of a two-step login (Google, Microsoft,
+  Dealabs, HelloCSE…): either `autocomplete` contains `username`, or the field
+  is named like a login (`login`, `identifiant`, `username`, `account`…) inside
+  a form that has a submit button and no password. Floating bottom-right inside
+  a **closed Shadow DOM** (page CSS cannot restyle or hide it). Re-checked on DOM
   mutations, throttled to 150 ms, so SPA logins get it. A newsletter field
-  (`type="email"`, `autocomplete="email"`) triggers nothing.
+  (`type="email"`, `autocomplete="email"`) or a search form (`name="q"`)
+  triggers nothing.
 - **Panel**: entries whose URL matches the page first (`matchesUrl()`: same
   hostname, plus path prefix when the entry has a path; an `https` entry never
   matches an `http` page — no password over plaintext), the rest behind a

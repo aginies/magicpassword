@@ -73,6 +73,41 @@ const NEWSLETTER_HTML = `<!DOCTYPE html><html><body>
   </form>
 </body></html>`;
 
+/** Étape 1 de hellocse.fr : champ `login` sans `autocomplete`, bouton « Suivant ». */
+const HELLOCSE_HTML = `<!DOCTYPE html><html><body>
+  <form id="login-form" action="/connexion/redirect" method="POST">
+    <input type="hidden" name="_token" value="abc" autocomplete="off">
+    <input type="hidden" name="submitted-form" value="login-form">
+    <label for="login">Mon identifiant</label>
+    <input type="text" name="login" id="login" value="" placeholder="ex: ENTREPRISE/identifiant" required="">
+    <label><input type="checkbox" name="remember_login" value="1">Mémoriser mon identifiant</label>
+    <button type="submit">Suivant</button>
+  </form>
+</body></html>`;
+
+/** Recherche du site : nom de champ neutre, ne doit rien déclencher. */
+const SEARCH_HTML = `<!DOCTYPE html><html><body>
+  <form>
+    <input type="text" name="q" id="input--1" placeholder="Recherche…" autocomplete="off">
+    <button type="submit">Rechercher</button>
+  </form>
+</body></html>`;
+
+/** Champ nommé `login` mais sans bouton de validation (pas une connexion). */
+const NO_SUBMIT_HTML = `<!DOCTYPE html><html><body>
+  <form><input type="text" name="login" id="login"></form>
+</body></html>`;
+
+const HELLOCSE_ENTRY: KdbxEntry = {
+  title: 'HelloCSE',
+  username: 'ENTREPRISE/identifiant',
+  password: 's3cr3t!',
+  url: 'https://www.hellocse.fr',
+  notes: '',
+  tags: '',
+  groupPath: '',
+};
+
 const DEALABS_ENTRY: KdbxEntry = {
   title: 'Dealabs',
   username: 'moi@example.com',
@@ -539,6 +574,66 @@ async function main(): Promise<void> {
       user.value === 'moi@example.com',
       `value=${JSON.stringify(user.value)}`,
     );
+  }
+
+  // ── 10. Étape 1 de hellocse.fr : `name=login`, aucun `autocomplete` ───────
+  console.log('étape identifiant sans autocomplete (hellocse) :');
+  {
+    const env = makeEnv({
+      html: HELLOCSE_HTML,
+      pageUrl: 'https://www.hellocse.fr/connexion',
+      entries: [HELLOCSE_ENTRY],
+      autofill: true,
+    });
+    env.run();
+    await tick();
+
+    const login = env.document.querySelector('input[name=login]');
+    check(
+      'identifiant rempli',
+      login.value === 'ENTREPRISE/identifiant',
+      `value=${JSON.stringify(login.value)}`,
+    );
+    const host = env.document.querySelector('mp-autofill-host');
+    check('badge monté', !!host && host.style.display === 'block');
+
+    // Le champ mot de passe arrive à l'étape 2, dans le même document.
+    const pass = env.document.createElement('input');
+    pass.setAttribute('type', 'password');
+    pass.setAttribute('name', 'password');
+    env.document.querySelector('form').appendChild(pass);
+    env.pokeMutation();
+    await new Promise((r) => setTimeout(r, 300));
+    check('mot de passe rempli ensuite', pass.value === 's3cr3t!', `value=${JSON.stringify(pass.value)}`);
+  }
+
+  // ── 11. Faux positifs : recherche, et champ `login` sans validation ───────
+  console.log('formulaires qui ne sont pas des connexions :');
+  {
+    const env = makeEnv({
+      html: SEARCH_HTML,
+      pageUrl: 'https://www.hellocse.fr/connexion',
+      entries: [HELLOCSE_ENTRY],
+      autofill: true,
+    });
+    env.run();
+    await tick();
+    const q = env.document.querySelector('input[name=q]');
+    check('recherche : rien rempli', q.value === '', `value=${JSON.stringify(q.value)}`);
+    check('recherche : aucun badge', !env.document.querySelector('mp-autofill-host'));
+  }
+  {
+    const env = makeEnv({
+      html: NO_SUBMIT_HTML,
+      pageUrl: 'https://www.hellocse.fr/connexion',
+      entries: [HELLOCSE_ENTRY],
+      autofill: true,
+    });
+    env.run();
+    await tick();
+    const login = env.document.querySelector('input[name=login]');
+    check('sans bouton de validation : rien rempli', login.value === '', `value=${JSON.stringify(login.value)}`);
+    check('sans bouton de validation : aucun badge', !env.document.querySelector('mp-autofill-host'));
   }
 
   if (failures > 0) {

@@ -134,26 +134,75 @@ function findUsernameField(pass: HTMLInputElement): HTMLInputElement | null {
 const IDENTIFIER_TYPES = ['text', 'email', 'tel', ''];
 
 /**
- * Champ « identifiant seul » : première étape d'une connexion en deux temps
- * (e-mail puis mot de passe — Google, Microsoft, Dealabs, beaucoup de modales
- * de connexion). Aucun `input[type=password]` n'existe encore à ce moment, donc
- * le badge resterait invisible et le remplissage automatique sans cible.
+ * Noms de champ qui désignent un identifiant de connexion.
  *
- * Critère volontairement étroit : l'attribut `autocomplete` doit contenir le
- * mot-clé `username`, que les sites ne posent que sur un champ d'identifiant de
- * connexion. Un champ d'inscription à une newsletter (`type=email`,
- * `autocomplete=email`) ne déclenche donc rien : ni badge, ni remplissage.
+ * Volontairement étroit : `email`/`user`/`name` sont écartés car ce sont les
+ * noms des champs de newsletter et de formulaire de contact — le badge
+ * apparaîtrait sur des pages sans rapport.
+ */
+const IDENTIFIER_NAME = /\b(login|identifiant|ident|username|account|compte|pseudo|nickname)\b/i;
+
+/** Texte d'un bouton de validation d'étape de connexion. */
+const LOGIN_SUBMIT_TEXT =
+  /suivant|continuer|connexion|connecter|valider|s.inscrire|s.identifier|next|continue|sign.?in|log.?in|submit/i;
+
+/** Le champ est visible (pas un formulaire caché dans un menu déroulant). */
+function isVisible(el: HTMLInputElement): boolean {
+  // `getClientRects` absent hors navigateur (tests linkedom) : on ne filtre pas.
+  if (typeof el.getClientRects !== 'function') return true;
+  return el.getClientRects().length > 0;
+}
+
+/** Le formulaire ressemble à une étape de connexion (et non à une recherche). */
+function looksLikeLoginForm(form: Element): boolean {
+  // Un mot de passe dans ce formulaire : c'est la détection « classique » qui
+  // s'applique, pas celle-ci.
+  if (form.querySelector('input[type="password"]')) return false;
+  const submit = form.querySelector('button[type="submit"], input[type="submit"]');
+  if (submit) return true;
+  return Array.from(form.querySelectorAll('button')).some((b) =>
+    LOGIN_SUBMIT_TEXT.test(b.textContent ?? ''),
+  );
+}
+
+/**
+ * Champ « identifiant seul » : première étape d'une connexion en deux temps
+ * (identifiant puis mot de passe — Google, Microsoft, Dealabs, HelloCSE…).
+ * Aucun `input[type=password]` n'existe encore à ce moment, donc le badge
+ * resterait invisible et le remplissage automatique sans cible.
+ *
+ * Deux signaux, du plus sûr au plus large :
+ * 1. `autocomplete` contient `username` — les sites ne le posent que sur un
+ *    identifiant de connexion (dealabs, Google…) ;
+ * 2. à défaut, un champ nommé comme un identifiant (`login`, `identifiant`…)
+ *    dans un petit formulaire qui a un bouton de validation et **pas** de mot
+ *    de passe (hellocse : `<input name="login">` + « Suivant »).
+ *
+ * Une newsletter (`type=email`, `autocomplete=email`) ou une recherche
+ * (`name=q`) ne déclenchent donc rien : ni badge, ni remplissage.
  */
 function findIdentifierField(): HTMLInputElement | null {
-  const inputs = Array.from(document.querySelectorAll<HTMLInputElement>('input'));
-  for (const el of inputs) {
-    if (['password', 'hidden'].includes((el.type || '').toLowerCase())) continue;
-    if (!IDENTIFIER_TYPES.includes((el.type || 'text').toLowerCase())) continue;
-    if (el.readOnly || el.disabled) continue;
-    const tokens = (el.getAttribute('autocomplete') ?? '').toLowerCase().split(/\s+/);
-    if (tokens.includes('username')) return el;
-  }
-  return null;
+  const candidates = Array.from(
+    document.querySelectorAll<HTMLInputElement>('input'),
+  ).filter((el) => {
+    if (['password', 'hidden'].includes((el.type || '').toLowerCase())) return false;
+    if (!IDENTIFIER_TYPES.includes((el.type || 'text').toLowerCase())) return false;
+    if (el.readOnly || el.disabled) return false;
+    return isVisible(el);
+  });
+
+  const explicit = candidates.find((el) =>
+    (el.getAttribute('autocomplete') ?? '').toLowerCase().split(/\s+/).includes('username'),
+  );
+  if (explicit) return explicit;
+
+  return (
+    candidates.find((el) => {
+      if (!IDENTIFIER_NAME.test(`${el.name} ${el.id}`)) return false;
+      const form = el.closest('form');
+      return !!form && looksLikeLoginForm(form);
+    }) ?? null
+  );
 }
 
 function findLoginForm(): LoginForm | null {
