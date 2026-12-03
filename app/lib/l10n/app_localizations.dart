@@ -349,23 +349,17 @@ abstract class AppLocalizations {
   /// **'Clair'**
   String get themeLight;
 
-  /// No description provided for @amoled.
-  ///
-  /// In fr, this message translates to:
-  /// **'Sombre AMOLED'**
-  String get amoled;
-
-  /// No description provided for @amoledHint.
-  ///
-  /// In fr, this message translates to:
-  /// **'Surfaces noires (écrans OLED). S\'applique en mode sombre.'**
-  String get amoledHint;
-
   /// No description provided for @themeDark.
   ///
   /// In fr, this message translates to:
   /// **'Sombre'**
   String get themeDark;
+
+  /// No description provided for @themeAmoled.
+  ///
+  /// In fr, this message translates to:
+  /// **'Sombre AMOLED'**
+  String get themeAmoled;
 
   /// No description provided for @language.
   ///
@@ -694,7 +688,7 @@ abstract class AppLocalizations {
   /// No description provided for @footer.
   ///
   /// In fr, this message translates to:
-  /// **'100 % PQC · offline-first · GPL-3.0'**
+  /// **'offline-first · GPL-3.0'**
   String get footer;
 
   /// No description provided for @typeWeb.
