@@ -399,7 +399,10 @@ class VaultController extends ChangeNotifier {
       _invalidateCaches();
       notifyListeners();
       await onSaved?.call(bytes);
-    } on Exception catch (e) {
+    } catch (e) {
+      // `Object` et non `Exception` : un `Error` (une API absente de la
+      // plateforme, un `RangeError`…) traversait ce `catch` — l'écran restait
+      // sans message ni progression.
       _error = VaultError(VaultErrorKind.createFailed, detail: '$e');
       notifyListeners();
       rethrow;
@@ -433,7 +436,9 @@ class VaultController extends ChangeNotifier {
     } on CorruptVaultException catch (e) {
       _error = VaultError(VaultErrorKind.corrupt, detail: e.message);
       notifyListeners();
-    } on Exception catch (e) {
+    } catch (e) {
+      // `Object` : voir `create()` — un `Error` doit produire un message, pas
+      // un déverrouillage silencieusement mort.
       _error = VaultError(VaultErrorKind.openFailed, detail: '$e');
       notifyListeners();
     } finally {

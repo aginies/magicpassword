@@ -24,7 +24,6 @@ dependencies:
   shared_preferences: ^2.3.2
   flutter_secure_storage: ^11.2.0
   http: ^1.2.0
-  web: ^1.1.0
   crypto: '>=3.0.0 <4.0.0'
   qr_flutter: ^4.1.0
   mobile_scanner: ^7.5.0
@@ -43,8 +42,8 @@ dev_dependencies:
 
 # Icônes de l'application (toutes plateformes) — `dart run flutter_launcher_icons`.
 # Source : racine du dépôt (design sur fond blanc). La variante « maskable »
-# recentre le design dans la zone sûre (cercle 80 %) pour les icônes
-# adaptatives Android et maskables web, où les bords seraient rognés.
+# recentre le design dans la zone sûre (cercle 80 %) pour les icônes adaptatives
+# Android, où les bords seraient rognés.
 flutter_launcher_icons:
   image_path: ../icon.png
   android: true
@@ -52,11 +51,6 @@ flutter_launcher_icons:
   # zone sûre (sinon le masque circulaire rognerait le haut/bas du design).
   adaptive_icon_background: "#FFFFFF"
   adaptive_icon_foreground: ../icon-maskable.png
-  web:
-    generate: true
-    # Variante maskable pour toutes les icônes web : le design reste entier
-    # même quand le navigateur applique un masque circulaire.
-    image_path: ../icon-maskable.png
   windows:
     generate: true
   macos:

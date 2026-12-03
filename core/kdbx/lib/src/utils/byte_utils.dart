@@ -109,6 +109,16 @@ class ReaderHelper {
   static int singleUint64(Uint8List? bytes) => ReaderHelper(bytes).readUint64();
 }
 
+/// 2^32 — taille d'un mot de 32 bits.
+const int _two32 = 0x100000000;
+
+/// Variante `dart2js` du lecteur.
+///
+/// Fork MagicPassword : `dart2js` n'a **aucun** accesseur 64 bits
+/// (`ByteData.getUint64`/`setUint64` lèvent « Uint64 accessor not supported by
+/// dart2js ») et ses décalages de 32 bits ou plus ne sont pas fiables
+/// (`x >> 32` vaut 0 dans le JS produit). On lit donc deux mots de 32 bits et
+/// on recompose par multiplication : exact pour toute valeur < 2^53.
 class ReaderHelperDartWeb extends ReaderHelper {
   ReaderHelperDartWeb(super.byteData) : super._();
 
@@ -116,13 +126,21 @@ class ReaderHelperDartWeb extends ReaderHelper {
   int readUint64() {
     final lo = readUint32();
     final hi = readUint32();
-    print('lo: $lo / hi: $hi ---- ');
-    return (hi << 32) + lo;
+    return hi * _two32 + lo;
   }
 
   @override
   int readInt64() {
-    return readUint64();
+    final lo = readUint32();
+    final hi = readUint32();
+    // Bit de poids fort à 0 : la valeur est positive (cas réel : rounds du
+    // KDF, horodatages, tailles — tous < 2^53).
+    if (hi < 0x80000000) {
+      return hi * _two32 + lo;
+    }
+    // Négatif : complément à deux, magnitude reconstruite mot par mot pour
+    // éviter un littéral 2^64 (hors du domaine des entiers `dart2js`).
+    return -((0xFFFFFFFF - hi) * _two32 + (0xFFFFFFFF - lo) + 1);
   }
 }
 
@@ -191,22 +209,20 @@ class WriterHelper {
 class WriterHelperDartWeb extends WriterHelper {
   WriterHelperDartWeb([super.output]) : super._();
 
+  /// Écrit 64 bits en deux mots de 32 bits (voir [ReaderHelperDartWeb] :
+  /// `dart2js` ne sait ni `setUint64` ni décaler de 32 bits).
   @override
   void writeUint64(int value, [LengthWriter? lengthWriter]) {
     lengthWriter?.call(8);
-
-    const endian = Endian.little;
-    final highBits = value >> 32;
-    final lowBits = value & mask32;
-    final byteData = ByteData(8);
-    if (endian == Endian.big) {
-      byteData.setUint32(0, highBits, endian);
-      byteData.setUint32(0 + bytesPerWord, lowBits, endian);
-    } else {
-      byteData.setUint32(0, lowBits, endian);
-      byteData.setUint32(0 + bytesPerWord, highBits, endian);
-    }
-    _write(byteData);
+    final lowBits = value % _two32;
+    // `((value - lowBits) ~/ 2^32) % 2^32` : reste juste aussi pour une
+    // valeur négative (complément à deux), le `%` de Dart étant euclidien.
+    final highBits = ((value - lowBits) ~/ _two32) % _two32;
+    _write(
+      ByteData(8)
+        ..setUint32(0, lowBits, Endian.little)
+        ..setUint32(bytesPerWord, highBits, Endian.little),
+    );
   }
 
   @override

@@ -372,7 +372,7 @@ class _QrBox extends StatelessWidget {
   }
 }
 
-/// Bouton « Scanner » (caméra, hors web) + repli « Coller » le contenu du QR.
+/// Bouton « Scanner » (caméra) + repli « Coller » le contenu du QR.
 class _ScanOrPaste extends StatefulWidget {
   const _ScanOrPaste({
     required this.scanLabel,
@@ -410,7 +410,7 @@ class _ScanOrPasteState extends State<_ScanOrPaste> {
         ExpansionTile(
           tilePadding: const EdgeInsets.symmetric(horizontal: 12),
           title: Text(widget.pasteLabel),
-          initiallyExpanded: kIsWeb,
+          initiallyExpanded: false,
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),

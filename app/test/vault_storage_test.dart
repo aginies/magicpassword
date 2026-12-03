@@ -4,8 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magicpassword/storage/vault_storage.dart';
 
-/// Stockage du coffre coté IO (le web passe par `localStorage`, couvert par le
-/// test de build/smoke). On vérifie le contrat commun : exist / lire / écrire /
+/// Stockage du coffre. On vérifie le contrat : exist / lire / écrire /
 /// supprimer, sur un fichier temporaire.
 void main() {
   late Directory tmp;

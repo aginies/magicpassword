@@ -2,15 +2,15 @@
 #
 # MagicPassword — multi-platform build (app) + server + extension.
 #
-# Builds: Flutter app (web, linux, android), sync server (standalone binary),
+# Builds: Flutter app (linux, android), sync server (standalone binary),
 # browser extension (dist + Chrome/Firefox store packages + a source archive).
 # Phone deployment: release APK installed over adb (`deploy`).
 # Runner: sync server (port 8888) and the Flutter app (`run`).
 #
 # Usage:
-#   ./build.sh                  # the app on all three platforms
+#   ./build.sh                  # the app on both platforms
 #   ./build.sh all              # EVERYTHING: app + server + extension
-#   ./build.sh web              # one target: web | linux | android | server |
+#   ./build.sh linux            # one target: linux | android | server |
 #                               #   extension | chrome | firefox |
 #                               #   extension-source | deploy
 #   ./build.sh linux android    # several targets
@@ -95,26 +95,26 @@ fi
 # ---------------------------------------------------------------------------
 targets=("$@")
 if [ "${#targets[@]}" -eq 0 ]; then
-  targets=(web linux android)
+  targets=(linux android)
 fi
 
-# "all" = app (3 platforms) + server + extension.
+# "all" = app (2 platforms) + server + extension.
 if printf '%s\n' "${targets[@]}" | grep -qx 'all'; then
-  targets=(web linux android server extension)
+  targets=(linux android server extension)
 fi
 
 # Target validation.
 for t in "${targets[@]}"; do
   case "${t}" in
-    web|linux|android|server|extension|chrome|firefox|extension-source|deploy) : ;;
+    linux|android|server|extension|chrome|firefox|extension-source|deploy) : ;;
     *)
-      echo "error: unknown target \"$t\" (values: web linux android server extension chrome firefox extension-source deploy all)" >&2
+      echo "error: unknown target \"$t\" (values: linux android server extension chrome firefox extension-source deploy all)" >&2
       exit 2
       ;;
   esac
 done
 
-# De-duplicate while keeping the order (e.g. "all web").
+# De-duplicate while keeping the order (e.g. "all linux").
 deduped=()
 for t in "${targets[@]}"; do
   dup=0
@@ -189,7 +189,7 @@ pick_device() {
 need_app=0
 for t in "${targets[@]}"; do
   case "${t}" in
-    web|linux|android|deploy) need_app=1 ;;
+    linux|android|deploy) need_app=1 ;;
   esac
 done
 
@@ -200,22 +200,6 @@ if [ "${need_app}" -eq 1 ]; then
   flutter pub get >/dev/null
   ok "dependencies resolved"
 fi
-
-# ---------------------------------------------------------------------------
-# Web build
-# ---------------------------------------------------------------------------
-build_web() {
-  log "WEB build (release)"
-  flutter build web --release
-  local out="build/web"
-  if [ -d "${out}" ]; then
-    ok "web → ${APP_DIR}/${out}/"
-    built[web]="${APP_DIR}/${out}/"
-  else
-    fail "web build: output not found"
-    return 1
-  fi
-}
 
 # ---------------------------------------------------------------------------
 # Linux build
@@ -441,7 +425,6 @@ build_extension_source() {
 status=0
 for t in "${targets[@]}"; do
   case "${t}" in
-    web)              build_web               || status=1 ;;
     linux)            build_linux             || status=1 ;;
     android)          build_android           || status=1 ;;
     deploy)           build_deploy            || status=1 ;;
