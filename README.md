@@ -9,6 +9,12 @@ surface, and a single codebase for Android, macOS, Linux, Windows and the CLI.
 
 **English** · [Français](README.fr.md)
 
+
+![enter](images/MagicPassword_002.png)
+![main](images/MagicPassword_003.png)
+![group](images/MagicPassword_011.png)
+![entry](images/MagicPassword_007.png)
+
 ## Project status
 
 | Phase | Content | Status |
