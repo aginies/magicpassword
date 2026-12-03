@@ -384,19 +384,14 @@ class _VaultScreenState extends State<VaultScreen> {
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   children: [
-                    // Ordre : « Favoris » d'abord, puis le tag, le reste.
+                    // Ordre : « Favoris », « Tous », « Réutilisés », puis le
+                    // filtre par tag en fin de ligne (il porte un menu
+                    // déroulant, on ne le glisse pas entre deux puces).
                     _FilterChip(
                       label: l10n.filterFavorites,
                       icon: Icons.star,
                       selected: vault.filter == EntryFilter.favorites,
                       onSelected: (_) => vault.setFilter(EntryFilter.favorites),
-                    ),
-                    const SizedBox(width: 8),
-                    _TagFilterDropdown(
-                      value: vault.tagFilter,
-                      tags: vault.allTags,
-                      allLabel: l10n.filterTag,
-                      onChanged: vault.setTagFilter,
                     ),
                     const SizedBox(width: 8),
                     _FilterChip(
@@ -419,6 +414,13 @@ class _VaultScreenState extends State<VaultScreen> {
                       icon: Icons.copy_all,
                       selected: vault.filter == EntryFilter.reused,
                       onSelected: (_) => vault.setFilter(EntryFilter.reused),
+                    ),
+                    const SizedBox(width: 8),
+                    _TagFilterDropdown(
+                      value: vault.tagFilter,
+                      tags: vault.allTags,
+                      allLabel: l10n.filterTag,
+                      onChanged: vault.setTagFilter,
                     ),
                   ],
                 ),
