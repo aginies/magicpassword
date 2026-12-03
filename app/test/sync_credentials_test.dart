@@ -6,8 +6,9 @@ import 'package:magicpassword/sync/sync_credentials.dart';
 
 import 'fakes/fake_secret_store.dart';
 
-/// Mot de passe du compte de sync mémorisé pour la reconnexion biométrique :
-/// lié au serveur + e-mail, oublié sur demande, jamais bloquant en lecture.
+/// Account password of the sync service, remembered for the biometric
+/// reconnect: bound to server + e-mail, forgotten on demand, never blocking on
+/// reads.
 void main() {
   late FakeSecretStore store;
   late SyncCredentials creds;
@@ -17,7 +18,7 @@ void main() {
     creds = SyncCredentials(store: store);
   });
 
-  test('enregistre puis relit le mot de passe du compte', () async {
+  test('saves then reads back the account password', () async {
     await creds.save(
       serverUrl: 'https://srv',
       email: 'a@b.com',
@@ -29,8 +30,7 @@ void main() {
     );
   });
 
-  test('un autre e-mail (ou serveur) ne réutilise pas le mot de passe',
-      () async {
+  test('another e-mail (or server) does not reuse the password', () async {
     await creds.save(
       serverUrl: 'https://srv',
       email: 'a@b.com',
@@ -46,7 +46,7 @@ void main() {
     );
   });
 
-  test("un mot de passe vide n'est pas enregistré", () async {
+  test('an empty password is not saved', () async {
     await creds.save(serverUrl: 'https://srv', email: 'a@b.com', password: '');
     expect(store.values, isEmpty);
     expect(
@@ -55,7 +55,7 @@ void main() {
     );
   });
 
-  test('clear → plus de mot de passe', () async {
+  test('clear → no password left', () async {
     await creds.save(
       serverUrl: 'https://srv',
       email: 'a@b.com',
@@ -69,40 +69,40 @@ void main() {
     );
   });
 
-  test("entrée illisible (JSON corrompu) → null, pas d'exception", () async {
-    store.values['sync_password'] = 'pas du json';
+  test('unreadable entry (corrupted JSON) → null, no exception', () async {
+    store.values['sync_password'] = 'not json at all';
     expect(
       await creds.read(serverUrl: 'https://srv', email: 'a@b.com'),
       isNull,
     );
-    // JSON valide mais pas un objet.
-    store.values['sync_password'] = '"chaine"';
+    // Valid JSON but not an object.
+    store.values['sync_password'] = '"a string"';
     expect(
       await creds.read(serverUrl: 'https://srv', email: 'a@b.com'),
       isNull,
     );
   });
 
-  test('keystore en erreur → read rend null, clear ne lève pas', () async {
+  test('failing keystore → read returns null, clear does not throw', () async {
     await creds.save(
       serverUrl: 'https://srv',
       email: 'a@b.com',
       password: 's3cret',
     );
-    store.readError = Exception('keystore verrouillé');
+    store.readError = Exception('locked keystore');
     expect(
       await creds.read(serverUrl: 'https://srv', email: 'a@b.com'),
       isNull,
     );
-    // L'effacement est une précaution : il ne doit jamais faire échouer une
-    // déconnexion, même si le keystore est indisponible.
+    // Erasing is a precaution: it must never make a sign-out fail, even when
+    // the keystore is unavailable.
     store.readError = null;
     await creds.clear();
     expect(store.values, isEmpty);
   });
 
-  test('une écriture impossible (keystore absent) remonte', () async {
-    store.writeError = Exception('keystore indisponible');
+  test('an impossible write (missing keystore) surfaces', () async {
+    store.writeError = Exception('keystore unavailable');
     expect(
       () => creds.save(
         serverUrl: 'https://srv',
@@ -113,10 +113,10 @@ void main() {
     );
   });
 
-  // Un trousseau verrouillé sans agent de déverrouillage (libsecret, Keychain)
-  // laisse l'appel suspendu : sans borne, le dialogue de reconnexion ne
-  // s'ouvrait jamais et la synchro restait figée sur son voile.
-  test('keystore bloqué → read rend null, save échoue vite', () async {
+  // A locked keyring with no unlock agent (libsecret, Keychain) leaves the call
+  // suspended: unbounded, the reconnect dialog never opened and the sync stayed
+  // frozen behind its veil.
+  test('blocked keystore → read returns null, save fails fast', () async {
     final blocked = SyncCredentials(
       store: store,
       timeout: const Duration(milliseconds: 50),

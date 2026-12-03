@@ -1,17 +1,17 @@
 /**
- * Filtre du manifeste par navigateur (scripts/manifest-filter.mjs).
+ * Per-browser manifest filter (scripts/manifest-filter.mjs).
  *
- * `manifest.json` est la source unique et déclare les deux mondes Chrome +
- * Firefox. Le build retire les clés de l'autre navigateur avant d'écrire
- * dist/manifest.json : Firefox rejette en warning la permission « offscreen »
- * (API Chrome seule) et `background.service_worker`. Sans ce filtre, charger
- * le paquet Firefox dans Firefox produit :
+ * `manifest.json` is the single source and declares both the Chrome and the
+ * Firefox worlds. The build strips the keys of the other browser before
+ * writing dist/manifest.json: Firefox rejects with a warning the "offscreen"
+ * permission (Chrome-only API) and `background.service_worker`. Without this
+ * filter, loading the Firefox package into Firefox produces:
  *   "Error processing permissions: Value 'offscreen' must either …"
  *
- * Ce test verrouille le comportement du filtre pour que le paquet Firefox
- * reste sans warning.
+ * This test locks the filter behaviour so that the Firefox package stays
+ * warning-free.
  *
- * Usage : npx tsx test/manifest_filter.test.ts
+ * Usage: npx tsx test/manifest_filter.test.ts
  */
 
 import { readFileSync } from 'node:fs';
@@ -35,58 +35,58 @@ function fail(msg: string): void {
 
 const source = JSON.parse(readFileSync('manifest.json', 'utf8')) as Manifest;
 
-console.log('Manifeste filtré par navigateur (offscreen / service_worker)');
+console.log('Manifest filtered per browser (offscreen / service_worker)');
 
-// Le manifeste source déclare bien les deux mondes (précondition du filtre).
+// The source manifest does declare both worlds (the filter's precondition).
 if (source.permissions.includes('offscreen') && 'service_worker' in source.background) {
-  ok('source : déclare les deux mondes (offscreen + service_worker)');
+  ok('source: declares both worlds (offscreen + service_worker)');
 } else {
-  fail('source : ne déclare pas les deux mondes — le test n’a plus de sens');
+  fail('source: does not declare both worlds — the test is meaningless now');
 }
 
 const ff = filterManifestForBrowser(source, 'firefox');
 const cr = filterManifestForBrowser(source, 'chrome');
 
-// Firefox : permission « offscreen » retirée (c’est elle qui produit le warning).
+// Firefox: "offscreen" permission removed (it is what produces the warning).
 if (!ff.permissions.includes('offscreen')) {
-  ok('firefox : permission « offscreen » retirée');
+  ok('firefox: "offscreen" permission removed');
 } else {
-  fail('firefox : « offscreen » toujours présente (warning au chargement)');
+  fail('firefox: "offscreen" still present (warning on load)');
 }
 
-// Firefox : background.service_worker retiré, background.scripts conservé.
+// Firefox: background.service_worker removed, background.scripts kept.
 if (!('service_worker' in ff.background)) {
-  ok('firefox : background.service_worker retiré');
+  ok('firefox: background.service_worker removed');
 } else {
-  fail('firefox : background.service_worker toujours présent');
+  fail('firefox: background.service_worker still present');
 }
 if (Array.isArray(ff.background.scripts) && ff.background.scripts.length > 0) {
-  ok('firefox : background.scripts conservé');
+  ok('firefox: background.scripts kept');
 } else {
-  fail('firefox : background.scripts manquant');
+  fail('firefox: background.scripts missing');
 }
 
-// Chrome : offscreen + service_worker conservés (l’API offscreen y est utilisée).
+// Chrome: offscreen + service_worker kept (the offscreen API is used there).
 if (cr.permissions.includes('offscreen')) {
-  ok('chrome : permission « offscreen » conservée');
+  ok('chrome: "offscreen" permission kept');
 } else {
-  fail('chrome : « offscreen » retirée à tort');
+  fail('chrome: "offscreen" wrongly removed');
 }
 if ('service_worker' in cr.background) {
-  ok('chrome : background.service_worker conservé');
+  ok('chrome: background.service_worker kept');
 } else {
-  fail('chrome : background.service_worker retiré à tort');
+  fail('chrome: background.service_worker wrongly removed');
 }
 
-// Le filtre ne mute jamais le manifeste source (clone).
+// The filter never mutates the source manifest (it clones it).
 if (source.permissions.includes('offscreen') && 'service_worker' in source.background) {
-  ok('manifeste source non muté par le filtre');
+  ok('source manifest not mutated by the filter');
 } else {
-  fail('manifeste source muté par le filtre');
+  fail('source manifest mutated by the filter');
 }
 
 if (failures > 0) {
-  console.error(`\n${failures} échec(s)`);
+  console.error(`\n${failures} failure(s)`);
   process.exit(1);
 }
 console.log('\nOK');

@@ -9,12 +9,12 @@ import 'package:magicpassword/state/vault_controller.dart';
 import 'package:magicpassword/ui/entry_detail_screen.dart';
 import 'package:magicpassword/ui/widgets/secret_text.dart';
 
-/// KDF allégé pour des tests rapides (logique identique au défaut).
+/// Light KDF for fast tests (same logic as the default).
 final _fastConfig = const VaultConfig(kdfMemoryKiB: 16 * 1024);
 
-/// Enveloppe un écran dans un MaterialApp localisé (français par défaut).
-/// `EntryDetailScreen` fournit son propre `Scaffold` (pas de scroll parent,
-/// qui lui donnerait une hauteur non bornée).
+/// Wraps a screen in a localised MaterialApp (French, the default in tests).
+/// `EntryDetailScreen` provides its own `Scaffold` (no parent scroll view, which
+/// would give it an unbounded height).
 Widget _app(Widget home) {
   return MaterialApp(
     localizationsDelegates: appLocalizationsDelegates,
@@ -24,7 +24,7 @@ Widget _app(Widget home) {
   );
 }
 
-/// Écran étroit de téléphone (320 dp de large).
+/// Narrow phone screen (320 dp wide).
 void _narrowScreen(WidgetTester tester) {
   tester.view.physicalSize = const Size(320, 640);
   tester.view.devicePixelRatio = 1;
@@ -33,7 +33,7 @@ void _narrowScreen(WidgetTester tester) {
 
 void main() {
   group('SecretText', () {
-    testWidgets('masqué : pastilles sur une seule ligne, fin en « … »', (
+    testWidgets('hidden: bullets on a single line, ending with "…"', (
       tester,
     ) async {
       await tester.pumpWidget(
@@ -46,9 +46,7 @@ void main() {
       expect(text.overflow, TextOverflow.ellipsis);
     });
 
-    testWidgets('révélé : texte en entier, aucune limite de lignes', (
-      tester,
-    ) async {
+    testWidgets('revealed: full text, no line limit', (tester) async {
       await tester.pumpWidget(
         _app(const SecretText(value: 's3cr3t-tres-long', visible: true)),
       );
@@ -56,14 +54,14 @@ void main() {
       expect(text.maxLines, isNull);
       expect(text.overflow, isNot(TextOverflow.ellipsis));
       expect(text.softWrap, isNot(false));
-      // Chasse fixe : les caractères ambigus restent distinguables.
+      // Monospace: ambiguous characters stay distinguishable.
       expect(text.style?.fontFamily, 'monospace');
     });
   });
 
-  group('EntryDetailScreen — secret révélé sur écran étroit', () {
-    testWidgets('mot de passe long : révéler l’affiche en entier '
-        '(plusieurs lignes, pas de « … »)', (tester) async {
+  group('EntryDetailScreen — secret revealed on a narrow screen', () {
+    testWidgets('long password: revealing shows it entirely '
+        '(several lines, no "…")', (tester) async {
       _narrowScreen(tester);
       final vault = await VaultFile.create('master', config: _fastConfig);
       final password = 'Tr0ub4dor&3-Tr0ub4dor&3-Tr0ub4dor&3-ab';
@@ -79,34 +77,34 @@ void main() {
         ),
       );
 
-      // Masqué : pastilles, une ligne.
+      // Hidden: bullets, one line.
       expect(find.text(password), findsNothing);
       final hidden = tester.widget<Text>(find.text('•' * password.length));
       expect(hidden.maxLines, 1);
 
-      // Révéler.
+      // Reveal.
       await tester.tap(find.byIcon(Icons.visibility_outlined));
       await tester.pumpAndSettle();
 
       final found = find.text(password);
       expect(found, findsOneWidget);
       final text = tester.widget<Text>(found);
-      expect(text.maxLines, isNull, reason: 'pas de troncature à 1 ligne');
+      expect(text.maxLines, isNull, reason: 'no truncation to 1 line');
       expect(text.overflow, isNot(TextOverflow.ellipsis));
 
-      // Le secret occupe plus d'une ligne : il tient donc dans la largeur
-      // étroite au lieu d'être coupé.
+      // The secret spans more than one line: it therefore fits the narrow
+      // width instead of being cut off.
       final size = tester.getSize(found);
-      final lineHeight = SecretText.revealedStyle.fontSize! *
-          SecretText.revealedStyle.height!;
+      final lineHeight =
+          SecretText.revealedStyle.fontSize! * SecretText.revealedStyle.height!;
       expect(
         size.height,
         greaterThan(lineHeight * 1.5),
-        reason: 'secret attendu sur plusieurs lignes, hauteur ${size.height}',
+        reason: 'secret expected on several lines, height ${size.height}',
       );
       expect(size.width, lessThanOrEqualTo(320));
 
-      // Re-masquer fonctionne toujours.
+      // Hiding again still works.
       await tester.tap(find.byIcon(Icons.visibility_off_outlined));
       await tester.pumpAndSettle();
       expect(find.text(password), findsNothing);

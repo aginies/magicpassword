@@ -8,8 +8,8 @@ import 'package:magicpassword/state/vault_controller.dart';
 
 import 'support/temp_dir.dart';
 
-/// Onglets de l'écran principal : ouverture sur « Favoris », et une recherche
-/// qui repasse sur « Tous » (sinon elle restait bornée à l'onglet courant).
+/// Main screen tabs: opening on "Favorites", and a search that switches back
+/// to "All" (otherwise it stayed confined to the current tab).
 const _fastConfig = VaultConfig(kdfMemoryKiB: 16 * 1024);
 
 void main() {
@@ -32,19 +32,18 @@ void main() {
 
   tearDown(() async => deleteTempDir(tempDir));
 
-  test('ouvre sur « Favoris » : seules les entrées favorites sont visibles',
-      () async {
+  test('opens on "Favorites": only favourite entries are visible', () async {
     final ctrl = VaultController(vaultPath: file.path);
     await ctrl.unlock('master');
 
     expect(ctrl.filter, EntryFilter.favorites);
     expect(ctrl.visibleEntries.map((e) => e.title), ['Favori']);
-    // « Tout » reste accessible et montre bien les deux entrées.
+    // "All" stays reachable and does show both entries.
     ctrl.setFilter(EntryFilter.all);
     expect(ctrl.visibleEntries, hasLength(2));
   });
 
-  test('lock() réinitialise le filtre sur « Favoris »', () async {
+  test('lock() resets the filter to "Favorites"', () async {
     final ctrl = VaultController(vaultPath: file.path);
     await ctrl.unlock('master');
     ctrl.setFilter(EntryFilter.all);
@@ -54,20 +53,19 @@ void main() {
     expect(ctrl.filter, EntryFilter.favorites);
   });
 
-  test('démarrer une recherche bascule sur « Tous »', () async {
+  test('starting a search switches to "All"', () async {
     final ctrl = VaultController(vaultPath: file.path);
     await ctrl.unlock('master');
     expect(ctrl.filter, EntryFilter.favorites);
 
     ctrl.setSearchQuery('ord');
     expect(ctrl.filter, EntryFilter.all);
-    // « Ordinaire » n'apparaîtrait pas si la recherche restait bornée aux
-    // favoris (seul « Favori » en fait partie).
+    // "Ordinaire" would not show up if the search stayed confined to
+    // favourites (only "Favori" belongs to them).
     expect(ctrl.visibleEntries.map((e) => e.title), ['Ordinaire']);
   });
 
-  test('démarrer une recherche depuis « Réutilisés » bascule sur « Tous »',
-      () async {
+  test('starting a search from "Reused" switches to "All"', () async {
     final ctrl = VaultController(vaultPath: file.path);
     await ctrl.unlock('master');
     ctrl.setFilter(EntryFilter.reused);
@@ -77,18 +75,18 @@ void main() {
     expect(ctrl.visibleEntries.map((e) => e.title), ['Ordinaire']);
   });
 
-  test('re-choisir « Favoris » pendant une recherche y reste', () async {
+  test('re-picking "Favorites" during a search stays there', () async {
     final ctrl = VaultController(vaultPath: file.path);
     await ctrl.unlock('master');
 
     ctrl.setSearchQuery('o');
     expect(ctrl.filter, EntryFilter.all);
-    // Choix explicite de l'utilisateur : chercher dans ses favoris.
+    // Explicit user choice: search inside their favourites.
     ctrl.setFilter(EntryFilter.favorites);
     ctrl.setSearchQuery('ord');
     expect(ctrl.filter, EntryFilter.favorites);
     expect(ctrl.visibleEntries, isEmpty);
-    // Effacer la recherche ne change pas d'onglet.
+    // Clearing the search does not change tabs.
     ctrl.setSearchQuery('');
     expect(ctrl.filter, EntryFilter.favorites);
   });

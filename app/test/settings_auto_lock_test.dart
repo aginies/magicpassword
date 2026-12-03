@@ -16,18 +16,18 @@ import 'package:magicpassword/ui/settings_screen.dart';
 
 import 'support/temp_dir.dart';
 
-/// Réglage « Auto-verrouillage » : la liste des délais va jusqu'à l'heure
-/// (1, 2, 5, 10, 30, 60 min, puis « Jamais » en dernier).
+/// "Auto-lock" setting: the list of delays goes up to one hour (1, 2, 5, 10,
+/// 30, 60 min, then "Never" last).
 final _fastConfig = const VaultConfig(kdfMemoryKiB: 16 * 1024);
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   group('Settings.autoLockOptions', () {
-    test('couvre 10, 30 et 60 minutes, « Jamais » en dernier', () async {
+    test('covers 10, 30 and 60 minutes, "Never" last', () async {
       expect(Settings.autoLockOptions, containsAll(<int>[10, 30, 60]));
 
-      // Les délais montent, « Jamais » (0) ferme la liste.
+      // The delays grow, "Never" (0) closes the list.
       final delays = Settings.autoLockOptions
           .where((m) => m != 0)
           .toList(growable: false);
@@ -35,7 +35,7 @@ void main() {
       expect(Settings.autoLockOptions.last, 0);
     });
 
-    test('30 et 60 minutes sont persistées et relues', () async {
+    test('30 and 60 minutes are persisted and read back', () async {
       final settings = await Settings.load();
       expect(settings.autoLockMinutes, 2);
 
@@ -53,9 +53,9 @@ void main() {
       expect((await Settings.load()).autoLockNever, isTrue);
     });
 
-    test('valeur hors liste (prefs corrompues) → défaut 2 min', () async {
-      // 45 n'est pas proposé : garder 45 ferait planter le DropdownButton des
-      // réglages (« no item with value »), on retombe sur le défaut.
+    test('value outside the list (corrupted prefs) → default 2 min', () async {
+      // 45 is not offered: keeping it would crash the settings DropdownButton
+      // ("no item with value"), so the default comes back.
       SharedPreferences.setMockInitialValues({'auto_lock_minutes': 45});
       expect((await Settings.load()).autoLockMinutes, 2);
 
@@ -64,7 +64,7 @@ void main() {
     });
   });
 
-  group('écran Réglages', () {
+  group('Settings screen', () {
     late Directory tempDir;
     late VaultController vault;
     late Settings settings;
@@ -91,8 +91,7 @@ void main() {
     tearDown(() async => deleteTempDir(tempDir));
 
     Future<void> pumpSettings(WidgetTester tester) async {
-      // Écran haut : la tuile « Auto-verrouillage » est atteignable sans
-      // défilement.
+      // Tall screen: the "Auto-lock" tile is reachable without scrolling.
       tester.view.physicalSize = const Size(1000, 4000);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -114,7 +113,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('le menu propose 10, 30 et 60 minutes', (tester) async {
+    testWidgets('the menu offers 10, 30 and 60 minutes', (tester) async {
       await pumpSettings(tester);
 
       await tester.tap(find.byType(DropdownButton<int>));
@@ -125,7 +124,7 @@ void main() {
       expect(find.text('60 min'), findsOneWidget);
       expect(find.text('Jamais'), findsOneWidget);
 
-      // On choisit une heure : le réglage suit et se replie sur « 60 min ».
+      // One hour is picked: the setting follows and folds back on "60 min".
       await tester.tap(find.text('60 min'));
       await tester.pumpAndSettle();
       expect(settings.autoLockMinutes, 60);
@@ -139,13 +138,13 @@ void main() {
       expect((await Settings.load()).autoLockMinutes, 60);
     });
 
-    testWidgets('une valeur hors liste persistée ne casse pas l’écran', (
+    testWidgets('a persisted value outside the list does not break the screen', (
       tester,
     ) async {
-      // Cas d'un réglage écrit par une version future : le menu n'a pas cette
-      // entrée, l'écran doit s'ouvrir quand même (valeur ramenée au défaut).
-      // Le setter refuse une valeur hors liste : l'état garde le défaut et le
-      // menu s'ouvre normalement.
+      // Case of a setting written by a future version: the menu has no such
+      // entry, the screen must still open (value brought back to the default).
+      // The setter refuses a value outside the list: the state keeps the
+      // default and the menu opens normally.
       settings.autoLockMinutes = 45;
       expect(settings.autoLockMinutes, 2);
 

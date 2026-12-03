@@ -2,29 +2,30 @@ import 'dart:async';
 
 import 'package:magicpassword/sync/sync_credentials.dart';
 
-/// [SecretStore] en mémoire : remplace le keystore natif dans les tests
-/// (`flutter_secure_storage` n'a pas d'implémentation hors plateforme).
+/// In-memory [SecretStore]: stands in for the native keystore in tests
+/// (`flutter_secure_storage` has no implementation outside a platform).
 class FakeSecretStore implements SecretStore {
-  /// Valeurs écrites, indexées par clé (`sync_password` pour
-  /// [SyncCredentials]).
+  /// Written values, indexed by key (`sync_password` for [SyncCredentials]).
   final Map<String, String> values = {};
 
-  /// Erreur à lever sur [read] (`null` = succès) : simule un keystore
-  /// verrouillé/indisponible.
+  /// Error to throw from [read] (`null` = success): simulates a locked or
+  /// unavailable keystore.
   Object? readError;
 
-  /// Si non nul, [read] attend ce completer avant de répondre : simule
-  /// libsecret/Keychain bloqué sans agent de déverrouillage.
+  /// When non-null, [read] waits for this completer before answering:
+  /// simulates libsecret/Keychain blocked with no unlock agent.
   Completer<String?>? readGate;
 
-  /// Erreur à lever sur [write].
+  /// Error to throw from [write].
   Object? writeError;
 
-  /// Si non nul, [write] attend ce completer avant de répondre (keystore
-  /// bloqué, comme [readGate]).
+  /// When non-null, [write] waits for this completer before answering.
+  ///
+  /// Same purpose as [readGate]: a keystore that never answers.
   Completer<void>? writeGate;
 
-  /// Nombre d'effacements demandés (vérifie qu'on oublie bien le secret).
+  /// Number of deletions requested (checks that the secret is really
+  /// forgotten).
   int deletes = 0;
 
   @override

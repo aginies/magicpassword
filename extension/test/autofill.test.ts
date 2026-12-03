@@ -1,20 +1,20 @@
 /**
- * Tests du remplissage : logique de sélection (pure) + garde-fous du manifeste
- * et du câblage content/background.
+ * Autofill tests: selection logic (pure) + guards on the manifest and on the
+ * content/background wiring.
  *
- * Ce qui est verrouillé ici :
- * 1. le panneau ne mélange plus tout — entrées de la page d'abord, les autres
- *    derrière « Afficher toutes les entrées » ;
- * 2. le remplissage automatique ne remplit QUE sur correspondance d'URL, jamais
- *    par-dessus une saisie en cours, et une seule fois par document ;
- * 3. les formulaires en iframe sont couverts (`all_frames`) sans badge en
- *    double (une seule frame principale), et la correspondance d'URL se fait
- *    toujours avec l'URL de la frame qui remplit — jamais celle de la page
- *    hôte (une iframe tierce ne doit pas capter le mot de passe du site) ;
- * 4. le raccourci clavier « dernière entrée utilisée » existe et refuse de
- *    remplir un site qui ne correspond pas à l'entrée.
+ * What is locked here:
+ * 1. the panel no longer mixes everything — entries of the page first, the
+ *    others behind "Show all entries";
+ * 2. autofill only fills on a URL match, never over an input in progress, and
+ *    once per document;
+ * 3. forms in iframes are covered (`all_frames`) without a duplicate badge (a
+ *    single primary frame), and URL matching is always done with the URL of the
+ *    frame that fills — never the host page's (a third-party iframe must not
+ *    capture the site password);
+ * 4. the "last used entry" keyboard shortcut exists and refuses to fill a site
+ *    that does not match the entry.
  *
- * Usage : npx tsx test/autofill.test.ts
+ * Usage: npx tsx test/autofill.test.ts
  */
 
 import { readFileSync } from 'node:fs';
@@ -44,7 +44,7 @@ function eq<T>(actual: T, expected: T, label: string): void {
   const a = JSON.stringify(actual);
   const e = JSON.stringify(expected);
   if (a === e) ok(`${label} = ${e}`);
-  else fail(`${label} : attendu ${e}, obtenu ${a}`);
+  else fail(`${label}: expected ${e}, got ${a}`);
 }
 
 function entry(title: string, url: string): KdbxEntry {
@@ -62,115 +62,115 @@ function entry(title: string, url: string): KdbxEntry {
   };
 }
 
-const bank = entry('Banque', 'https://banque.fr/login');
-const bankDeep = entry('Banque pro', 'https://banque.fr/pro');
+const bank = entry('Bank', 'https://bank.example/login');
+const bankDeep = entry('Bank pro', 'https://bank.example/pro');
 const mail = entry('Mail', 'https://mail.example.org');
-const shop = entry('Boutique', 'shop.example.net');
-const noUrl = entry('Sans URL', '');
+const shop = entry('Shop', 'shop.example.net');
+const noUrl = entry('No URL', '');
 
-// ─── 1. Répartition par URL ─────────────────────────────────────────────────
+// ─── 1. Partition by URL ────────────────────────────────────────────────────
 
 console.log('partitionEntries:');
 {
   const { matched, others } = partitionEntries(
     [bank, mail, shop, noUrl],
-    'https://banque.fr/login?next=/home',
+    'https://bank.example/login?next=/home',
   );
-  eq(matched.map((e) => e.title), ['Banque'], 'même hôte + chemin → matched');
-  eq(others.map((e) => e.title), ['Mail', 'Boutique', 'Sans URL'], 'le reste');
+  eq(matched.map((e) => e.title), ['Bank'], 'same host + path → matched');
+  eq(others.map((e) => e.title), ['Mail', 'Shop', 'No URL'], 'the rest');
   eq(
     matched.length + others.length,
     4,
-    'aucune entrée perdue dans la répartition',
+    'no entry lost in the partition',
   );
 }
 {
-  // Le chemin de l'entrée est un préfixe : une sous-page correspond.
+  // The entry path is a prefix: a sub-page matches.
   const { matched } = partitionEntries(
     [bank, bankDeep],
-    'https://banque.fr/pro/accounts',
+    'https://bank.example/pro/accounts',
   );
-  eq(matched.map((e) => e.title), ['Banque pro'], 'préfixe de chemin');
+  eq(matched.map((e) => e.title), ['Bank pro'], 'path prefix');
 }
 {
-  // Hôte différent : rien ne correspond, même avec un domaine proche.
-  const { matched } = partitionEntries([bank], 'https://banque.fr.evil.com/');
-  eq(matched.length, 0, 'hôte usurpé (suffixe) → aucune correspondance');
+  // Different host: nothing matches, even with a nearby domain.
+  const { matched } = partitionEntries([bank], 'https://bank.example.evil.com/');
+  eq(matched.length, 0, 'spoofed host (suffix) → no match');
 }
 {
-  // Entrée sans URL : jamais dans `matched` (donc jamais auto-remplie).
+  // Entry without a URL: never in `matched` (so never autofilled).
   const { matched } = partitionEntries([noUrl], 'https://anything.test/');
-  eq(matched.length, 0, 'entrée sans URL → jamais correspondante');
+  eq(matched.length, 0, 'entry without a URL → never matching');
 }
 
-// ─── 2. Choix pour le remplissage automatique ───────────────────────────────
+// ─── 2. Choice for autofill ─────────────────────────────────────────────────
 
 console.log('pickAutofill:');
 {
-  const picked = pickAutofill([mail, bank], 'https://banque.fr/login');
-  eq(picked?.title, 'Banque', 'choisit l’entrée correspondante (pas la première)');
+  const picked = pickAutofill([mail, bank], 'https://bank.example/login');
+  eq(picked?.title, 'Bank', 'picks the matching entry (not the first one)');
 }
 {
-  const picked = pickAutofill([mail, shop], 'https://inconnu.test/');
-  eq(picked, null, 'aucune correspondance → null (on ne remplit rien)');
+  const picked = pickAutofill([mail, shop], 'https://unknown.test/');
+  eq(picked, null, 'no match → null (nothing is filled)');
 }
 {
-  // Entrée https sur page http : jamais de remplissage en clair sur le réseau.
-  const picked = pickAutofill([bank], 'http://banque.fr/login');
-  eq(picked, null, 'entrée https sur page http → rien à remplir');
+  // https entry on an http page: never fill in clear over the network.
+  const picked = pickAutofill([bank], 'http://bank.example/login');
+  eq(picked, null, 'https entry on an http page → nothing to fill');
 }
 
-// ─── 2b. Dernière entrée utilisée par site ──────────────────────────────────
+// ─── 2b. Last entry used per site ───────────────────────────────────────────
 
-console.log('pickAutofill + orderMatched (dernière utilisée par site):');
+console.log('pickAutofill + orderMatched (last used per site):');
 {
-  // Site à deux comptes : l'historique pointe sur le second → c'est lui qui
-  // est choisi, pas la première du coffre.
+  // Site with two accounts: the history points at the second one → it is the
+  // one chosen, not the first of the vault.
   const lastUsed: LastUsedBySite = {
     [bankDeep.url]: { username: bankDeep.username, at: 2000 },
   };
   const picked = pickAutofill(
     [bank, bankDeep],
-    'https://banque.fr/pro/accounts',
+    'https://bank.example/pro/accounts',
     lastUsed,
   );
-  eq(picked?.title, 'Banque pro', 'l’entrée la plus récente pour ce site est choisie');
+  eq(picked?.title, 'Bank pro', 'the most recent entry for this site is chosen');
 }
 {
-  // Historique présent mais pour une autre entrée du site : repli sur la
-  // première correspondante (jamais de choix « au hasard »).
+  // History present but for another entry of the site: fall back to the first
+  // matching one (never a "random" choice).
   const lastUsed: LastUsedBySite = {
     [mail.url]: { username: mail.username, at: 2000 },
   };
-  const picked = pickAutofill([bank, bankDeep], 'https://banque.fr/pro', lastUsed);
-  eq(picked?.title, 'Banque pro', 'historique hors site → repli sur la première');
+  const picked = pickAutofill([bank, bankDeep], 'https://bank.example/pro', lastUsed);
+  eq(picked?.title, 'Bank pro', 'history out of site → fall back to the first');
 }
 {
-  // Historique vide / absent : comportement d'avant (première correspondante).
-  const picked = pickAutofill([bank, bankDeep], 'https://banque.fr/pro', {});
-  eq(picked?.title, 'Banque pro', 'historique vide → première correspondante');
+  // Empty / missing history: previous behaviour (first matching entry).
+  const picked = pickAutofill([bank, bankDeep], 'https://bank.example/pro', {});
+  eq(picked?.title, 'Bank pro', 'empty history → first matching entry');
 }
 {
-  // Ordre du panneau : la plus récente d'abord, les autres dans l'ordre du
-  // coffre (tri stable).
+  // Panel order: the most recent first, the others in vault order (stable
+  // sort).
   const lastUsed: LastUsedBySite = {
     [bank.url]: { username: bank.username, at: 1000 },
   };
   const ordered = orderMatched([bankDeep, bank], lastUsed);
   eq(
     ordered.map((e) => e.title),
-    ['Banque', 'Banque pro'],
-    'la dernière utilisée passe en tête',
+    ['Bank', 'Bank pro'],
+    'the last used one moves to the top',
   );
   const untouched = orderMatched([bankDeep, bank]);
   eq(
     untouched.map((e) => e.title),
-    ['Banque pro', 'Banque'],
-    'sans historique, l’ordre du coffre est conservé',
+    ['Bank pro', 'Bank'],
+    'without history, the vault order is kept',
   );
 }
 
-// ─── 3. Décision de remplir ─────────────────────────────────────────────────
+// ─── 3. Decision to fill ────────────────────────────────────────────────────
 
 console.log('shouldAutofill:');
 {
@@ -181,23 +181,23 @@ console.log('shouldAutofill:');
     fieldsEmpty: true,
     entry: bank,
   };
-  eq(shouldAutofill(base), true, 'tout est réuni → remplissage');
+  eq(shouldAutofill(base), true, 'everything is in place → fill');
 
   const cases: Array<[string, AutofillContext]> = [
-    ['option désactivée', { ...base, enabled: false }],
-    ['sous-frame', { ...base, primaryFrame: false }],
-    ['déjà rempli', { ...base, alreadyFilled: true }],
-    ['champs déjà saisis', { ...base, fieldsEmpty: false }],
-    ['aucune entrée correspondante', { ...base, entry: null }],
+    ['option disabled', { ...base, enabled: false }],
+    ['sub-frame', { ...base, primaryFrame: false }],
+    ['already filled', { ...base, alreadyFilled: true }],
+    ['fields already typed in', { ...base, fieldsEmpty: false }],
+    ['no matching entry', { ...base, entry: null }],
   ];
   for (const [label, ctx] of cases) {
-    eq(shouldAutofill(ctx), false, `refuse si ${label}`);
+    eq(shouldAutofill(ctx), false, `refuses when ${label}`);
   }
 }
 
-// ─── 4. Manifeste : frames + raccourci ──────────────────────────────────────
+// ─── 4. Manifest: frames + shortcut ─────────────────────────────────────────
 
-console.log('manifeste:');
+console.log('manifest:');
 interface Manifest {
   content_scripts?: Array<{ matches?: string[]; all_frames?: boolean }>;
   commands?: Record<
@@ -209,43 +209,43 @@ interface Manifest {
 const manifest = JSON.parse(readFileSync('manifest.json', 'utf8')) as Manifest;
 
 if (manifest.content_scripts?.[0]?.all_frames === true) {
-  ok('content_scripts.all_frames = true (formulaires en iframe couverts)');
+  ok('content_scripts.all_frames = true (forms in iframes covered)');
 } else {
-  fail('content_scripts.all_frames absent → les logins en iframe n’ont pas de badge');
+  fail('content_scripts.all_frames missing → logins in iframes have no badge');
 }
 if ((manifest.content_scripts?.[0]?.matches ?? []).includes('https://*/*')) {
-  ok('content_scripts.matches couvre https');
+  ok('content_scripts.matches covers https');
 } else {
-  fail('content_scripts.matches ne couvre pas https://*/*');
+  fail('content_scripts.matches does not cover https://*/*');
 }
 
 const cmd = manifest.commands?.['fill-last-used'];
 if (!cmd) {
-  fail('commands["fill-last-used"] absent → aucun raccourci clavier');
+  fail('commands["fill-last-used"] missing → no keyboard shortcut');
 } else {
-  ok('commands["fill-last-used"] déclaré');
+  ok('commands["fill-last-used"] declared');
   const key = cmd.suggested_key?.default ?? '';
   if (/^(Ctrl|Alt)\+(Shift\+)?[A-Z]$/.test(key) || /Ctrl\+Shift\+[A-Z]/.test(key)) {
-    ok(`raccourci par défaut = ${key}`);
+    ok(`default shortcut = ${key}`);
   } else {
-    fail(`suggested_key.default = ${JSON.stringify(key)} (invalide pour Chrome)`);
+    fail(`suggested_key.default = ${JSON.stringify(key)} (invalid for Chrome)`);
   }
   const mac = cmd.suggested_key?.mac ?? '';
   if (mac.startsWith('Command+') || mac.startsWith('MacCtrl+')) {
-    ok(`raccourci macOS = ${mac}`);
+    ok(`macOS shortcut = ${mac}`);
   } else {
-    fail(`suggested_key.mac = ${JSON.stringify(mac)} (doit commencer par Command+/MacCtrl+)`);
+    fail(`suggested_key.mac = ${JSON.stringify(mac)} (must start with Command+/MacCtrl+)`);
   }
   if (/^__MSG_[A-Za-z0-9_]+__$/.test(cmd.description ?? '')) {
-    ok('description du raccourci localisée (__MSG_…__)');
+    ok('localised shortcut description (__MSG_…__)');
   } else {
-    fail('description du raccourci non localisée');
+    fail('shortcut description not localised');
   }
 }
 
-// ─── 5. Câblage content / background / popup ────────────────────────────────
+// ─── 5. content / background / popup wiring ─────────────────────────────────
 
-console.log('câblage:');
+console.log('wiring:');
 const content = readFileSync('src/content.ts', 'utf8');
 const background = readFileSync('src/background.ts', 'utf8');
 const popupTs = readFileSync('src/popup.ts', 'utf8');
@@ -253,174 +253,174 @@ const popupTs = readFileSync('src/popup.ts', 'utf8');
 const wiring: Array<[boolean, string, string]> = [
   [
     /case 'PING_FORM'/.test(content),
-    'content : répond à la sonde PING_FORM',
-    'content.ts ne répond pas à PING_FORM → la frame du haut ne peut pas être interrogée',
+    'content: answers the PING_FORM probe',
+    'content.ts does not answer PING_FORM → the top frame cannot be probed',
   ],
   [
     /case 'FILL_ENTRY'/.test(content) && /isPrimaryFrame/.test(content),
-    'content : remplit sur FILL_ENTRY (frame principale seulement)',
-    'content.ts n’implémente pas FILL_ENTRY / ne vérifie pas isPrimaryFrame',
+    'content: fills on FILL_ENTRY (primary frame only)',
+    'content.ts does not implement FILL_ENTRY / does not check isPrimaryFrame',
   ],
   [
     /const PAGE_URL = \(\(\) => \{/.test(content) &&
       /partitionEntries\(resp\.entries, PAGE_URL\)/.test(content),
-    'content : correspondance sur l’URL de la frame, pas de la page hôte',
-    'content.ts ne compare pas avec sa propre URL → une iframe peut se servir dans les identifiants du site hôte',
+    'content: matches on the frame URL, not the host page',
+    'content.ts does not compare with its own URL → an iframe can help itself to the host site credentials',
   ],
   [
     /matchesUrl\(msg\.entry\.url, PAGE_URL\)/.test(content),
-    'content : FILL_ENTRY revalide l’URL de la frame',
-    'content.ts remplit sur FILL_ENTRY sans revérifier l’URL de la frame',
+    'content: FILL_ENTRY re-validates the frame URL',
+    'content.ts fills on FILL_ENTRY without re-checking the frame URL',
   ],
   [
     /commands\.onCommand\.addListener/.test(background) &&
       /fill-last-used/.test(background),
-    'background : écoute le raccourci fill-last-used',
-    'background.ts sans listener de commande → raccourci inerte',
+    'background: listens to the fill-last-used shortcut',
+    'background.ts without a command listener → dead shortcut',
   ],
   [
     /matchesUrl\(entry\.url, tabUrl\)/.test(background),
-    'background : le raccourci vérifie que l’entrée correspond à la page',
-    'background.ts remplit sans vérifier l’URL → identifiants sur un site non prévu',
+    'background: the shortcut checks that the entry matches the page',
+    'background.ts fills without checking the URL → credentials on an unexpected site',
   ],
   [
     /case 'NOTE_USED'/.test(background),
-    'background : mémorise la dernière entrée utilisée',
-    'background.ts n’enregistre pas NOTE_USED → le raccourci n’a pas de cible',
+    'background: remembers the last used entry',
+    'background.ts does not record NOTE_USED → the shortcut has no target',
   ],
   [
     !/pageUrl/.test(background),
-    'background : ne fournit pas l’URL de l’onglet (chaque frame compare la sienne)',
-    'GET_ENTRIES renvoie l’URL de l’onglet → une iframe peut faire la correspondance sur un autre site',
+    'background: does not provide the tab URL (each frame compares its own)',
+    'GET_ENTRIES returns the tab URL → an iframe can match against another site',
   ],
   [
     /storage\.local\.set\(\{ \[AUTOFILL_KEY\]/.test(popupTs),
-    'popup : la case écrit le réglage dans storage.local',
-    'popup.ts n’écrit pas autofillOnLoad',
+    'popup: the checkbox writes the setting into storage.local',
+    'popup.ts does not write autofillOnLoad',
   ],
   [
     /autofillOnLoad/.test(content),
-    'content : lit le réglage autofillOnLoad',
-    'content.ts ignore le réglage autofillOnLoad',
+    'content: reads the autofillOnLoad setting',
+    'content.ts ignores the autofillOnLoad setting',
   ],
   [
     /includes\('username'\)/.test(content) && /looksLikeLoginForm/.test(content),
-    'content : détecte une étape « identifiant seul » (autocomplete=username, ou nom de champ dans un formulaire de connexion)',
-    'content.ts ne détecte pas les connexions en deux temps → aucun badge sur ces pages',
+    'content: detects a "username only" step (autocomplete=username, or a field name inside a sign-in form)',
+    'content.ts does not detect two-step logins → no badge on those pages',
   ],
   [
     /fillForm\(entry, true\)/.test(content),
-    'content : remplissage automatique sans écrasement (seuls les champs vides)',
-    'content.ts remplit automatiquement par-dessus un champ déjà renseigné',
+    'content: autofill without overwriting (empty fields only)',
+    'content.ts autofills over an already filled field',
   ],
-  // ── Exposition minimale du coffre (revue de sécurité) ──
+  // ── Minimal vault exposure (security review) ──
   [
     /case 'GET_ALL_ENTRIES'/.test(background) && /sender\.url/.test(background),
-    'background : GET_ENTRIES filtré par URL de la frame (sender.url), liste complète sur demande explicite',
-    'background.ts renvoie tout le coffre déchiffré à n’importe quelle page sans filtrage',
+    'background: GET_ENTRIES filtered by frame URL (sender.url), full list on explicit request',
+    'background.ts returns the whole decrypted vault to any page without filtering',
   ],
   [
     /startsWith\(\s*browser\.runtime\.getURL\(''\),?\s*\)/.test(background),
-    'background : les pages d’extension (fenêtre dédiée incluse, qui a un sender.tab) reçoivent la liste complète',
-    'background.ts distingue par sender.tab → la fenêtre dédiée est filtrée comme une page web (« Coffre vide »)',
+    'background: extension pages (dedicated window included, which has a sender.tab) get the full list',
+    'background.ts tells them apart by sender.tab → the dedicated window is filtered like a web page ("Empty vault")',
   ],
   [
     /case 'FILL_ACCEPT'/.test(background) && /sender\.frameId/.test(background),
-    'background : le raccourci n’envoie l’entrée qu’à la frame acceptante (ciblé)',
-    'background.ts diffuse le mot de passe à toutes les frames (iframes tierces incluses)',
+    'background: the shortcut only sends the entry to the accepting frame (targeted)',
+    'background.ts broadcasts the password to every frame (third-party iframes included)',
   ],
   [
     /type: 'FILL_OFFER',\s*nonce,/.test(background),
-    'background : l’offre FILL_OFFER ne contient aucun secret',
-    'background.ts joint l’entrée (mot de passe) à l’offre diffusée',
+    'background: the FILL_OFFER offer contains no secret',
+    'background.ts attaches the entry (password) to the broadcast offer',
   ],
   [
     /case 'FILL_OFFER'/.test(content) && /type: 'FILL_ACCEPT'/.test(content),
-    'content : répond à l’offre par FILL_ACCEPT (frame principale seulement)',
-    'content.ts n’implémente pas le protocole offre/acceptation',
+    'content: answers the offer with FILL_ACCEPT (primary frame only)',
+    'content.ts does not implement the offer/accept protocol',
   ],
-  // ── Auto-lock dur + presse-papiers ──
+  // ── Hard auto-lock + clipboard ──
   [
     /alarms\.onAlarm/.test(background) && /'vault-lock'/.test(background),
-    'background : verrouillage dur par alarme (purge même sans requête)',
-    'background.ts ne purge le coffre qu’à la lecture suivante (auto-lock paresseux)',
+    'background: hard lock by alarm (purges even without a request)',
+    'background.ts only purges the vault on the next read (lazy auto-lock)',
   ],
   [
     /case 'CLIPBOARD_COPIED'/.test(background) && /'clipboard-clear'/.test(background),
-    'background : effacement différé du presse-papiers après copie d’un secret',
-    'background.ts ne programme pas l’effacement du presse-papiers',
+    'background: delayed clipboard wipe after copying a secret',
+    'background.ts does not schedule the clipboard wipe',
   ],
   [
-    // Le popup ne persiste en storage.local que le réglage autofill (booléen) :
-    // jamais de mot de passe ni de fichier (le « Mémoriser » est supprimé, le
-    // jeton de session vit en storage.session, géré par le background).
+    // The popup only persists the autofill setting (a boolean) in storage.local:
+    // never a password nor a file (the "Remember" checkbox is gone, the session
+    // token lives in storage.session, managed by the background).
     !/storage\.local\.set\([^)]*[Pp]assword/.test(popupTs) &&
       !/storage\.local\.set\([^)]*bytesB64/.test(popupTs),
-    'popup : storage.local ne contient que le réglage autofill (jamais de secret)',
-    'popup.ts stocke un secret (mot de passe, fichier) en storage.local',
+    'popup: storage.local only holds the autofill setting (never a secret)',
+    'popup.ts stores a secret (password, file) in storage.local',
   ],
   [
     !/"scripting"/.test(readFileSync('manifest.json', 'utf8')) &&
       /"alarms"/.test(readFileSync('manifest.json', 'utf8')),
-    'manifeste : permission scripting (inutilisée) retirée, alarms déclarée',
-    'manifest.json : permissions incohérentes avec le code',
+    'manifest: unused scripting permission removed, alarms declared',
+    'manifest.json: permissions inconsistent with the code',
   ],
-  // ── Revue de sécurité 0.7.2 : sync durcie, messages sensibles gardés ──
+  // ── 0.7.2 security review: hardened sync, sensitive messages guarded ──
   [
     /isAllowedServerUrl/.test(readFileSync('src/sync/sync_client.ts', 'utf8')) &&
       /u\.protocol === 'https:'/.test(readFileSync('src/sync/sync_client.ts', 'utf8')),
-    'sync : https obligatoire (http toléré sur localhost uniquement)',
-    'sync_client.ts accepte http:// distant → mot de passe serveur et jeton en clair',
+    'sync: https mandatory (http tolerated on localhost only)',
+    'sync_client.ts accepts a remote http:// → server password and token in clear',
   ],
   [
     /checksum/.test(background) && /sha256\(bytes\)/.test(background),
-    'background : checksum du blob vérifié avant déchiffrement (sync)',
-    'background.ts ne vérifie pas le checksum du contrat serveur',
+    'background: blob checksum verified before decryption (sync)',
+    'background.ts does not verify the checksum of the server contract',
   ],
   [
     /error: 'forbidden'/.test(background) &&
       /case 'SET_SETTINGS': \{\s*if \(!fromExtensionPage\)/.test(background) &&
       /case 'SYNC_UNLOCK': \{\s*if \(!fromExtensionPage\)/.test(background),
-    'background : réglages / sync / ouverture / verrouillage réservés aux pages de l’extension',
-    'background.ts accepte les messages sensibles depuis un content script',
+    'background: settings / sync / unlock / lock reserved to extension pages',
+    'background.ts accepts sensitive messages from a content script',
   ],
   [
     /SYNC_TOKEN_KEY,\s*LAST_BLOB_KEY,/.test(background) &&
       /resp\?\.error === 'auth'/.test(popupTs),
-    'background+popup : verrouillage purge la session ; jeton refusé → re-saisie serveur',
-    'LOCK laisse le jeton de session, ou un jeton refusé ne réaffiche pas le champ serveur',
+    'background+popup: locking purges the session; refused token → server password asked again',
+    'LOCK keeps the session token, or a refused token does not show the server field again',
   ],
-  // ── « Rester connecté » : jeton persisté, jamais le mot de passe serveur ──
+  // ── "Stay signed in": token persisted, never the server password ──
   [
     /storage\.local\.set\(\{ \[PERSISTED_TOKEN_KEY\]: token \}\)/.test(background) &&
       /persisted\[PERSISTED_TOKEN_KEY\]/.test(background),
-    'sync : jeton persisté à la connexion, réutilisé sans mot de passe serveur',
-    'background.ts ne persiste pas le jeton (re-saisie serveur à chaque redémarrage)',
+    'sync: token persisted on sign-in, reused without the server password',
+    'background.ts does not persist the token (server password asked again on every restart)',
   ],
   [
     /stored\[SYNC_TOKEN_KEY\] \|\| persisted\[PERSISTED_TOKEN_KEY\]/.test(background),
-    'sync : hasToken reflète session OU jeton persisté',
-    'GET_SETTINGS ignore le jeton persisté → champ serveur affiché à tort',
+    'sync: hasToken reflects session OR persisted token',
+    'GET_SETTINGS ignores the persisted token → server field shown wrongly',
   ],
   [
     /const accountChanged[\s\S]{0,450}PERSISTED_TOKEN_KEY/.test(background) &&
       /e instanceof SyncAuthError[\s\S]{0,350}PERSISTED_TOKEN_KEY/.test(background),
-    'sync : jetons effacés si serveur/email change ou si le serveur les refuse',
-    'un jeton de l’ancien compte pourrait partir vers un autre serveur',
+    'sync: tokens cleared if server/email changes or if the server refuses them',
+    'a token from the previous account could leave towards another server',
   ],
   [
     /p\.pathname === ep \|\| p\.pathname\.startsWith\(ep \+ '\/'\)/.test(
       readFileSync('src/url_match.ts', 'utf8'),
     ) && /e\.port !== p\.port/.test(readFileSync('src/url_match.ts', 'utf8')),
-    'url_match : frontière de segment + port (pas de préfixe naïf)',
-    'url_match.ts matche /app sur /application ou ignore le port',
+    'url_match: segment boundary + port (no naive prefix)',
+    'url_match.ts matches /app on /application or ignores the port',
   ],
   [
     /case 'OPEN_UNLOCK_WINDOW'/.test(background) &&
       /windows\.create/.test(background) &&
       /type: 'OPEN_UNLOCK_WINDOW'/.test(content),
-    'badge verrouillé : le clic ouvre la fenêtre de déverrouillage (jamais de clic mort)',
-    'content/background : clic sur le badge sans réponse quand le coffre est verrouillé',
+    'locked badge: clicking opens the unlock window (never a dead click)',
+    'content/background: clicking the badge has no answer when the vault is locked',
   ],
 ];
 
@@ -430,7 +430,7 @@ for (const [condition, success, failure] of wiring) {
 }
 
 if (failures > 0) {
-  console.error(`\n${failures} échec(s)`);
+  console.error(`\n${failures} failure(s)`);
   process.exit(1);
 }
-console.log('\n✓ remplissage : logique et câblage OK');
+console.log('\n✓ autofill: logic and wiring OK');

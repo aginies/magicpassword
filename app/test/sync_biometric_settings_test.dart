@@ -20,8 +20,8 @@ import 'fakes/fake_biometric_backend.dart';
 import 'fakes/fake_secret_store.dart';
 import 'support/temp_dir.dart';
 
-/// Réglages : l'interrupteur « Reconnexion par biométrie » demande le mot de
-/// passe du compte **une fois** (keystore) et l'oublie quand on le désactive.
+/// Settings: the "Biometric reconnect" switch asks for the account password
+/// **once** (keystore) and forgets it when turned off.
 final _fastConfig = const VaultConfig(kdfMemoryKiB: 16 * 1024);
 
 void main() {
@@ -77,7 +77,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('activer demande le mot de passe une fois, puis le mémorise', (
+  testWidgets('enabling asks for the password once, then remembers it', (
     tester,
   ) async {
     await pumpSettings(tester);
@@ -87,7 +87,7 @@ void main() {
     await tester.tap(find.text('Reconnexion par biométrie'));
     await tester.pumpAndSettle();
 
-    // Le mot de passe du compte est demandé (jamais gardé en mémoire au-delà).
+    // The account password is requested (never kept in memory beyond that).
     expect(find.text('Mot de passe du compte'), findsOneWidget);
     await tester.enterText(
       find.descendant(
@@ -104,7 +104,7 @@ void main() {
     expect(store.values, isNotEmpty);
   });
 
-  testWidgets('annuler la saisie laisse le réglage désactivé', (tester) async {
+  testWidgets('cancelling the input leaves the setting off', (tester) async {
     await pumpSettings(tester);
 
     await tester.tap(find.text('Reconnexion par biométrie'));
@@ -116,7 +116,7 @@ void main() {
     expect(store.values, isEmpty);
   });
 
-  testWidgets('désactiver oublie le mot de passe mémorisé', (tester) async {
+  testWidgets('disabling forgets the remembered password', (tester) async {
     await pumpSettings(tester);
     sync.biometricReconnect = true;
     await sync.rememberPassword('pw-compte');
@@ -130,9 +130,7 @@ void main() {
     expect(await sync.hasStoredPassword, false);
   });
 
-  testWidgets("matériel biométrique absent : pas d'interrupteur", (
-    tester,
-  ) async {
+  testWidgets('no biometric hardware: no switch', (tester) async {
     biometric.availabilityResult = BiometricAvailability.unavailable;
     await pumpSettings(tester);
     expect(find.text('Reconnexion par biométrie'), findsNothing);

@@ -1,14 +1,14 @@
 /**
- * Cohérence du numéro de version de l'extension.
+ * Consistency of the extension version number.
  *
- * `manifest.json` est la source de vérité : c'est lui que lisent le navigateur
- * (« À propos des extensions ») et les scripts `package:chrome` /
- * `package:firefox` (nom des artefacts `magicpassword-<version>-chrome.zip`).
- * `package.json` porte le même numéro pour l'outillage npm. Un décalage entre
- * les deux produit un paquet dont le nom ne correspond pas à la version
- * réellement installée — invisible tant qu'on ne lit pas les deux fichiers.
+ * `manifest.json` is the source of truth: it is what the browser reads
+ * ("About extensions") and what the `package:chrome` / `package:firefox`
+ * scripts read (artifact names `magicpassword-<version>-chrome.zip`).
+ * `package.json` carries the same number for the npm tooling. A gap between the
+ * two produces a package whose name does not match the version actually
+ * installed — invisible as long as both files are not read.
  *
- * Usage : npx tsx test/manifest_version.test.ts
+ * Usage: npx tsx test/manifest_version.test.ts
  */
 
 import { readFileSync } from 'node:fs';
@@ -36,30 +36,30 @@ const pkg = read('package.json') as { version?: string };
 
 const semver = /^\d+\.\d+\.\d+$/;
 
-console.log('Version de l’extension');
+console.log('Extension version');
 
 if (typeof manifest.version === 'string' && semver.test(manifest.version)) {
   ok(`manifest.json → ${manifest.version}`);
 } else {
-  fail(`manifest.json : version absente ou non semver (${manifest.version})`);
+  fail(`manifest.json: missing or non-semver version (${manifest.version})`);
 }
 
 if (typeof pkg.version === 'string' && semver.test(pkg.version)) {
   ok(`package.json → ${pkg.version}`);
 } else {
-  fail(`package.json : version absente ou non semver (${pkg.version})`);
+  fail(`package.json: missing or non-semver version (${pkg.version})`);
 }
 
 if (manifest.version === pkg.version) {
-  ok('manifest.json et package.json sont alignés');
+  ok('manifest.json and package.json are aligned');
 } else {
   fail(
-    `décalage de version : manifest.json ${manifest.version} ≠ package.json ${pkg.version}`,
+    `version mismatch: manifest.json ${manifest.version} ≠ package.json ${pkg.version}`,
   );
 }
 
 if (failures > 0) {
-  console.error(`\n${failures} échec(s)`);
+  console.error(`\n${failures} failure(s)`);
   process.exit(1);
 }
 console.log('\nOK');

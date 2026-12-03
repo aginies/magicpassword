@@ -2,8 +2,8 @@ import 'dart:async';
 
 import 'package:magicpassword/platform/biometric_backend.dart';
 
-/// [BiometricBackend] scriptable : remplace `local_auth` / fprintd dans les
-/// tests d'UI (aucun appel système).
+/// Scriptable [BiometricBackend]: stands in for `local_auth` / fprintd in UI
+/// tests (no system call at all).
 class FakeBiometricBackend extends BiometricBackend {
   FakeBiometricBackend({
     this.result = BiometricResult.success,
@@ -11,24 +11,24 @@ class FakeBiometricBackend extends BiometricBackend {
     this.availabilityGate,
   });
 
-  /// Si non nul, [availability] attend ce completer avant de répondre : simule
-  /// une sonde qui traîne (D-Bus fprintd muet, trousseau verrouillé).
+  /// When non-null, [availability] waits for this completer before answering:
+  /// simulates a probe that drags on (mute fprintd D-Bus, locked keyring).
   Completer<BiometricAvailability>? availabilityGate;
 
-  /// Résultat de la prochaine authentification.
+  /// Result of the next authentication.
   BiometricResult result;
 
-  /// Disponibilité rapportée par [availability].
+  /// Availability reported by [availability].
   BiometricAvailability availabilityResult;
 
-  /// Nombre d'authentifications lancées (vérifie qu'un tap déclenche bien la
-  /// biométrie).
+  /// Number of authentications started (checks that a tap does trigger the
+  /// biometric prompt).
   int authCalls = 0;
 
-  /// Nombre d'annulations ([cancel]).
+  /// Number of cancellations ([cancel]).
   int cancels = 0;
 
-  /// Raison transmise par le dernier appel (texte système).
+  /// Reason passed by the last call (system text).
   String? lastReason;
 
   @override

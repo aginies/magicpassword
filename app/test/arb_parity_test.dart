@@ -3,34 +3,35 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-/// Garde-fou de parité entre les ARB de l'app.
+/// Guard rail for parity between the app's ARBs.
 ///
-/// `flutter gen-l10n` ne fait que *signaler* les clés manquantes d'une langue :
-/// une traduction oubliée passe donc inaperçue tant que personne ne regarde le
-/// log de build, et l'utilisateur germanophone voit du français (le repli est
-/// la langue par défaut) sans que la CI bronche.
+/// `flutter gen-l10n` only *warns* about keys missing from a language: a
+/// forgotten translation therefore goes unnoticed as long as nobody reads the
+/// build log, and the German user sees French (the fallback is the default
+/// language) without CI complaining.
 ///
-/// Ce test compare les jeux de clés des trois ARB et vérifie que :
-///   1. `@@locale` correspond au nom de fichier ;
-///   2. chaque langue a exactement les mêmes clés que la référence (`fr`) —
-///      ni manquante, ni en trop ;
-///   3. aucun message n'est vide ;
-///   4. chaque clé à placeholders utilise les mêmes placeholders partout
-///      (`{count}` traduit en `{cont}` casse silencieusement le rendu).
+/// This test compares the key sets of the three ARBs and checks that:
+///   1. `@@locale` matches the file name;
+///   2. every language has exactly the same keys as the reference (`fr`) —
+///      none missing, none extra;
+///   3. no message is empty;
+///   4. every message with placeholders uses the same placeholders everywhere
+///      (`{count}` translated to `{cont}` silently breaks the rendering).
 ///
-/// Même modèle que `extension/test/i18n.test.ts` côté extension.
+/// Same pattern as `extension/test/i18n.test.ts` on the extension side.
 void main() {
   final l10nDir = Directory('lib/l10n');
 
-  /// ARB de l'app, indexés par code de langue (`lib/l10n/app_<code>.arb`).
+  /// App ARBs, indexed by language code (`lib/l10n/app_<code>.arb`).
   Map<String, Map<String, Object?>> loadArbs() {
     final arbs = <String, Map<String, Object?>>{};
-    final files = l10nDir
-        .listSync()
-        .whereType<File>()
-        .where((f) => RegExp(r'app_[a-z]{2}\.arb$').hasMatch(f.path))
-        .toList()
-      ..sort((a, b) => a.path.compareTo(b.path));
+    final files =
+        l10nDir
+            .listSync()
+            .whereType<File>()
+            .where((f) => RegExp(r'app_[a-z]{2}\.arb$').hasMatch(f.path))
+            .toList()
+          ..sort((a, b) => a.path.compareTo(b.path));
     for (final file in files) {
       final code = RegExp(r'app_([a-z]{2})\.arb$').firstMatch(file.path)![1]!;
       arbs[code] = jsonDecode(file.readAsStringSync()) as Map<String, Object?>;
@@ -38,26 +39,28 @@ void main() {
     return arbs;
   }
 
-  /// Messages d'un ARB (les clés `@…` sont des métadonnées, pas des messages).
+  /// Messages of an ARB (`@…` keys are metadata, not messages).
   Map<String, String> messages(Map<String, Object?> arb) => {
     for (final e in arb.entries)
       if (!e.key.startsWith('@')) e.key: e.value! as String,
   };
 
-  /// Placeholders d'un message ICU (`{count}`, `{count, plural, …}`…).
-  Set<String> placeholders(String message) => RegExp(
-    r'\{([A-Za-z][A-Za-z0-9_]*)[,}]',
-  ).allMatches(message).map((m) => m[1]!).toSet();
+  /// Placeholders of an ICU message (`{count}`, `{count, plural, …}`…).
+  Set<String> placeholders(String message) =>
+      RegExp(r'\{([A-Za-z][A-Za-z0-9_]*)[,}]')
+          .allMatches(message)
+          .map((m) => m[1]!)
+          .toSet();
 
-  test('chaque ARB déclare bien sa locale', () {
+  test('every ARB declares its locale', () {
     final arbs = loadArbs();
     expect(arbs.keys, containsAll(const ['en', 'fr', 'de']));
     for (final e in arbs.entries) {
-      expect(e.value['@@locale'], e.key, reason: '${e.key} : @@locale faux');
+      expect(e.value['@@locale'], e.key, reason: '${e.key}: wrong @@locale');
     }
   });
 
-  test('les trois langues ont exactement les mêmes clés', () {
+  test('the three languages have exactly the same keys', () {
     final arbs = loadArbs();
     final reference = messages(arbs['fr']!);
 
@@ -69,31 +72,32 @@ void main() {
       expect(
         missing,
         isEmpty,
-        reason: '$code : clés absentes de app_$code.arb → ${missing.join(', ')}',
+        reason:
+            '$code: keys missing from app_$code.arb → ${missing.join(', ')}',
       );
       expect(
         extra,
         isEmpty,
-        reason: '$code : clés en trop dans app_$code.arb → ${extra.join(', ')}',
+        reason: '$code: extra keys in app_$code.arb → ${extra.join(', ')}',
       );
-      expect(other.length, reference.length, reason: '$code : compte de clés');
+      expect(other.length, reference.length, reason: '$code: key count');
     }
   });
 
-  test('aucun message vide', () {
+  test('no message is empty', () {
     for (final e in loadArbs().entries) {
-      final empty = messages(
-        e.value,
-      ).entries.where((m) => m.value.trim().isEmpty).map((m) => m.key);
+      final empty = messages(e.value).entries
+          .where((m) => m.value.trim().isEmpty)
+          .map((m) => m.key);
       expect(
         empty,
         isEmpty,
-        reason: '${e.key} : messages vides → ${empty.join(', ')}',
+        reason: '${e.key}: empty messages → ${empty.join(', ')}',
       );
     }
   });
 
-  test('mêmes placeholders dans toutes les langues', () {
+  test('same placeholders in every language', () {
     final arbs = loadArbs();
     final reference = messages(arbs['fr']!);
 
@@ -103,7 +107,7 @@ void main() {
         expect(
           placeholders(other[key]!),
           placeholders(reference[key]!),
-          reason: '$code : placeholders de « $key »',
+          reason: '$code: placeholders of "$key"',
         );
       }
     }

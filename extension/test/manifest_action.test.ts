@@ -1,19 +1,19 @@
 /**
- * Test de l'épinglage par défaut de l'icône dans la barre d'outils.
+ * Test of the default pinning of the icon in the toolbar.
  *
- * Aucun navigateur n'expose d'API « épingle-moi » ; l'épinglage se joue donc
- * en deux endroits distincts, et les deux sont vérifiés ici :
+ * No browser exposes a "pin me" API; pinning therefore happens in two distinct
+ * places, and both are checked here:
  *
- * 1. **Firefox** — c'est déclaratif : `action.default_area: "navbar"` place
- *    l'icône dans la barre d'outils dès l'installation (sans cette clé Firefox
- *    la range dans le panneau des extensions, `menupanel` étant le défaut).
- * 2. **Chrome** (Edge/Brave/Opera) — impossible : `chrome.action` n'a ni
- *    propriété ni méthode d'épinglage, l'icône atterrit dans le menu « pièce de
- *    puzzle » et seul l'utilisateur peut l'épingler. Le mieux offert est une
- *    page d'accueil (`welcome.html`) ouverte à l'installation qui montre les
- *    2 clics — elle doit donc être bundlée, copiée dans `dist/` et traduite.
+ * 1. **Firefox** — declarative: `action.default_area: "navbar"` puts the icon
+ *    in the toolbar as soon as it is installed (without this key Firefox files
+ *    it in the extensions panel, `menupanel` being the default).
+ * 2. **Chrome** (Edge/Brave/Opera) — impossible: `chrome.action` has neither a
+ *    pinning property nor a pinning method, the icon lands in the "puzzle
+ *    piece" menu and only the user can pin it. The best on offer is a welcome
+ *    page (`welcome.html`) opened on install that shows the 2 clicks — it must
+ *    therefore be bundled, copied into `dist/` and translated.
  *
- * Usage : npx tsx test/manifest_action.test.ts
+ * Usage: npx tsx test/manifest_action.test.ts
  */
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
@@ -46,69 +46,69 @@ function main(): void {
 
   const manifest = JSON.parse(read('manifest.json')) as Manifest;
 
-  // ── 1. Firefox : épinglage déclaratif ─────────────────────────────────────
+  // ── 1. Firefox: declarative pinning ───────────────────────────────────────
   const action = manifest.action;
   if (!action) {
-    fail('clé `action` absente → aucune icône dans la barre d’outils');
+    fail('`action` key missing → no icon in the toolbar');
   } else {
     if (action.default_area === 'navbar') {
-      ok('action.default_area = "navbar" (Firefox : icône dans la barre d’outils)');
+      ok('action.default_area = "navbar" (Firefox: icon in the toolbar)');
     } else {
       fail(
-        `action.default_area = ${JSON.stringify(action.default_area)} → Firefox range l’icône dans le panneau des extensions (attendu "navbar")`,
+        `action.default_area = ${JSON.stringify(action.default_area)} → Firefox files the icon in the extensions panel (expected "navbar")`,
       );
     }
     if (action.default_popup === 'popup.html') {
       ok('action.default_popup = popup.html');
     } else {
-      fail(`action.default_popup = ${JSON.stringify(action.default_popup)} (attendu popup.html)`);
+      fail(`action.default_popup = ${JSON.stringify(action.default_popup)} (expected popup.html)`);
     }
-    if (action.default_icon) ok('action.default_icon présent');
-    else fail('action.default_icon absent → icône vide dans la barre d’outils');
+    if (action.default_icon) ok('action.default_icon present');
+    else fail('action.default_icon missing → blank icon in the toolbar');
   }
 
-  // ── 2. Chrome : page d'accueil de première installation ───────────────────
-  // Chrome ignore `default_area` (et `browser_specific_settings`) sans erreur :
-  // il faut donc un chemin explicite côté utilisateur.
+  // ── 2. Chrome: first-install welcome page ─────────────────────────────────
+  // Chrome silently ignores `default_area` (and `browser_specific_settings`):
+  // an explicit path on the user side is therefore needed.
   const welcomePath = 'welcome.html';
   if (existsSync(welcomePath)) {
     const html = read(welcomePath);
-    ok('welcome.html présent');
+    ok('welcome.html present');
     if (/<script\s+src="welcome\.js"><\/script>/.test(html)) {
       ok('welcome.html charge welcome.js');
     } else {
-      fail('welcome.html ne charge pas welcome.js → page figée (aucun script)');
+      fail('welcome.html does not load welcome.js → frozen page (no script)');
     }
     for (const id of ['chromePin', 'firefoxPin']) {
-      if (new RegExp(`id="${id}"`).test(html)) ok(`welcome.html : bloc #${id}`);
-      else fail(`welcome.html : bloc #${id} manquant`);
+      if (new RegExp(`id="${id}"`).test(html)) ok(`welcome.html: #${id} block`);
+      else fail(`welcome.html: #${id} block missing`);
     }
   } else {
-    fail('welcome.html absent → l’utilisateur Chrome n’a aucune indication d’épinglage');
+    fail('welcome.html missing → the Chrome user has no pinning hint');
   }
 
-  // Le bundler doit produire welcome.js et copier welcome.html dans dist/.
+  // The bundler must produce welcome.js and copy welcome.html into dist/.
   const esbuildConfig = read('esbuild.config.mjs');
   if (/welcome:\s*'src\/welcome\.ts'/.test(esbuildConfig)) {
-    ok('esbuild : entrée `welcome` bundlée');
+    ok('esbuild: `welcome` entry bundled');
   } else {
-    fail("esbuild.config.mjs : entryPoints sans `welcome: 'src/welcome.ts'` → welcome.js absent de dist/");
+    fail("esbuild.config.mjs: entryPoints without `welcome: 'src/welcome.ts'` → welcome.js missing from dist/");
   }
   if (/cpSync\('welcome\.html'/.test(esbuildConfig)) {
-    ok('esbuild : welcome.html copié dans dist/');
+    ok('esbuild: welcome.html copied into dist/');
   } else {
-    fail("esbuild.config.mjs : welcome.html non copié dans dist/ → page introuvable au runtime");
+    fail("esbuild.config.mjs: welcome.html not copied into dist/ → page not found at runtime");
   }
 
-  // Ouverture à l'installation uniquement (pas à chaque mise à jour).
+  // Opened on install only (not on every update).
   const background = read('src/background.ts');
   if (/onInstalled\.addListener/.test(background) && /reason !== 'install'/.test(background)) {
-    ok('background : welcome.html ouvert à l’installation seulement');
+    ok('background: welcome.html opened on install only');
   } else {
-    fail('src/background.ts : pas d’ouverture de welcome.html sur `reason === "install"`');
+    fail('src/background.ts: no welcome.html opening on `reason === "install"`');
   }
 
-  // ── 3. Traductions de la page d'accueil ──────────────────────────────────
+  // ── 3. Translations of the welcome page ──────────────────────────────────
   const langs = readdirSync('_locales').sort();
   const html = existsSync(welcomePath) ? read(welcomePath) : '';
   const keys = new Set(
@@ -120,16 +120,16 @@ function main(): void {
       read(join('_locales', lang, 'messages.json')),
     ) as Record<string, { message: string }>;
     const missing = [...keys].filter((k) => !(k in messages));
-    if (missing.length) missingByLang.push(`${lang} : ${missing.join(', ')}`);
+    if (missing.length) missingByLang.push(`${lang}: ${missing.join(', ')}`);
   }
-  if (missingByLang.length) fail(`clés de welcome.html absentes → ${missingByLang.join(' | ')}`);
-  else ok(`welcome.html : ${keys.size} clés traduites dans ${langs.join(', ')}`);
+  if (missingByLang.length) fail(`welcome.html keys missing → ${missingByLang.join(' | ')}`);
+  else ok(`welcome.html: ${keys.size} keys translated into ${langs.join(', ')}`);
 
   if (failures > 0) {
-    console.error(`\n${failures} échec(s)`);
+    console.error(`\n${failures} failure(s)`);
     process.exit(1);
   }
-  console.log('  → épinglage Firefox déclaratif + accueil Chrome OK');
+  console.log('  → declarative Firefox pinning + Chrome welcome page OK');
 }
 
 main();

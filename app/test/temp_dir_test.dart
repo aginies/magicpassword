@@ -5,14 +5,14 @@ import 'package:path/path.dart' as p;
 
 import 'support/temp_dir.dart';
 
-/// `deleteTempDir()` — nettoyage de fin de test tolérant aux E/S encore en vol.
+/// `deleteTempDir()` — end-of-test cleanup tolerant to I/O still in flight.
 ///
-/// Le cas qui a motivé ce helper (fichier verrouillé par un descripteur ouvert)
-/// n'est pas reproductible sur POSIX : y supprimer un fichier ouvert réussit
-/// toujours. Ces tests couvrent donc le contrat utile ici — il nettoie, et il
-/// ne lève jamais quand le répertoire est déjà parti.
+/// The case that motivated this helper (a file locked by an open handle) is not
+/// reproducible on POSIX: deleting an open file always succeeds there. These
+/// tests therefore cover the contract that matters here — it cleans up, and it
+/// never throws when the directory is already gone.
 void main() {
-  test('supprime un répertoire et son contenu', () async {
+  test('deletes a directory and its content', () async {
     final dir = await Directory.systemTemp.createTemp('mp-temp-dir');
     final file = File(p.join(dir.path, 'vault.mpvault'));
     await file.writeAsBytes(const [1, 2, 3], flush: true);
@@ -22,27 +22,27 @@ void main() {
     expect(dir.existsSync(), isFalse);
   });
 
-  test('ne lève pas si le répertoire a déjà disparu', () async {
+  test('does not throw when the directory is already gone', () async {
     final dir = await Directory.systemTemp.createTemp('mp-temp-dir-gone');
     await dir.delete(recursive: true);
 
     await expectLater(deleteTempDir(dir), completes);
   });
 
-  test('abandonne sans lever quand le répertoire reste verrouillé', () async {
-    // Windows n'a pas chmod ; sur POSIX retirer le droit d'écriture du dossier
-    // rend ses entrées insupprimables (EACCES) — l'équivalent d'un descripteur
-    // encore ouvert sous Windows.
+  test('gives up without throwing when the directory stays locked', () async {
+    // Windows has no chmod; on POSIX dropping the write permission of the
+    // folder makes its entries undeletable (EACCES) — the equivalent of a
+    // still-open handle on Windows.
     if (Platform.isWindows) return;
     final dir = await Directory.systemTemp.createTemp('mp-temp-dir-locked');
     await File(p.join(dir.path, 'vault.mpvault')).writeAsBytes(const [1]);
     await Process.run('chmod', ['0555', dir.path]);
 
     try {
-      // Le contrat qui garde la CI verte : au pire un répertoire qui traîne
-      // dans %TEMP%, jamais un test en échec pour un détail de nettoyage.
+      // The contract that keeps CI green: at worst a directory left behind in
+      // %TEMP%, never a test failing on a cleanup detail.
       await expectLater(deleteTempDir(dir), completes);
-      expect(dir.existsSync(), isTrue, reason: 'verrou toujours en place');
+      expect(dir.existsSync(), isTrue, reason: 'the lock is still in place');
     } finally {
       await Process.run('chmod', ['0755', dir.path]);
       await dir.delete(recursive: true);

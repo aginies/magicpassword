@@ -1,12 +1,12 @@
 import 'package:magicpassword_core/magicpassword_core.dart';
 import 'package:test/test.dart';
 
-/// Tests de la recherche plein texte et de la détection de doublons.
+/// Full-text search and duplicate detection tests.
 ///
-/// KDF allégé (16 MiB, 2 itérations) pour des tests rapides.
+/// Light KDF (16 MiB, 2 iterations) for fast tests.
 final _fastConfig = const VaultConfig(kdfMemoryKiB: 16 * 1024);
 
-/// Coffre avec 3 entrées : GitHub, Gmail (même mdp que GitHub) et Banque.
+/// Vault with 3 entries: GitHub, Gmail (same password as GitHub) and Banque.
 Future<UnlockedVault> _createVault() async {
   final vault = await VaultFile.create('master', config: _fastConfig);
   final root = vault.rootGroup;
@@ -22,7 +22,7 @@ Future<UnlockedVault> _createVault() async {
   gmail.title = 'Gmail';
   gmail.url = 'https://mail.google.com';
   gmail.username = 'aginies@gmail.com';
-  gmail.password = 's3cr3t!'; // doublon
+  gmail.password = 's3cr3t!'; // duplicate
   gmail.notes = 'mail';
 
   final bank = root.createEntry();
@@ -36,58 +36,58 @@ Future<UnlockedVault> _createVault() async {
 }
 
 void main() {
-  test('recherche : plein texte, insensible à la casse', () async {
+  test('search: full text, case-insensitive', () async {
     final vault = await _createVault();
     expect(vault.search('github').length, 1);
     expect(vault.search('github').first.title, 'GitHub');
 
     expect(vault.search('GITHUB').length, 1);
 
-    // Match sur l'URL
+    // Match on the URL
     expect(vault.search('mail.google.com').length, 1);
     expect(vault.search('mail.google.com').first.title, 'Gmail');
 
-    // Match sur les notes
+    // Match on the notes
     expect(vault.search('bancaire').length, 1);
     expect(vault.search('bancaire').first.title, 'Banque');
   });
 
-  test('recherche : multi-mots, tous les mots doivent matcher', () async {
+  test('search: multiple words, all must match', () async {
     final vault = await _createVault();
-    // « github dev » : titre GitHub + notes « dev »
+    // "github dev": GitHub title + "dev" notes
     expect(vault.search('github dev').length, 1);
     expect(vault.search('github dev').first.title, 'GitHub');
 
-    // « github mail » : aucun entré n'a les deux tokens
+    // "github mail": no entry has both tokens
     expect(vault.search('github mail').length, 0);
   });
 
-  test('recherche : requête vide retourne tout', () async {
+  test('search: empty query returns everything', () async {
     final vault = await _createVault();
     expect(vault.search('').length, 3);
     expect(vault.search('   ').length, 3);
   });
 
-  test('recherche : matche les champs personnalisés', () async {
+  test('search: matches the custom fields', () async {
     final vault = await _createVault();
     vault.entries.first.setCustomField('Company', 'Acme Corp');
     expect(vault.search('Acme').length, 1);
     expect(vault.search('Acme').first.title, 'GitHub');
   });
 
-  test('recherche : pas de résultat', () async {
+  test('search: no result', () async {
     final vault = await _createVault();
     expect(vault.search('xyzzy').length, 0);
   });
 
-  test('doublons : détecte les mots de passe réutilisés', () async {
+  test('duplicates: detects reused passwords', () async {
     final vault = await _createVault();
     final dupes = vault.duplicatePasswords();
-    expect(dupes.length, 1); // un groupe de doublons
-    expect(dupes.first.length, 2); // GitHub et Gmail partagent « s3cr3t! »
+    expect(dupes.length, 1); // one group of duplicates
+    expect(dupes.first.length, 2); // GitHub and Gmail share "s3cr3t!"
   });
 
-  test('doublons : aucun doublon', () async {
+  test('duplicates: none', () async {
     final vault = await VaultFile.create('master', config: _fastConfig);
     final root = vault.rootGroup;
     final a = root.createEntry();
@@ -99,7 +99,7 @@ void main() {
     expect(vault.duplicatePasswords(), <List<Entry>>[]);
   });
 
-  test('doublons : ignore les entrées sans mot de passe', () async {
+  test('duplicates: ignores entries without a password', () async {
     final vault = await VaultFile.create('master', config: _fastConfig);
     final root = vault.rootGroup;
     final a = root.createEntry();
@@ -107,7 +107,7 @@ void main() {
     a.password = 'p1';
     final b = root.createEntry();
     b.title = 'B';
-    // pas de mot de passe
+    // no password
     expect(vault.duplicatePasswords(), <List<Entry>>[]);
   });
 }

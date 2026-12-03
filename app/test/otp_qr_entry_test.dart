@@ -3,17 +3,17 @@ import 'package:magicpassword_core/magicpassword_core.dart';
 
 import 'package:magicpassword/state/otp_entry.dart';
 
-/// Tests de la construction d'une entrée web depuis un QR code 2FA
-/// (`otpauth://totp/…`), utilisée par le bouton « QR » de la liste.
+/// Tests of the web-entry draft built from a 2FA QR code
+/// (`otpauth://totp/…`), used by the "QR" button of the list.
 ///
-/// Règle : on ne remplit que ce que le QR contient réellement — l'URL n'est
-/// déduite que si elle est évidente (domaine d'une adresse e-mail, ou émetteur
-/// déjà en forme de domaine). Un hôte deviné serait une URL fausse.
+/// Rule: only what the QR code actually contains is filled in — the URL is
+/// inferred only when obvious (domain of an e-mail address, or an issuer
+/// already shaped like a domain). A guessed host would be a wrong URL.
 void main() {
   const secret = 'JBSWY3DPEHPK3PXP';
 
-  group('draftFromOtpAuthUri — QR 2FA exploitable', () {
-    test('issuer:compte → titre, identifiant, otpAuth, type web', () {
+  group('draftFromOtpAuthUri — usable 2FA QR code', () {
+    test('issuer:account → title, username, otpAuth, web type', () {
       final draft = draftFromOtpAuthUri(
         'otpauth://totp/GitHub:alice@github.com?secret=$secret&issuer=GitHub',
       );
@@ -21,17 +21,17 @@ void main() {
       expect(draft, isNotNull);
       expect(draft![EntryField.title], 'GitHub');
       expect(draft[EntryField.username], 'alice@github.com');
-      // Le domaine du compte est une information fiable → URL remplie.
+      // The account domain is trustworthy information → URL filled in.
       expect(draft[EntryField.url], 'https://github.com');
       expect(draft[EntryField.entryType], EntryType.web.name);
-      // L'URI complète est conservée : c'est ce que relit l'écran de détail.
+      // The whole URI is kept: it is what the detail screen reads back.
       expect(draft[EntryField.otpAuth], contains('secret=$secret'));
       expect(OtpAuth.parse(draft[EntryField.otpAuth]).issuer, 'GitHub');
-      // Le mot de passe n'est jamais dans le QR.
+      // The password is never part of the QR code.
       expect(draft[EntryField.password], isEmpty);
     });
 
-    test('le paramètre issuer= sert quand le label n’a pas d’émetteur', () {
+    test('the issuer= parameter is used when the label has no issuer', () {
       final draft = draftFromOtpAuthUri(
         'otpauth://totp/alice@example.org?secret=$secret&issuer=Example',
       );
@@ -41,7 +41,7 @@ void main() {
       expect(draft[EntryField.url], 'https://example.org');
     });
 
-    test('émetteur déjà en forme de domaine → URL', () {
+    test('issuer already shaped like a domain → URL', () {
       final draft = draftFromOtpAuthUri(
         'otpauth://totp/github.com:alice?secret=$secret',
       );
@@ -50,7 +50,7 @@ void main() {
       expect(draft[EntryField.url], 'https://github.com');
     });
 
-    test('sans domaine identifiable : URL vide (pas de devinette)', () {
+    test('no identifiable domain: empty URL (no guessing)', () {
       final draft = draftFromOtpAuthUri(
         'otpauth://totp/Banque Populaire:bob?secret=$secret',
       );
@@ -60,7 +60,7 @@ void main() {
       expect(draft[EntryField.url], isEmpty);
     });
 
-    test('valeurs encodées en pourcent : décodées', () {
+    test('percent-encoded values are decoded', () {
       final draft = draftFromOtpAuthUri(
         'otpauth://totp/Exemple%20Corp:jean%2Bpro@mail.fr?secret=$secret',
       );
@@ -70,7 +70,7 @@ void main() {
       expect(draft[EntryField.url], 'https://mail.fr');
     });
 
-    test('les paramètres TOTP restent dans l’URI (digits, period, algo)', () {
+    test('the TOTP parameters stay in the URI (digits, period, algo)', () {
       final draft = draftFromOtpAuthUri(
         'otpauth://totp/Acme:bob?secret=$secret&digits=8&period=60'
         '&algorithm=SHA256',
@@ -82,9 +82,9 @@ void main() {
       expect(otp.algorithm, OtpAlgorithm.sha256);
     });
 
-    test('l’émetteur en forme de domaine prime sur le domaine du compte', () {
-      // `github.com` décrit le service ; `corp.com` n'est que le domaine de
-      // l'adresse de connexion — l'inverse remplissait une URL fausse.
+    test('a domain-shaped issuer wins over the account domain', () {
+      // `github.com` describes the service; `corp.com` is only the domain of
+      // the login address — the other way round filled in a wrong URL.
       final draft = draftFromOtpAuthUri(
         'otpauth://totp/github.com:alice@corp.com?secret=$secret',
       );
@@ -93,8 +93,8 @@ void main() {
       expect(draft[EntryField.username], 'alice@corp.com');
     });
 
-    test('boîte e-mail grand public : pas d’URL inventée', () {
-      // `alice@gmail.com` ne dit pas que le service est gmail.com.
+    test('consumer e-mail box: no invented URL', () {
+      // `alice@gmail.com` does not say the service is gmail.com.
       for (final raw in [
         'otpauth://totp/Google:alice@gmail.com?secret=$secret',
         'otpauth://totp/Microsoft:alice@outlook.fr?secret=$secret',
@@ -105,7 +105,7 @@ void main() {
       }
     });
 
-    test('compte e-mail d’entreprise : domaine repris comme URL', () {
+    test('corporate e-mail account: domain reused as URL', () {
       final draft = draftFromOtpAuthUri(
         'otpauth://totp/Acme:alice@acme-corp.fr?secret=$secret',
       );
@@ -114,22 +114,24 @@ void main() {
     });
   });
 
-  group('draftFromOtpAuthUri — contenus non exploitables', () {
+  group('draftFromOtpAuthUri — unusable content', () {
     for (final (label, raw) in [
-      ('QR quelconque', 'https://example.com'),
-      ('texte vide', ''),
-      ('otpauth sans secret', 'otpauth://totp/Acme:bob?digits=6'),
-      ('secret Base32 invalide', 'otpauth://totp/Acme:bob?secret=***'),
-      ('HOTP non supporté', 'otpauth://hotp/Acme:bob?secret=$secret&counter=1'),
-      ('URI mutilée', 'otpauth://'),
-      // Un `%` cassé levait un `ArgumentError` (`Uri.decodeComponent`) que le
-      // scan ne rattrapait pas : erreur brute au lieu du message « QR
-      // invalide ». Le cœur le convertit en FormatException.
-      ('encodage pourcent cassé', 'otpauth://totp/Ac%zzme:bob?secret=$secret'),
-      ('paramètre mal encodé',
-          'otpauth://totp/Acme:bob?secret=$secret&issuer=Ac%zz'),
+      ('random QR code', 'https://example.com'),
+      ('empty text', ''),
+      ('otpauth without secret', 'otpauth://totp/Acme:bob?digits=6'),
+      ('invalid Base32 secret', 'otpauth://totp/Acme:bob?secret=***'),
+      ('unsupported HOTP', 'otpauth://hotp/Acme:bob?secret=$secret&counter=1'),
+      ('mangled URI', 'otpauth://'),
+      // A broken `%` used to throw an `ArgumentError` (`Uri.decodeComponent`)
+      // that the scan did not catch: a raw error instead of the "invalid QR
+      // code" message. The core turns it into a FormatException.
+      ('broken percent encoding', 'otpauth://totp/Ac%zzme:bob?secret=$secret'),
+      (
+        'badly encoded parameter',
+        'otpauth://totp/Acme:bob?secret=$secret&issuer=Ac%zz',
+      ),
     ]) {
-      test('$label → null (aucun brouillon)', () {
+      test('$label → null (no draft)', () {
         expect(draftFromOtpAuthUri(raw), isNull);
       });
     }
