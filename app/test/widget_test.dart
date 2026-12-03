@@ -947,6 +947,24 @@ void main() {
       expect(find.byType(EntryTile), findsNWidgets(4));
     });
 
+    testWidgets('le filtre par tag est en fin de ligne (après « Réutilisés »)',
+        (tester) async {
+      await pumpVault(tester);
+
+      double x(Finder f) => tester.getTopLeft(f).dx;
+      final favorites = find.widgetWithText(FilterChip, 'Favoris');
+      final all = find.widgetWithText(FilterChip, 'Tous (4)');
+      final reused = find.widgetWithText(FilterChip, 'Réutilisés (0)');
+      final tag = find.byType(DropdownButton<String>);
+      expect(reused, findsOneWidget);
+      expect(tag, findsOneWidget);
+
+      // Ordre de la rangée : Favoris, Tous, Réutilisés, puis le tag.
+      expect(x(favorites), lessThan(x(all)));
+      expect(x(all), lessThan(x(reused)));
+      expect(x(reused), lessThan(x(tag)));
+    });
+
     testWidgets('sélectionner un tag restreint la liste', (tester) async {
       await pumpVault(tester);
 
