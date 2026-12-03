@@ -169,6 +169,12 @@ abstract class AppLocalizations {
   /// **'Réutilisés ({count})'**
   String filterReusedCount(int count);
 
+  /// No description provided for @reusedGroup.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count, plural, =1{Mot de passe partagé par 1 entrée} other{Mot de passe partagé par {count} entrées}}'**
+  String reusedGroup(int count);
+
   /// No description provided for @filterTag.
   ///
   /// In fr, this message translates to:
@@ -348,6 +354,12 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Sombre'**
   String get themeDark;
+
+  /// No description provided for @themeAmoled.
+  ///
+  /// In fr, this message translates to:
+  /// **'Sombre AMOLED'**
+  String get themeAmoled;
 
   /// No description provided for @language.
   ///
@@ -672,12 +684,6 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Auteur'**
   String get author;
-
-  /// No description provided for @footer.
-  ///
-  /// In fr, this message translates to:
-  /// **'100 % PQC · offline-first · GPL-3.0'**
-  String get footer;
 
   /// No description provided for @typeWeb.
   ///
@@ -1722,6 +1728,12 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Se reconnecter'**
   String get syncReconnect;
+
+  /// No description provided for @syncNeedReconnect.
+  ///
+  /// In fr, this message translates to:
+  /// **'reconnexion requise'**
+  String get syncNeedReconnect;
 
   /// No description provided for @syncReconnectHint.
   ///

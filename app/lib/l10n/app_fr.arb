@@ -15,6 +15,8 @@
   "filterReused": "Réutilisés",
   "filterReusedCount": "Réutilisés ({count})",
   "@filterReusedCount": { "placeholders": { "count": { "type": "int" } } },
+  "reusedGroup": "{count, plural, =1{Mot de passe partagé par 1 entrée} other{Mot de passe partagé par {count} entrées}}",
+  "@reusedGroup": { "placeholders": { "count": { "type": "int" } } },
   "filterTag": "Tag",
   "filterType": "Filtrer par type",
   "filterTypeAll": "Tous les types",
@@ -47,6 +49,7 @@
   "themeSystem": "Système",
   "themeLight": "Clair",
   "themeDark": "Sombre",
+  "themeAmoled": "Sombre AMOLED",
   "language": "Langue",
   "languageSystem": "Système",
   "languageFrench": "Français",
@@ -114,7 +117,6 @@
   "importError": "Fichier illisible : {detail}",
   "@importError": { "placeholders": { "detail": {} } },
   "author": "Auteur",
-  "footer": "100 % PQC · offline-first · GPL-3.0",
 
   "typeWeb": "Web",
   "typeCard": "Carte",
@@ -307,6 +309,7 @@
   "syncSessionExpired":
       "Session expirée — reconnectez-vous depuis les réglages.",
   "syncReconnect": "Se reconnecter",
+  "syncNeedReconnect": "reconnexion requise",
   "syncReconnectHint": "La session a expiré. Saisissez votre mot de passe pour vous reconnecter.",
   "syncDeleteAccount": "Supprimer le compte",
   "syncDeleteAccountHint": "Supprime le compte et le coffre stocké sur le serveur.",

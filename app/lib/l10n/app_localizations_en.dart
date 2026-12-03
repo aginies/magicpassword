@@ -52,6 +52,17 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String reusedGroup(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Password shared by $count entries',
+      one: 'Password shared by 1 entry',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get filterTag => 'Tag';
 
   @override
@@ -142,6 +153,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get themeDark => 'Dark';
+
+  @override
+  String get themeAmoled => 'AMOLED dark';
 
   @override
   String get language => 'Language';
@@ -366,9 +380,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get author => 'Author';
-
-  @override
-  String get footer => '100% PQC · offline-first · GPL-3.0';
 
   @override
   String get typeWeb => 'Web';
@@ -941,6 +952,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get syncReconnect => 'Reconnect';
+
+  @override
+  String get syncNeedReconnect => 'need to reconnect';
 
   @override
   String get syncReconnectHint =>

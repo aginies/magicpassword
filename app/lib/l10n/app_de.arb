@@ -15,6 +15,8 @@
   "filterReused": "Wiederverwendet",
   "filterReusedCount": "Wiederverwendet ({count})",
   "@filterReusedCount": { "placeholders": { "count": { "type": "int" } } },
+  "reusedGroup": "{count, plural, =1{Passwort von 1 Eintrag geteilt} other{Passwort von {count} Einträgen geteilt}}",
+  "@reusedGroup": { "placeholders": { "count": { "type": "int" } } },
   "filterTag": "Tag",
   "filterType": "Nach Typ filtern",
   "filterTypeAll": "Alle Typen",
@@ -46,6 +48,7 @@
   "themeSystem": "System",
   "themeLight": "Hell",
   "themeDark": "Dunkel",
+  "themeAmoled": "AMOLED-Dunkel",
   "language": "Sprache",
   "languageSystem": "System",
   "languageFrench": "Français",
@@ -100,7 +103,6 @@
   "importDone": "{count, plural, =1{1 Eintrag importiert} other{{count} Einträge importiert}}",
   "importError": "Datei unlesbar: {detail}",
   "author": "Autor",
-  "footer": "100 % PQC · offline-first · GPL-3.0",
 
   "typeWeb": "Web",
   "typeCard": "Karte",
@@ -291,6 +293,7 @@
   "syncSessionExpired":
       "Sitzung abgelaufen — melden Sie sich in den Einstellungen an.",
   "syncReconnect": "Wieder verbinden",
+  "syncNeedReconnect": "erneut verbinden",
   "syncReconnectHint": "Ihre Sitzung ist abgelaufen. Geben Sie Ihr Passwort ein, um sich wieder zu verbinden.",
   "syncDeleteAccount": "Konto löschen",
   "syncDeleteAccountHint": "Löscht das Konto und den auf dem Server gespeicherten Tresor.",

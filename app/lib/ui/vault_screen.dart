@@ -6,7 +6,6 @@ import '../l10n/app_localizations.dart';
 import '../state/vault_controller.dart';
 import 'entry_detail_screen.dart';
 import 'entry_edit_screen.dart';
-import 'trash_screen.dart';
 import 'widgets/entry_tile.dart';
 import 'widgets/entry_type_filter.dart';
 import 'widgets/sync_status.dart';
@@ -200,6 +199,51 @@ class _VaultScreenState extends State<VaultScreen> {
     );
   }
 
+  /// Tile d'une entrée (partagée par la liste simple et la liste groupée
+  /// « Réutilisés »).
+  Widget _buildEntryTile(Entry e, VaultController vault) {
+    return EntryTile(
+      entry: e,
+      selecting: _selecting,
+      selected: _selected.contains(e),
+      onTap: () => _selecting ? _toggleSelect(e) : _openDetail(e),
+      onLongPress: () => _onLongPress(e),
+      onFavorite: () => vault.toggleFavorite(e),
+    );
+  }
+
+  /// Liste de l'onglet « Réutilisés » : les entrées qui partagent le même mot
+  /// de passe sont rendues côte à côte sous un en-tête (« Mot de passe
+  /// partagé par N entrées »), pour voir d'un coup d'œil quelles entrées
+  /// corriger ensemble. Une entrée isolée (recherche / filtre ne laissant
+  /// qu'un membre du groupe) est rendue sans en-tête : ce n'est plus un
+  /// doublon dans la vue.
+  Widget _buildReusedList(BuildContext context, VaultController vault) {
+    // Lignes aplaties : en-tête de groupe, puis ses entrées. La liste reste
+    // paresseuse (ListView.builder) malgré les en-têtes.
+    final rows = <_ReusedRow>[
+      for (final group in vault.reusedGroups)
+        if (group.length > 1)
+          ...[
+            _ReusedHeaderRow(group.length),
+            for (final e in group) _ReusedEntryRow(e),
+          ]
+        else
+          _ReusedEntryRow(group.first),
+    ];
+
+    return ListView.builder(
+      padding: const EdgeInsets.only(bottom: 88),
+      itemCount: rows.length,
+      itemBuilder: (context, i) {
+        return switch (rows[i]) {
+          _ReusedHeaderRow(:final count) => _ReusedGroupHeader(count: count),
+          _ReusedEntryRow(:final entry) => _buildEntryTile(entry, vault),
+        };
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final vault = context.watch<VaultController>();
@@ -231,19 +275,8 @@ class _VaultScreenState extends State<VaultScreen> {
         actions: [
           const SyncNowButton(),
           const SyncStatusIndicator(),
-          // Corbeille : les entrées supprimées (restaurables). Le badge
-          // indique le nombre d'entrées en attente (masqué à zéro).
-          IconButton(
-            icon: Badge(
-              isLabelVisible: vault.trashCount > 0,
-              label: Text('${vault.trashCount}'),
-              child: const Icon(Icons.delete_outline),
-            ),
-            tooltip: l10n.trash,
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const TrashScreen()),
-            ),
-          ),
+          // La corbeille n'est plus dans la barre du haut : elle est accessible
+          // depuis les réglages (Réglages → Corbeille).
           IconButton(
             icon: const Icon(Icons.lock_outline),
             tooltip: l10n.lock,
@@ -351,31 +384,79 @@ class _VaultScreenState extends State<VaultScreen> {
                     ? const Center(child: CircularProgressIndicator())
                     : entries.isEmpty
                         ? _EmptyState(
+                            // Coffre vide : message d'accueil, quel que soit le
+                            // filtre (le défaut « Favoris » ne doit pas faire
+                            // croire à une recherche sans résultat).
                             isSearching:
-                                vault.searchQuery.isNotEmpty ||
-                                vault.typeFilter != null ||
-                                vault.tagFilter.isNotEmpty ||
-                                vault.filter != EntryFilter.all,
+                                vault.allEntries.isNotEmpty &&
+                                (vault.searchQuery.isNotEmpty ||
+                                    vault.typeFilter != null ||
+                                    vault.tagFilter.isNotEmpty ||
+                                    vault.filter != EntryFilter.all),
                           )
-                        : ListView.builder(
-                            padding: const EdgeInsets.only(bottom: 88),
-                            itemCount: entries.length,
-                            itemBuilder: (context, i) {
-                              final e = entries[i];
-                              return EntryTile(
-                                entry: e,
-                                selecting: _selecting,
-                                selected: _selected.contains(e),
-                                onTap: () => _selecting
-                                    ? _toggleSelect(e)
-                                    : _openDetail(e),
-                                onLongPress: () => _onLongPress(e),
-                                onFavorite: () => vault.toggleFavorite(e),
-                              );
-                            },
-                          ),
+                        : vault.filter == EntryFilter.reused
+                            ? _buildReusedList(context, vault)
+                            : ListView.builder(
+                                padding: const EdgeInsets.only(bottom: 88),
+                                itemCount: entries.length,
+                                itemBuilder: (context, i) =>
+                                    _buildEntryTile(entries[i], vault),
+                              ),
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Ligne de la liste « Réutilisés » : soit un en-tête de groupe, soit une
+/// entrée. Aplatie en une seule liste pour que [ListView.builder] reste
+/// paresseux.
+sealed class _ReusedRow {
+  const _ReusedRow();
+}
+
+/// En-tête annonçant un groupe d'entrées au même mot de passe.
+class _ReusedHeaderRow extends _ReusedRow {
+  const _ReusedHeaderRow(this.count);
+
+  /// Nombre d'entrées du groupe.
+  final int count;
+}
+
+/// Une entrée du groupe.
+class _ReusedEntryRow extends _ReusedRow {
+  const _ReusedEntryRow(this.entry);
+
+  final Entry entry;
+}
+
+/// En-tête visuel d'un groupe d'entrées qui partagent le même mot de passe.
+class _ReusedGroupHeader extends StatelessWidget {
+  const _ReusedGroupHeader({required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 2),
+      child: Row(
+        children: [
+          Icon(Icons.content_copy_outlined, size: 16, color: scheme.error),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              l10n.reusedGroup(count),
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                color: scheme.error,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ),
         ],
       ),
