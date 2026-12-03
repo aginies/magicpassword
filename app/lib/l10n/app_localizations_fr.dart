@@ -22,6 +22,16 @@ class AppLocalizationsFr extends AppLocalizations {
   String get newEntry => 'Nouvelle entrée';
 
   @override
+  String get addFromQr => 'Ajouter depuis un QR code 2FA';
+
+  @override
+  String get scanOtpQr => 'Scanner le QR code 2FA';
+
+  @override
+  String get otpQrInvalid =>
+      'Ce QR code n\'est pas une URI 2FA (otpauth://) valide.';
+
+  @override
   String get searchHint => 'Rechercher…';
 
   @override
@@ -172,6 +182,19 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get languageGerman => 'Deutsch';
+
+  @override
+  String get textSize => 'Taille du texte';
+
+  @override
+  String get textSizeHint =>
+      'Agrandit ou réduit tout le texte de l’app, par-dessus le réglage du système.';
+
+  @override
+  String get textSizeDecrease => 'Réduire le texte';
+
+  @override
+  String get textSizeIncrease => 'Agrandir le texte';
 
   @override
   String get security => 'Sécurité';
@@ -963,7 +986,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get syncSessionExpired =>
-      'Session expirée — reconnectez-vous depuis les réglages.';
+      'Session expirée — touchez pour vous reconnecter.';
 
   @override
   String get syncReconnect => 'Se reconnecter';
@@ -974,6 +997,42 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get syncReconnectHint =>
       'La session a expiré. Saisissez votre mot de passe pour vous reconnecter.';
+
+  @override
+  String get syncBiometric => 'Reconnexion par biométrie';
+
+  @override
+  String get syncBiometricHint =>
+      'Renouveler la session par empreinte / Face ID au lieu de ressaisir le mot de passe du compte.';
+
+  @override
+  String get syncBiometricStore => 'Mot de passe du compte';
+
+  @override
+  String get syncBiometricStoreHint =>
+      'Saisi une seule fois : il est enregistré dans le trousseau sécurisé de l\'appareil et relu après une authentification biométrique.';
+
+  @override
+  String get syncBiometricReconnect => 'Reconnecter par biométrie';
+
+  @override
+  String get syncBiometricReason =>
+      'Confirmez votre identité pour vous reconnecter au serveur';
+
+  @override
+  String get syncBiometricNoPassword =>
+      'Aucun mot de passe enregistré : saisissez-le une fois pour l\'enregistrer.';
+
+  @override
+  String get syncBiometricStale =>
+      'Le mot de passe enregistré a été refusé (il a changé depuis un autre appareil) : saisissez-le à nouveau.';
+
+  @override
+  String get syncBiometricFailed => 'Biométrie refusée.';
+
+  @override
+  String get syncBiometricStoreFailed =>
+      'Impossible d\'enregistrer le mot de passe dans le trousseau de l\'appareil.';
 
   @override
   String get syncDeleteAccount => 'Supprimer le compte';
@@ -1003,4 +1062,31 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get passwordChanged => 'Mot de passe modifié';
+
+  @override
+  String get vaultErrorMissing => 'Aucun coffre trouvé.';
+
+  @override
+  String get vaultErrorWrongPassword => 'Mot de passe incorrect.';
+
+  @override
+  String get vaultErrorCorrupt => 'Coffre corrompu.';
+
+  @override
+  String get vaultErrorCreateFailed => 'Échec de la création du coffre.';
+
+  @override
+  String get vaultErrorOpenFailed => 'Échec de l’ouverture du coffre.';
+
+  @override
+  String get vaultErrorSaveFailed => 'Échec de la sauvegarde du coffre.';
+
+  @override
+  String get vaultErrorChangePasswordFailed =>
+      'Échec du changement de mot de passe.';
+
+  @override
+  String vaultErrorWithDetail(String message, String detail) {
+    return '$message ($detail)';
+  }
 }

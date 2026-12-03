@@ -46,6 +46,7 @@ class Settings extends ChangeNotifier {
   static const _kBiometric = 'biometric_enabled';
   static const _kAutoLockMin = 'auto_lock_minutes';
   static const _kLocale = 'locale';
+  static const _kTextScale = 'text_scale';
 
   final SharedPreferences _prefs;
 
@@ -59,6 +60,12 @@ class Settings extends ChangeNotifier {
   bool _biometricEnabled = false;
   int _autoLockMinutes = 2;
   Locale? _locale;
+  double _textScale = 1;
+
+  /// Bornes et pas du réglage « Taille du texte » (1 = taille normale).
+  static const double textScaleMin = 0.8;
+  static const double textScaleMax = 1.5;
+  static const double textScaleStep = 0.1;
 
   /// Thème sélectionné (liste unique : système / clair / sombre / AMOLED).
   AppThemeMode get theme => _theme;
@@ -74,11 +81,31 @@ class Settings extends ChangeNotifier {
   /// Langue choisie ; `null` = suivre la langue du système.
   Locale? get locale => _locale;
 
+  /// Facteur de taille du texte appliqué à **toute** l'app (1 = normal).
+  ///
+  /// Multiplie la mise à l'échelle du système au lieu de la remplacer : un
+  /// utilisateur qui a déjà agrandi la police d'Android garde son réglage.
+  double get textScale => _textScale;
+
+  /// Pourcentage affiché dans les réglages (`100` pour [textScale] = 1).
+  int get textScalePercent => (_textScale * 100).round();
+
+  /// Encore de la marge pour agrandir / réduire ?
+  bool get canIncreaseTextScale => _textScale < textScaleMax;
+  bool get canDecreaseTextScale => _textScale > textScaleMin;
+
+  /// Pas suivant en agrandissant (borné à [textScaleMax]).
+  void increaseTextScale() => textScale = _textScale + textScaleStep;
+
+  /// Pas suivant en réduisant (borné à [textScaleMin]).
+  void decreaseTextScale() => textScale = _textScale - textScaleStep;
+
   /// Délai d'auto-verrouillage.
   Duration get autoLockDuration => Duration(minutes: _autoLockMinutes);
 
   /// Options proposées pour l'auto-verrouillage (minutes).
-  static const List<int> autoLockOptions = [1, 2, 5, 10, 0];
+  /// Options proposées pour l'auto-verrouillage (minutes). 0 = jamais.
+  static const List<int> autoLockOptions = [1, 2, 5, 10, 30, 60, 0];
 
   /// 0 = jamais.
   bool get autoLockNever => _autoLockMinutes == 0;
@@ -98,6 +125,10 @@ class Settings extends ChangeNotifier {
   }
 
   set autoLockMinutes(int value) {
+    // Seules les options proposées sont acceptées : une valeur hors liste
+    // ferait lever une assertion au `DropdownButton` des réglages (« no item
+    // with value »). Les prefs sont nettoyées au chargement de leur côté.
+    if (!autoLockOptions.contains(value)) return;
     if (_autoLockMinutes == value) return;
     _autoLockMinutes = value;
     _prefs.setInt(_kAutoLockMin, value);
@@ -112,6 +143,19 @@ class Settings extends ChangeNotifier {
     } else {
       _prefs.setString(_kLocale, value.languageCode);
     }
+    notifyListeners();
+  }
+
+  /// Fixe le facteur de taille du texte, borné et arrondi au pas
+  /// [textScaleStep] (évite les `1.0000000000000002` après plusieurs pas).
+  set textScale(double value) {
+    final steps = (value / textScaleStep).round();
+    final clamped = (steps * textScaleStep).clamp(textScaleMin, textScaleMax);
+    // `clamp` renvoie `num` : on repasse en `double`.
+    final scale = (clamped as num).toDouble();
+    if (scale == _textScale) return;
+    _textScale = scale;
+    _prefs.setDouble(_kTextScale, _textScale);
     notifyListeners();
   }
 
@@ -144,8 +188,18 @@ class Settings extends ChangeNotifier {
     }
     _prefs.remove(_kAmoled);
     _biometricEnabled = _prefs.getBool(_kBiometric) ?? false;
-    _autoLockMinutes = _prefs.getInt(_kAutoLockMin) ?? 2;
+    // Valeur hors liste (réglage d'une version future ou prefs corrompues) :
+    // le `DropdownButton` du réglage exigerait une entrée existante, on
+    // retombe sur le défaut plutôt que de planter à l'ouverture des réglages.
+    final autoLock = _prefs.getInt(_kAutoLockMin) ?? 2;
+    _autoLockMinutes = autoLockOptions.contains(autoLock) ? autoLock : 2;
     final lang = _prefs.getString(_kLocale);
     _locale = (lang == null || lang.isEmpty) ? null : Locale(lang);
+    // Valeur inconnue ou corrompue (réglage d'une version future) : on
+    // retombe sur la taille normale plutôt que sur une échelle absurde.
+    final scale = _prefs.getDouble(_kTextScale) ?? 1;
+    _textScale = scale.isFinite && scale >= textScaleMin && scale <= textScaleMax
+        ? scale
+        : 1;
   }
 }

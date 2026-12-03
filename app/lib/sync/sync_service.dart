@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'sync_client.dart';
+import 'sync_credentials.dart';
 
 /// Orchestration de la synchronisation (offline-first, « la plus récente
 /// gagne »).
@@ -33,12 +34,20 @@ import 'sync_client.dart';
 /// ⚠️ Le jeton de session est stocké en clair dans SharedPreferences pour la
 /// simplicité du MVP. En production, le passer dans `flutter_secure_storage`
 /// (le mot de passe maître n'est JAMAIS stocké : E2E).
+///
+/// Seule exception au « aucun mot de passe stocké » : le mot de passe du
+/// **compte de sync** (qui ne déchiffre rien, il ne sert qu'à obtenir un jeton)
+/// est mémorisé dans le keystore de la plateforme quand l'utilisateur active la
+/// reconnexion par biométrie — voir [SyncCredentials] et
+/// [reconnectWithStoredPassword].
 class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   SyncService({
     required this._vaultPath,
     required this._prefs,
     SyncClient Function(String serverUrl)? clientFactory,
-  }) : _clientFactory = clientFactory ?? _defaultClientFactory;
+    SyncCredentials? credentials,
+  }) : _clientFactory = clientFactory ?? _defaultClientFactory,
+       _credentials = credentials ?? SyncCredentials();
 
   static SyncClient _defaultClientFactory(String url) => SyncClient(url);
 
@@ -61,10 +70,15 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   // sync quand il faut saisir le mot de passe maître).
   static const _kAutoSync = 'sync.autoSync';
   static const _kAutoSyncInterval = 'sync.autoSyncInterval';
+  // Reconnexion par biométrie : le mot de passe du compte est mémorisé dans le
+  // keystore (voir [SyncCredentials]) et relu après une authentification
+  // biométrique. Désactivé par défaut (rien n'est stocké sans accord).
+  static const _kBiometricReconnect = 'sync.biometricReconnect';
 
   final String _vaultPath;
   final SharedPreferences _prefs;
   final SyncClient Function(String serverUrl) _clientFactory;
+  final SyncCredentials _credentials;
 
   /// Callback appelé quand un pull a **remplacé le fichier local** par une
   /// version serveur plus récente. L'app s'en sert pour recharger le coffre
@@ -301,6 +315,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
       await _prefs.setString(_kServerUrl, serverUrl);
       await _prefs.setString(_kEmail, email);
       await _prefs.setString(_kToken, token);
+      await _rememberPassword(password);
       _error = null;
       _serverNewer = false;
       notifyListeners();
@@ -328,19 +343,26 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   /// Se reconnecte (login) avec le serveur + email déjà configurés, en
   /// fournissant le mot de passe. Utilisé quand la session a expiré (l'app
   /// garde la config mais a perdu le jeton).
+  ///
+  /// **Sans voile modal** ([blocking]) : la reconnexion est toujours pilotée
+  /// par un dialogue (barre supérieure ou réglages) qui affiche déjà son
+  /// propre indicateur et bloque les interactions. Superposer le voile plein
+  /// écran ne donnait aucun retour de plus et, en thème AMOLED, assombrissait
+  /// toute l'app derrière le scrim du dialogue jusqu'à un écran noir.
   Future<void> reconnect(String password) async {
     final url = serverUrl;
     final email = this.email;
     if (url == null || url.isEmpty || email == null || email.isEmpty) {
       throw SyncException('sync non configuré');
     }
-    _setBusy(true, blocking: true);
+    _setBusy(true);
     try {
       final client = _clientFactory(url);
       final token = await client.login(email, password);
       _client = client;
       _token = token;
       await _prefs.setString(_kToken, token);
+      await _rememberPassword(password);
       _error = null;
       _serverNewer = false;
       notifyListeners();
@@ -353,9 +375,94 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     }
     // Reconnexion réussie : récupérer le coffre serveur plus récent, ou
     // pousser le coffre local si le serveur n'en a pas de plus récent.
-    final pulled = await pullIfNeeded();
+    // Non bloquant, pour la même raison que le login (le dialogue porte le
+    // retour visuel).
+    final pulled = await pullIfNeeded(blocking: false);
     if (!pulled) await pushLocalVault();
     _syncAutoSyncTimer();
+  }
+
+  // --- reconnexion par biométrie -----------------------------------------
+
+  /// Reconnexion par biométrie activée (réglage persisté).
+  ///
+  /// Ne gouverne que la **mémorisation** du mot de passe du compte : la
+  /// lecture est toujours conditionnée par une authentification biométrique
+  /// côté UI, jamais par un simple appel. Désactivé par défaut.
+  bool get biometricReconnect => _prefs.getBool(_kBiometricReconnect) ?? false;
+
+  set biometricReconnect(bool value) {
+    if (biometricReconnect == value) return;
+    _prefs.setBool(_kBiometricReconnect, value);
+    notifyListeners();
+  }
+
+  /// Un mot de passe est-il mémorisé pour le compte courant ?
+  ///
+  /// Faux si la sync n'est pas configurée, si rien n'a été enregistré, ou si
+  /// l'entrée concerne un autre serveur / e-mail.
+  Future<bool> get hasStoredPassword async {
+    final url = serverUrl;
+    final mail = email;
+    if (url == null || url.isEmpty || mail == null || mail.isEmpty) {
+      return false;
+    }
+    return await _credentials.read(serverUrl: url, email: mail) != null;
+  }
+
+  /// Mémorise [password] pour le compte courant (action de réglage explicite :
+  /// l'utilisateur vient de le saisir pour la biométrie).
+  Future<void> rememberPassword(String password) async {
+    final url = serverUrl;
+    final mail = email;
+    if (url == null || url.isEmpty || mail == null || mail.isEmpty) {
+      throw SyncException('sync non configuré');
+    }
+    await _credentials.save(serverUrl: url, email: mail, password: password);
+  }
+
+  /// Oublie le mot de passe mémorisé (biométrie désactivée, déconnexion).
+  Future<void> forgetStoredPassword() => _credentials.clear();
+
+  /// Se reconnecte avec le mot de passe mémorisé, **déjà** débloqué par une
+  /// authentification biométrique côté UI.
+  ///
+  /// Renvoie `false` si aucun mot de passe n'est mémorisé pour ce compte (à
+  /// l'appelant de demander la saisie). Laisse remonter [SyncException] en cas
+  /// d'échec ; si le serveur refuse le mot de passe mémorisé (401 : il a changé
+  /// depuis un autre appareil), le secret est oublié avant de relancer — sinon
+  /// la même empreinte redonnerait la même erreur indéfiniment.
+  Future<bool> reconnectWithStoredPassword() async {
+    final url = serverUrl;
+    final mail = email;
+    if (url == null || url.isEmpty || mail == null || mail.isEmpty) {
+      return false;
+    }
+    final stored = await _credentials.read(serverUrl: url, email: mail);
+    if (stored == null) return false;
+    try {
+      await reconnect(stored);
+    } on SyncAuthException {
+      await _credentials.clear();
+      rethrow;
+    }
+    return true;
+  }
+
+  /// Mémorise [password] si la reconnexion biométrique est activée, l'oublie
+  /// sinon. Best effort : un keystore indisponible ne doit pas faire échouer une
+  /// connexion ou un changement de mot de passe déjà accepté par le serveur.
+  Future<void> _rememberPassword(String password) async {
+    try {
+      if (!biometricReconnect) {
+        await _credentials.clear();
+        return;
+      }
+      await rememberPassword(password);
+    } catch (_) {
+      // Ignoré (y compris les `Error` du plugin : binding absent en test) : la
+      // biométrie ne proposera simplement pas de reconnexion.
+    }
   }
 
   /// Change le mot de passe du compte sur le serveur. Exige le mot de passe
@@ -373,6 +480,10 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     _setBusy(true, blocking: true);
     try {
       await client.changePassword(token, currentPassword, newPassword);
+      // Le mot de passe mémorisé pour la biométrie vient d'être remplacé :
+      // sans cette mise à jour, la prochaine reconnexion par empreinte
+      // échouerait (mot de passe périmé) et le secret serait effacé.
+      await _rememberPassword(newPassword);
       _error = null;
       notifyListeners();
     } on SyncException catch (e) {
@@ -401,6 +512,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   /// demande que le mot de passe.
   Future<void> disconnect() async {
     await _clearSession();
+    await _credentials.clear();
     await _prefs.remove(_kServerUrl);
     await _prefs.remove(_kEmail);
     await _prefs.remove(_kVersion);

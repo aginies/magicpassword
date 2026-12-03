@@ -3,10 +3,10 @@ import 'dart:convert';
 import 'package:magicpassword_core/magicpassword_core.dart';
 import 'package:test/test.dart';
 
-/// Tests du CSV des navigateurs : parsing (RFC 4180), détection de format,
-/// normalisation, dédoublonnage interne et export.
+/// Browser CSV tests: parsing (RFC 4180), format detection, normalisation,
+/// internal de-duplication and export.
 ///
-/// Aucun mot de passe réel : tout est synthétique.
+/// No real password: everything is synthetic.
 
 void main() {
   group('parsePasswordCsv — Chrome', () {
@@ -14,7 +14,7 @@ void main() {
         'GitHub,https://github.com,aginies,S3cr3t!,compte perso\r\n'
         'Example,example.com,alice,hunter2,\r\n';
 
-    test('lit les lignes et détecte le format', () {
+    test('reads the rows and detects the format', () {
       final result = parsePasswordCsv(chrome);
       expect(result.format, PasswordCsvFormat.chrome);
       expect(result.entries, hasLength(2));
@@ -27,33 +27,33 @@ void main() {
       expect(gh.notes, 'compte perso');
     });
 
-    test('ajoute https:// à une URL sans schéma', () {
+    test('prepends https:// to a URL without a scheme', () {
       final result = parsePasswordCsv(chrome);
       expect(result.entries[1].url, 'https://example.com');
     });
 
-    test('repli du titre sur l’hôte (sans www.)', () {
+    test('title falls back to the host (without www.)', () {
       const csv = 'name,url,username,password,note\r\n'
           ',https://www.example.org/login,bob,pw,\r\n';
       final result = parsePasswordCsv(csv);
       expect(result.entries.single.title, 'example.org');
     });
 
-    test('saute les passkeys mais garde les entrées de notes seules', () {
+    test('skips passkeys but keeps note-only entries', () {
       const csv = 'name,url,username,password,note\r\n'
           'Passkey,https://example.com,alice,,\r\n'
           'Note seule,https://example.com,alice,,pense-bête\r\n'
           'Ok,https://example.com,alice,pw,\r\n';
       final result = parsePasswordCsv(csv);
-      // La passkey (ni mdp, ni note, ni champ) est sautée ; l’entrée de note
-      // et celle avec mot de passe sont conservées.
+      // The passkey (no password, no note, no field) is skipped; the note
+      // entry and the one with a password are kept.
       expect(result.entries, hasLength(2));
       expect(result.entries.map((e) => e.title), containsAll(['Note seule', 'Ok']));
       expect(result.skipped, 1);
       expect(result.warnings.join(), contains('1 row(s) without password'));
     });
 
-    test('dédoublonne à l’intérieur du fichier', () {
+    test('de-duplicates inside the file', () {
       const csv = 'name,url,username,password,note\r\n'
           'A,https://example.com,alice,pw,\r\n'
           'A bis,https://www.example.com,Alice,pw,\r\n'
@@ -63,18 +63,18 @@ void main() {
       expect(result.warnings.join(), contains('1 duplicate row(s)'));
     });
 
-    test('ne trim pas le mot de passe, trime le reste', () {
+    test('does not trim the password, trims the rest', () {
       const csv = 'name,url,username,password,note\r\n'
           '  Titre  , https://example.com , alice , pw  ,\r\n';
       final result = parsePasswordCsv(csv);
       final entry = result.entries.single;
       expect(entry.title, 'Titre');
       expect(entry.username, 'alice');
-      // Espaces significatifs : tels quels, ni en tête ni en fin.
+      // Significant spaces: kept as is, not trimmed.
       expect(entry.password, ' pw  ');
     });
 
-    test('accepte un séparateur point-virgule', () {
+    test('accepts a semicolon separator', () {
       const csv = 'name;url;username;password;note\r\n'
           'A;https://example.com;alice;pw;\r\n';
       final result = parsePasswordCsv(csv);
@@ -82,13 +82,13 @@ void main() {
       expect(result.entries.single.password, 'pw');
     });
 
-    test('tolère le BOM UTF-8 et les fins de ligne CR', () {
+    test('tolerates the UTF-8 BOM and CR line endings', () {
       const csv = '\uFEFFname,url,username,password,note\r'
           'A,https://example.com,alice,pw,\r';
       expect(parsePasswordCsv(csv).entries.single.title, 'A');
     });
 
-    test('gère les champs entre guillemets (virgule, guillemet, saut de ligne)',
+    test('handles quoted fields (comma, quote, newline)',
         () {
       const csv = 'name,url,username,password,note\r\n'
           '"A, Inc.","https://example.com","alice","p""w,\nx","ligne 1\nligne 2"\r\n';
@@ -98,7 +98,7 @@ void main() {
       expect(entry.notes, 'ligne 1\nligne 2');
     });
 
-    test('conserve les colonnes inconnues en champs personnalisés', () {
+    test('keeps unknown columns as custom fields', () {
       const csv = 'name,url,username,password,custom1\r\n'
           'A,https://example.com,alice,pw,valeur\r\n';
       final entry = parsePasswordCsv(csv).entries.single;
@@ -106,7 +106,7 @@ void main() {
     });
   });
 
-  group('parsePasswordCsv — autres navigateurs', () {
+  group('parsePasswordCsv — other browsers', () {
     test('Firefox', () {
       const csv = '"url","username","password","httpRealm","formActionOrigin",'
           '"guid","timeCreated","timeLastUsed","timePasswordChanged"\r\n'
@@ -118,7 +118,7 @@ void main() {
       final entry = result.entries.single;
       expect(entry.username, 'alice');
       expect(entry.title, 'example.com');
-      // Métadonnées du navigateur ignorées, pas transformées en champs.
+      // Browser metadata ignored, not turned into fields.
       expect(entry.customFields, isEmpty);
     });
 
@@ -150,7 +150,7 @@ void main() {
       expect(result.entries.single.title, 'Example');
     });
 
-    test('URL android:// (export Chrome Android) conservée', () {
+    test('android:// URL (Chrome Android export) preserved', () {
       const csv = 'name,url,username,password,note\n'
           'App,android://abc%3D@com.example.app,alice,pw,\n';
       final entry = parsePasswordCsv(csv).entries.single;
@@ -158,29 +158,29 @@ void main() {
     });
   });
 
-  group('parsePasswordCsv — erreurs', () {
-    test('fichier vide', () {
+  group('parsePasswordCsv — errors', () {
+    test('empty file', () {
       expect(() => parsePasswordCsv('   '), throwsA(isA<CsvFormatException>()));
     });
 
-    test('sans colonne mot de passe', () {
+    test('no password column', () {
       expect(
         () => parsePasswordCsv('name,url,username\nA,https://x,alice\n'),
         throwsA(isA<CsvFormatException>()),
       );
     });
 
-    test('en-tête inconnu mais minimal → format générique', () {
+    test('unknown but minimal header → generic format', () {
       const csv = 'site,account,secret\n'
           'A,alice,pw\n';
-      // « secret » n'est pas un alias connu : refus explicite plutôt qu'un
-      // import muet avec des mots de passe vides.
+      // "secret" is not a known alias: explicit refusal rather than a silent
+      // import with empty passwords.
       expect(() => parsePasswordCsv(csv), throwsA(isA<CsvFormatException>()));
     });
   });
 
   group('exportPasswordCsv', () {
-    test('aller-retour fidèle', () {
+    test('faithful round-trip', () {
       const entries = [
         ImportedEntry(
           title: 'A, Inc.',
@@ -200,33 +200,33 @@ void main() {
       expect(csv.split('\n').first, 'name,url,username,password,note');
 
       final back = parsePasswordCsv(csv);
-      // Tout est écrit : aucune ligne perdue en silence, y compris sans mdp.
+      // Everything is written: no row silently lost, even without a password.
       expect(back.total, 2);
       final a = back.entries.firstWhere((e) => e.title == 'A, Inc.');
       expect(a.password, 'p"w,1');
       expect(a.notes, 'ligne 1\nligne 2');
-      // La ligne sans mot de passe est bien dans le fichier ; c'est le parseur
-      // qui la compte comme ignorée (rien à remplir dans un navigateur).
+      // The row without a password is in the file; the parser is what counts
+      // it as skipped (nothing to fill in a browser).
       expect(csv, contains('Sans mot de passe'));
       expect(back.skipped, 1);
     });
 
-    test('n’omet aucune entrée qu’on lui donne', () {
+    test('omits none of the entries it is given', () {
       final entries = [
         for (var i = 0; i < 25; i++)
           ImportedEntry(
-            title: 'Entrée $i',
+            title: 'Entry $i',
             url: 'https://example$i.com',
             username: 'user$i',
             password: i.isEven ? 'pw$i' : '',
           ),
       ];
       final csv = exportPasswordCsv(entries);
-      // 1 en-tête + 25 lignes de données.
+      // 1 header + 25 data rows.
       expect(csv.trimRight().split('\n'), hasLength(26));
     });
 
-    test('reporte OTP et champs personnalisés dans la note', () {
+    test('reports OTP and custom fields in the note', () {
       const entry = ImportedEntry(
         title: 'A',
         url: 'https://example.com',
@@ -240,7 +240,7 @@ void main() {
       expect(csv, contains('série: 42'));
     });
 
-    test('neutralise l’injection de formules (DDE) à l’export et roundtrip fidèle', () {
+    test('neutralises formula injection (DDE) on export, faithful round-trip', () {
       const entry = ImportedEntry(
         title: '=cmd|\'/C calc\'!A0',
         url: 'https://example.com',
@@ -249,13 +249,13 @@ void main() {
         notes: '@malicious',
       );
       final csv = exportPasswordCsv([entry]);
-      // Les formules sont neutralisées par une apostrophe
+      // Formulas are neutralised with a leading apostrophe
       expect(csv, contains("'=cmd|'/C calc'!A0"));
       expect(csv, contains("'+alice"));
       expect(csv, contains("'-secret"));
       expect(csv, contains("'@malicious"));
 
-      // Ré-import : l'apostrophe de garde est retirée, les données sont fidèles
+      // Re-import: the guard apostrophe is removed, the data is faithful
       final back = parsePasswordCsv(csv);
       expect(back.entries.single.title, '=cmd|\'/C calc\'!A0');
       expect(back.entries.single.username, '+alice');
@@ -275,7 +275,7 @@ void main() {
           entryType: entryType,
         );
 
-    test('repli web par défaut', () {
+    test('web fallback by default', () {
       expect(detectEntryType(e()), EntryType.web);
     });
 
@@ -283,22 +283,22 @@ void main() {
       expect(detectEntryType(e(url: 'android://com.example.app')), EntryType.other);
     });
 
-    test('type explicite de la source prime', () {
+    test('explicit type from the source wins', () {
       expect(detectEntryType(e(url: 'postgres://db', entryType: 'identity')), EntryType.identity);
     });
 
-    test('ligne type: dans la note (export MagicPassword)', () {
+    test('type: line in the note (MagicPassword export)', () {
       expect(
         detectEntryType(e(notes: 'IBAN: FR76…\ntype: bankAccount')),
         EntryType.bankAccount,
       );
     });
 
-    test('ligne type: inconnue ignorée', () {
+    test('unknown type: line ignored', () {
       expect(detectEntryType(e(notes: 'type: credit card')), EntryType.web);
     });
 
-    test('schémas de bases de données', () {
+    test('database schemes', () {
       for (final url in [
         'postgres://app@db:5432/shop',
         'mysql://admin@db:3306/prod',
@@ -313,21 +313,21 @@ void main() {
       }
     });
 
-    test('champs carte dans la note', () {
+    test('card fields in the note', () {
       expect(
         detectEntryType(e(notes: 'cardName: Alice\ncardNumber: 4111 1111 1111 1111')),
         EntryType.card,
       );
     });
 
-    test('champs identité dans la note', () {
+    test('identity fields in the note', () {
       expect(
         detectEntryType(e(notes: 'fullName: Alice\ncity: Paris')),
         EntryType.identity,
       );
     });
 
-    test('clé API : champ dédié ou ligne apiKey: de la note', () {
+    test('API key: dedicated field or apiKey: line in the note', () {
       ImportedEntry apiKeyEntry({String url = '', String notes = ''}) =>
           ImportedEntry(
             title: 'T',
@@ -338,15 +338,15 @@ void main() {
             apiKey: 'sk-123',
           );
 
-      // Sans URL : c'est une clé API, pas une entrée « autre ».
+      // Without a URL: it is an API key, not an "other" entry.
       expect(detectEntryType(apiKeyEntry()), EntryType.apiKey);
       expect(
         detectEntryType(apiKeyEntry(url: 'https://api.example.com')),
         EntryType.apiKey,
       );
-      // Ligne `apiKey:` encore dans la note (source non extraite).
+      // `apiKey:` line still in the note (source not extracted).
       expect(detectEntryType(e(notes: 'apiKey: sk-123')), EntryType.apiKey);
-      // Un serveur qui porte aussi une clé API reste un serveur.
+      // A server that also carries an API key stays a server.
       expect(
         detectEntryType(
           ImportedEntry(
@@ -359,7 +359,7 @@ void main() {
         ),
         EntryType.server,
       );
-      // Une carte reste une carte.
+      // A card stays a card.
       expect(
         detectEntryType(
           ImportedEntry(
@@ -375,14 +375,14 @@ void main() {
       );
     });
 
-    test('carte prime sur identité (les deux présents)', () {
+    test('card wins over identity (both present)', () {
       expect(
         detectEntryType(e(notes: 'cardNumber: 4111\nfullName: Alice')),
         EntryType.card,
       );
     });
 
-    test('serveur : schémas et hôte IP', () {
+    test('server: schemes and IP host', () {
       expect(detectEntryType(e(url: 'ssh://deploy@192.168.1.10')), EntryType.server);
       expect(detectEntryType(e(url: 'sftp://backup@198.51.100.20')), EntryType.server);
       expect(detectEntryType(e(url: 'https://10.0.0.5:8443/admin')), EntryType.server);
@@ -390,7 +390,7 @@ void main() {
       expect(detectEntryType(e(url: 'https://[2001:db8::1]')), EntryType.server);
     });
 
-    test('hôte IP perd face à la note type: explicite', () {
+    test('IP host loses to an explicit type: note', () {
       expect(
         detectEntryType(e(url: 'https://10.0.0.5', notes: 'type: web')),
         EntryType.web,
@@ -399,20 +399,20 @@ void main() {
   });
 
   group('stripTypeNoteLines', () {
-    test('retire les lignes type: connues, conserve les autres', () {
+    test('removes known type: lines, keeps the others', () {
       expect(
         stripTypeNoteLines('IBAN: FR76…\ntype: bankAccount\ntype: credit card'),
         'IBAN: FR76…\ntype: credit card',
       );
     });
 
-    test('note sans ligne type: inchangée', () {
+    test('note without a type: line left unchanged', () {
       expect(stripTypeNoteLines('simple note'), 'simple note');
     });
   });
 
-  group('colonne type Bitwarden', () {
-    test('mappe login/card/identity/secure_note', () {
+  group('Bitwarden type column', () {
+    test('maps login/card/identity/secure_note', () {
       final csv = 'folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n'
           'C,false,card,Visa,,{},{},,alice,4111,\n'
           'I,false,identity,Identité,,{},{},,bob,pw,\n'
@@ -426,14 +426,14 @@ void main() {
       expect(detectEntryType(result.entries[0]), EntryType.card);
     });
 
-    test('colonne type absente → entryType vide', () {
+    test('missing type column → empty entryType', () {
       final result = parsePasswordCsv('name,url,username,password,note\nA,https://a.com,u,p,');
       expect(result.entries[0].entryType, isEmpty);
     });
   });
 
-  group('export → import (aller-retour du type)', () {
-    test('un type non web survit au round-trip', () {
+  group('export → import (type round-trip)', () {
+    test('a non-web type survives the round-trip', () {
       for (final type in [EntryType.server, EntryType.database, EntryType.bankAccount, EntryType.card, EntryType.identity]) {
         final csv = exportPasswordCsv([ImportedEntry(
           title: 'T',
@@ -443,13 +443,13 @@ void main() {
           entryType: type.name,
         )]);
         final reparsed = parsePasswordCsv(csv);
-        expect(reparsed.entries.single.entryType, isEmpty, reason: 'pas de colonne type dans le format Chrome');
+        expect(reparsed.entries.single.entryType, isEmpty, reason: 'no type column in the Chrome format');
         expect(detectEntryType(reparsed.entries.single), type, reason: type.name);
         expect(stripTypeNoteLines(reparsed.entries.single.notes), isEmpty);
       }
     });
 
-    test('un type web ne produit pas de ligne type:', () {
+    test('a web type produces no type: line', () {
       final csv = exportPasswordCsv(const [
         ImportedEntry(title: 'T', url: 'https://x.com', username: 'u', password: 'p', entryType: 'web'),
       ]);
@@ -457,8 +457,8 @@ void main() {
     });
   });
 
-  group('clé API (champ dédié, voyage dans la note)', () {
-    test('l’import extrait apiKey: de la note et la retire', () {
+  group('API key (dedicated field, travels in the note)', () {
+    test('import extracts apiKey: from the note and removes it', () {
       const csv = 'name,url,username,password,note\r\n'
           'OpenAI,https://openai.com,aginies,sk-abc123,"ma note\napiKey: sk-abc123"\r\n';
       final result = parsePasswordCsv(csv);
@@ -467,7 +467,7 @@ void main() {
       expect(e.notes, 'ma note');
     });
 
-    test('une entrée qui n’a qu’une clé API (pas de mdp) n’est pas sautée', () {
+    test('an entry with only an API key (no password) is not skipped', () {
       const csv = 'name,url,username,password,note\r\n'
           'freenewsapi,https://freenewsapi.com,,,apiKey: fd851dbe\r\n'
           'passkey,https://example.com,alice,,\r\n';
@@ -478,7 +478,7 @@ void main() {
       expect(result.entries.single.password, isEmpty);
     });
 
-    test('aller-retour : la clé API survit à export → import', () {
+    test('round-trip: the API key survives export → import', () {
       final csv = exportPasswordCsv([
         ImportedEntry(
           title: 'Gemini',
@@ -495,7 +495,7 @@ void main() {
       expect(e.notes, isEmpty);
     });
 
-    test('deux entrées même hôte/utilisateur, clé API distincte : pas de doublon', () {
+    test('two entries, same host/user, distinct API key: no duplicate', () {
       const csv = 'name,url,username,password,note\r\n'
           'A,https://x.com,u,,apiKey: k1\r\n'
           'B,https://x.com,u,,apiKey: k2\r\n';
@@ -504,8 +504,8 @@ void main() {
     });
   });
 
-  group('TOTP (champ 2FA, voyage dans la note au format Chrome)', () {
-    test('l’import extrait otpauth: de la note et la retire', () {
+  group('TOTP (2FA field, travels in the note in the Chrome format)', () {
+    test('import extracts otpauth: from the note and removes it', () {
       const uri = 'otpauth://totp/SUSE%3Aaginies?secret=ABC123&issuer=SUSE';
       const csv = 'name,url,username,password,note\r\n'
           'SUSE,https://suse.com,aginies,pw,"ma note\notpauth: $uri"\r\n';
@@ -515,7 +515,7 @@ void main() {
       expect(e.notes, 'ma note');
     });
 
-    test('une entrée qui n’a qu’un TOTP (pas de mdp) n’est pas sautée', () {
+    test('an entry with only a TOTP (no password) is not skipped', () {
       const uri = 'otpauth://totp/X?secret=ABC123';
       const csv = 'name,url,username,password,note\r\n'
           'TOTP suse,,,,otpauth: $uri\r\n';
@@ -525,7 +525,7 @@ void main() {
       expect(result.entries.single.otpAuth, uri);
     });
 
-    test('aller-retour : l’URI TOTP survit à export → import', () {
+    test('round-trip: the TOTP URI survives export → import', () {
       const uri = 'otpauth://totp/Y?secret=DEF456';
       final csv = exportPasswordCsv([
         ImportedEntry(
@@ -541,7 +541,7 @@ void main() {
       expect(reparsed.entries.single.otpAuth, uri);
     });
 
-    test('la colonne TOTP dédiée (Safari) reste prioritaire sur la note', () {
+    test('the dedicated TOTP column (Safari) wins over the note', () {
       const uriCol = 'otpauth://totp/Col?secret=COL1';
       const uriNote = 'otpauth://totp/Note?secret=NOTE1';
       const csv = 'Title,URL,Username,Password,Notes,otpauth\r\n'
@@ -551,12 +551,12 @@ void main() {
     });
   });
 
-  group('passkey (attributs KPEX_PASSKEY_*, voyagent dans la note)', () {
+  group('passkey (KPEX_PASSKEY_* attributes, travel in the note)', () {
     const pem = '-----BEGIN PRIVATE KEY-----\n'
         'MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7\n'
         '-----END PRIVATE KEY-----';
 
-    test('l’import extrait les lignes passkeyXxx: (format MagicPassword)',
+    test('import extracts the passkeyXxx: lines (MagicPassword format)',
         () {
       final csv = 'name,url,username,password,note\r\n'
           'Example,https://example.com,alice,,"ma note\n'
@@ -572,11 +572,11 @@ void main() {
       expect(e.passkeyCredentialId, 'Y3JlZC1pZA');
       expect(e.passkeyUserHandle, 'dXNlci1oYW5kbGU');
       expect(e.passkeyPrivateKeyPem, pem);
-      // Les lignes consommées ne restent pas dans la note.
+      // Consumed lines do not stay in the note.
       expect(e.notes, 'ma note');
     });
 
-    test('l’import extrait les lignes KPEX_PASSKEY_* (convention KeePassXC)',
+    test('import extracts the KPEX_PASSKEY_* lines (KeePassXC convention)',
         () {
       const csv = 'name,url,username,password,note\r\n'
           'Example,https://example.com,alice,,"KPEX_PASSKEY_RELYING_PARTY: example.com\n'
@@ -592,12 +592,12 @@ void main() {
       expect(e.passkeyUsername, 'alice@example.com');
       expect(e.passkeyCredentialId, 'Y3JlZC1pZA');
       expect(e.passkeyUserHandle, 'dXNlci1oYW5kbGU');
-      // Le PEM multiligne est capturé entier, jusqu'à la ligne de fin.
+      // The multiline PEM is captured whole, down to the end marker.
       expect(e.passkeyPrivateKeyPem, pem);
       expect(e.notes, isEmpty);
     });
 
-    test('une entrée qui n’a qu’un passkey (pas de mdp) n’est pas sautée',
+    test('an entry with only a passkey (no password) is not skipped',
         () {
       const csv = 'name,url,username,password,note\r\n'
           'Example,https://example.com,alice,,passkeyCredentialId: Y3JlZC1pZA\r\n'
@@ -609,7 +609,7 @@ void main() {
       expect(result.skipped, 1);
     });
 
-    test('aller-retour : les attributs survivent à export → import', () {
+    test('round-trip: the attributes survive export → import', () {
       final csv = exportPasswordCsv([ImportedEntry(
         title: 'Example',
         url: 'https://example.com',
@@ -621,7 +621,7 @@ void main() {
         passkeyUserHandle: 'dXNlci1oYW5kbGU',
         passkeyPrivateKeyPem: pem,
       )]);
-      // La clé privée PEM (multiligne) est encodée en base64 sur une ligne.
+      // The PEM private key (multiline) is base64-encoded on one line.
       expect(csv, contains('passkeyPrivateKeyPem: '
           '${base64Encode(utf8.encode(pem))}'));
       final reparsed = parsePasswordCsv(csv);
@@ -634,7 +634,7 @@ void main() {
       expect(e.notes, isEmpty);
     });
 
-    test('deux passkeys du même compte : pas de doublon', () {
+    test('two passkeys of the same account: no duplicate', () {
       const csv = 'name,url,username,password,note\r\n'
           'A,https://x.com,u,,passkeyCredentialId: cred1\r\n'
           'B,https://x.com,u,,passkeyCredentialId: cred2\r\n';
@@ -642,7 +642,7 @@ void main() {
       expect(result.entries, hasLength(2));
     });
 
-    test('un passkey et un mot de passe du même compte : pas de doublon',
+    test('a passkey and a password of the same account: no duplicate',
         () {
       const csv = 'name,url,username,password,note\r\n'
           'Mdp,https://x.com,u,pw,\r\n'
@@ -651,32 +651,32 @@ void main() {
       expect(result.entries, hasLength(2));
     });
 
-    test('extractPasskeyFromNotes : note sans passkey inchangée', () {
+    test('extractPasskeyFromNotes: note without a passkey left unchanged', () {
       final r = extractPasskeyFromNotes('simple note\ncardNumber: 4111');
       expect(r.hasData, isFalse);
       expect(r.notes, 'simple note\ncardNumber: 4111');
     });
 
-    test('extractPasskeyFromNotes : la première ligne gagne, les autres sont consommées', () {
+    test('extractPasskeyFromNotes: first line wins, the others are consumed', () {
       final r = extractPasskeyFromNotes(
         'passkeyRelyingParty: a.com\npasskeyRelyingParty: b.com',
       );
       expect(r.relyingParty, 'a.com');
-      // Comme pour apiKey:/otpauth:, toutes les lignes reconnues sont
-      // retirées de la note (la première valeur gagne).
+      // Like apiKey:/otpauth:, every recognised line is removed from the note
+      // (the first value wins).
       expect(r.notes, isEmpty);
     });
   });
 
   group('matchKeyOf', () {
-    test('ignore www., la casse, le port et le chemin', () {
+    test('ignores www., case, port and path', () {
       expect(
         matchKeyOf(url: 'https://www.Example.com:8443/login', username: ' Alice '),
         matchKeyOf(url: 'example.com', username: 'alice'),
       );
     });
 
-    test('clé vide sans URL ni utilisateur', () {
+    test('empty key without URL or user', () {
       expect(matchKeyOf(url: '', username: '  '), isEmpty);
     });
   });

@@ -121,6 +121,24 @@ abstract class AppLocalizations {
   /// **'Nouvelle entrée'**
   String get newEntry;
 
+  /// No description provided for @addFromQr.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ajouter depuis un QR code 2FA'**
+  String get addFromQr;
+
+  /// No description provided for @scanOtpQr.
+  ///
+  /// In fr, this message translates to:
+  /// **'Scanner le QR code 2FA'**
+  String get scanOtpQr;
+
+  /// No description provided for @otpQrInvalid.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ce QR code n\'est pas une URI 2FA (otpauth://) valide.'**
+  String get otpQrInvalid;
+
   /// No description provided for @searchHint.
   ///
   /// In fr, this message translates to:
@@ -390,6 +408,30 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Deutsch'**
   String get languageGerman;
+
+  /// No description provided for @textSize.
+  ///
+  /// In fr, this message translates to:
+  /// **'Taille du texte'**
+  String get textSize;
+
+  /// No description provided for @textSizeHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Agrandit ou réduit tout le texte de l’app, par-dessus le réglage du système.'**
+  String get textSizeHint;
+
+  /// No description provided for @textSizeDecrease.
+  ///
+  /// In fr, this message translates to:
+  /// **'Réduire le texte'**
+  String get textSizeDecrease;
+
+  /// No description provided for @textSizeIncrease.
+  ///
+  /// In fr, this message translates to:
+  /// **'Agrandir le texte'**
+  String get textSizeIncrease;
 
   /// No description provided for @security.
   ///
@@ -1720,7 +1762,7 @@ abstract class AppLocalizations {
   /// No description provided for @syncSessionExpired.
   ///
   /// In fr, this message translates to:
-  /// **'Session expirée — reconnectez-vous depuis les réglages.'**
+  /// **'Session expirée — touchez pour vous reconnecter.'**
   String get syncSessionExpired;
 
   /// No description provided for @syncReconnect.
@@ -1740,6 +1782,66 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'La session a expiré. Saisissez votre mot de passe pour vous reconnecter.'**
   String get syncReconnectHint;
+
+  /// No description provided for @syncBiometric.
+  ///
+  /// In fr, this message translates to:
+  /// **'Reconnexion par biométrie'**
+  String get syncBiometric;
+
+  /// No description provided for @syncBiometricHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Renouveler la session par empreinte / Face ID au lieu de ressaisir le mot de passe du compte.'**
+  String get syncBiometricHint;
+
+  /// No description provided for @syncBiometricStore.
+  ///
+  /// In fr, this message translates to:
+  /// **'Mot de passe du compte'**
+  String get syncBiometricStore;
+
+  /// No description provided for @syncBiometricStoreHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Saisi une seule fois : il est enregistré dans le trousseau sécurisé de l\'appareil et relu après une authentification biométrique.'**
+  String get syncBiometricStoreHint;
+
+  /// No description provided for @syncBiometricReconnect.
+  ///
+  /// In fr, this message translates to:
+  /// **'Reconnecter par biométrie'**
+  String get syncBiometricReconnect;
+
+  /// No description provided for @syncBiometricReason.
+  ///
+  /// In fr, this message translates to:
+  /// **'Confirmez votre identité pour vous reconnecter au serveur'**
+  String get syncBiometricReason;
+
+  /// No description provided for @syncBiometricNoPassword.
+  ///
+  /// In fr, this message translates to:
+  /// **'Aucun mot de passe enregistré : saisissez-le une fois pour l\'enregistrer.'**
+  String get syncBiometricNoPassword;
+
+  /// No description provided for @syncBiometricStale.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le mot de passe enregistré a été refusé (il a changé depuis un autre appareil) : saisissez-le à nouveau.'**
+  String get syncBiometricStale;
+
+  /// No description provided for @syncBiometricFailed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Biométrie refusée.'**
+  String get syncBiometricFailed;
+
+  /// No description provided for @syncBiometricStoreFailed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Impossible d\'enregistrer le mot de passe dans le trousseau de l\'appareil.'**
+  String get syncBiometricStoreFailed;
 
   /// No description provided for @syncDeleteAccount.
   ///
@@ -1794,6 +1896,54 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Mot de passe modifié'**
   String get passwordChanged;
+
+  /// No description provided for @vaultErrorMissing.
+  ///
+  /// In fr, this message translates to:
+  /// **'Aucun coffre trouvé.'**
+  String get vaultErrorMissing;
+
+  /// No description provided for @vaultErrorWrongPassword.
+  ///
+  /// In fr, this message translates to:
+  /// **'Mot de passe incorrect.'**
+  String get vaultErrorWrongPassword;
+
+  /// No description provided for @vaultErrorCorrupt.
+  ///
+  /// In fr, this message translates to:
+  /// **'Coffre corrompu.'**
+  String get vaultErrorCorrupt;
+
+  /// No description provided for @vaultErrorCreateFailed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Échec de la création du coffre.'**
+  String get vaultErrorCreateFailed;
+
+  /// No description provided for @vaultErrorOpenFailed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Échec de l’ouverture du coffre.'**
+  String get vaultErrorOpenFailed;
+
+  /// No description provided for @vaultErrorSaveFailed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Échec de la sauvegarde du coffre.'**
+  String get vaultErrorSaveFailed;
+
+  /// No description provided for @vaultErrorChangePasswordFailed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Échec du changement de mot de passe.'**
+  String get vaultErrorChangePasswordFailed;
+
+  /// No description provided for @vaultErrorWithDetail.
+  ///
+  /// In fr, this message translates to:
+  /// **'{message} ({detail})'**
+  String vaultErrorWithDetail(String message, String detail);
 }
 
 class _AppLocalizationsDelegate

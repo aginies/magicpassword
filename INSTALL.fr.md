@@ -81,7 +81,7 @@ contient tous les comptes et tous les coffres chiffrés.
 Dans l'app (*Réglages → compte de sync*), saisir l'URL du serveur
 (`http://<hôte>:8888`, ou l'URL HTTPS derrière le proxy), puis s'enregistrer.
 
-## 2. App (Android, Linux)
+## 2. App (Android, Linux, Windows)
 
 ```sh
 ./build.sh linux    # bundle desktop
@@ -95,6 +95,15 @@ Dans l'app (*Réglages → compte de sync*), saisir l'URL du serveur
   - `app/build/app/outputs/flutter-apk/app-release.apk` — installation directe
     (`adb install` ou copie sur le téléphone) ;
   - `app/build/app/outputs/bundle/release/app-release.aab` — pour le store.
+- **Windows** : `magicpassword-<tag>-windows-x64.zip` depuis la Release GitHub.
+  Le décompresser où l'on veut et lancer `magicpassword.exe` ; pas d'installeur,
+  rien à installer avant. Pour le construire soi-même :
+  `flutter build windows --release` dans `app/`, sur une machine Windows avec
+  Visual Studio 2022 et la charge de travail *Développement desktop en C++* —
+  `build.sh` n'a pas de cible `windows`, le job CI `app-windows`
+  (`.github/workflows/dart.yml`) est la référence. Sortie :
+  `app/build/windows/x64/runner/Release/`, garder le `.exe`, les DLL et `data/`
+  ensemble.
 
 > **Déverrouillage biométrique sur Linux** : deux paquets d'exécution sont
 > nécessaires, en plus des dépendances de build ci-dessus : `fprintd` (démon
@@ -140,7 +149,25 @@ Paquets store :
 ```sh
 npm run package:chrome   # → dist-artifacts/magicpassword-<ver>-chrome.zip
 npm run package:firefox  # → dist-artifacts/magicpassword-<ver>-firefox.xpi
+npm run package:source   # → dist-artifacts/magicpassword-<ver>-extension-source.tar.gz
+npm run package          # les trois
 ```
+
+Depuis la racine du dépôt, les mêmes paquets s'obtiennent avec une cible
+chacune :
+
+```sh
+./build.sh extension         # dist/ + .zip Chrome + .xpi Firefox + archive source
+./build.sh chrome            # .zip Chrome seul
+./build.sh firefox           # .xpi Firefox seul
+./build.sh extension-source  # archive source propre seule
+```
+
+L'archive source est le fichier à remettre à un store qui relit le code
+(addons.mozilla.org, par exemple) : le paquet livré est minifié, donc illisible.
+Elle contient les sources, le lockfile et un `SOURCE.txt` avec la recette de
+reconstruction (`npm ci && npm run build:chrome`) — sans `node_modules/` ni
+`dist/`.
 
 ### Utiliser l'extension
 

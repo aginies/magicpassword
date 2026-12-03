@@ -2,12 +2,13 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
-import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:magicpassword_core/magicpassword_core.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../l10n/app_localizations.dart';
+import '../platform/camera.dart';
+import '../platform/secure_clipboard.dart';
+import 'widgets/qr_scanner_screen.dart';
 import 'widgets/section_title.dart';
 
 enum _ShareMode { send, receive }
@@ -123,18 +124,35 @@ class _ShareScreenState extends State<ShareScreen> {
     }
   }
 
-  // Scanner un QR (caméra) — indisponible sur web.
+  // Scanner un QR (caméra) — seulement là où `mobile_scanner` existe
+  // (Android / iOS), voir [hasCamera].
   Future<void> _scanQr(String title) async {
-    if (kIsWeb) return;
+    if (!hasCamera) return;
     final result = await Navigator.of(context).push<String>(
-      MaterialPageRoute(builder: (_) => _ScannerScreen(title: title)),
+      MaterialPageRoute(builder: (_) => QrScannerScreen(title: title)),
     );
     if (!mounted || result == null) return;
     _handleQrContent(result);
   }
 
-  void _copy(String text) =>
-      Clipboard.setData(ClipboardData(text: text));
+  /// Copie [text] comme un secret ordinaire.
+  ///
+  /// Ce que l'on copie ici est toujours du secret — le QR scellé contient le
+  /// secret chiffré, et le second bouton le secret déchiffré — donc on passe
+  /// par [SecureClipboard] : effacement automatique (60 s) et purge au
+  /// verrouillage, comme partout ailleurs dans l'app. Un `Clipboard.setData`
+  /// direct laisserait le payload en clair indéfiniment.
+  Future<void> _copy(String text, String label) async {
+    await SecureClipboard.copySecret(text);
+    if (!mounted) return;
+    final l10n = AppLocalizations.of(context);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(l10n.copied(label)),
+        duration: const Duration(seconds: 1),
+      ),
+    );
+  }
 
   // Génère l'identité de réception (une fois).
   void _ensureIdentity() {
@@ -243,7 +261,7 @@ class _ShareScreenState extends State<ShareScreen> {
         ..add(const SizedBox(height: 8))
         ..add(
           TextButton.icon(
-            onPressed: () => _copy(b64),
+            onPressed: () => _copy(b64, l10n.shareSealedQr),
             icon: const Icon(Icons.copy),
             label: Text(l10n.copy),
           ),
@@ -299,7 +317,8 @@ class _ShareScreenState extends State<ShareScreen> {
                   IconButton(
                     tooltip: l10n.copy,
                     icon: const Icon(Icons.copy),
-                    onPressed: () => _copy(_received!),
+                    onPressed: () =>
+                        _copy(_received!, l10n.shareReceivedSecret),
                   ),
                 ],
               ),
@@ -381,13 +400,13 @@ class _ScanOrPasteState extends State<_ScanOrPaste> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (!kIsWeb)
+        if (hasCamera)
           FilledButton.icon(
             onPressed: widget.onScan,
             icon: const Icon(Icons.qr_code_scanner),
             label: Text(widget.scanLabel),
           ),
-        if (!kIsWeb) const SizedBox(height: 8),
+        if (hasCamera) const SizedBox(height: 8),
         ExpansionTile(
           tilePadding: const EdgeInsets.symmetric(horizontal: 12),
           title: Text(widget.pasteLabel),
@@ -452,55 +471,6 @@ class _ErrorBanner extends StatelessWidget {
             onPressed: onDismiss,
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// Écran caméra (mobile_scanner) : renvoie le contenu du premier QR détecté.
-class _ScannerScreen extends StatefulWidget {
-  const _ScannerScreen({required this.title});
-  final String title;
-
-  @override
-  State<_ScannerScreen> createState() => _ScannerScreenState();
-}
-
-class _ScannerScreenState extends State<_ScannerScreen> {
-  late final MobileScannerController _controller;
-  bool _done = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = MobileScannerController();
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(widget.title)),
-      body: MobileScanner(
-        controller: _controller,
-        onDetect: (capture) {
-          if (_done) return;
-          final raw =
-              capture.barcodes.isNotEmpty ? capture.barcodes.first.rawValue : null;
-          if (raw != null && raw.isNotEmpty) {
-            _done = true;
-            Navigator.of(context).pop(raw);
-          }
-        },
-        onDetectError: (e, st) {
-          // Caméra indisponible / refusée : on laisse l'utilisateur fermer
-          // l'écran et utiliser le repli « Coller ».
-        },
       ),
     );
   }

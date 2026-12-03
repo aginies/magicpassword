@@ -12,10 +12,11 @@ import 'package:magicpassword/l10n/app_localizations.dart';
 import 'package:magicpassword/l10n/delegates.dart';
 import 'package:magicpassword/sync/sync_client.dart';
 import 'package:magicpassword/sync/sync_service.dart';
+import 'package:magicpassword/ui/theme.dart';
 import 'package:magicpassword/ui/widgets/sync_progress.dart';
 
-/// Enfant avec état : [last] garde une référence au State courant pour
-/// détecter un démontage/remontage (nouvelle instance = état perdu).
+/// Stateful child: [last] keeps a reference to the current State, to detect an
+/// unmount/remount (a new instance means the state was lost).
 class _Probe extends StatefulWidget {
   const _Probe();
 
@@ -48,24 +49,22 @@ class _ProbeState extends State<_Probe> {
   }
 }
 
-/// Régression : quand le voile de sync bloquant apparaît/disparaît, l'enfant
-/// doit rester au même endroit dans l'arbre. Avant la correction,
-/// [SyncProgressGate] retournait `child` tel quel (sans voile) ou `child`
-/// dans un Stack (avec voile) : le basculement changeait la position de
-/// l'élément, Flutter démonterait/remonterait tout le sous-arbre — perdant
-/// le Navigateur, les routes poussées (détail/édition) et les contrôleurs
-/// de texte (la recherche apparaissait « vide » alors que la liste restait
-/// filtrée, le query vivant dans le VaultController).
+/// Regression: when the blocking sync veil appears/disappears, the child must
+/// stay at the same place in the tree. Before the fix, [SyncProgressGate]
+/// returned `child` as is (no veil) or `child` inside a Stack (with a veil):
+/// switching changed the position of the element, and Flutter unmounted and
+/// remounted the whole subtree — losing the Navigator, the pushed routes
+/// (detail/edit) and the text controllers (the search box appeared "empty"
+/// while the list stayed filtered, the query living in the VaultController).
 void main() {
-  testWidgets('le voile de sync ne détruit pas l\'état des enfants', (
+  testWidgets('the sync veil does not destroy the children state', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
 
-    // Le login reste en attente tant que [loginGate] n'est pas complété :
-    // on peut ainsi maintenir isSyncBlocking à true, puis le faire basculer
-    // à false (échec 401).
+    // The login stays pending until [loginGate] is completed: this keeps
+    // isSyncBlocking at true, then flips it to false (401 failure).
     final loginGate = Completer<http.Response>();
     final sync = SyncService(
       vaultPath: '${Directory.systemTemp.path}/gate-test-vault.mpv',
@@ -101,22 +100,71 @@ void main() {
     expect(firstState!.count, 1);
     expect(find.text('Synchronisation en cours…'), findsNothing);
 
-    // Un sync bloquant démarre (login en attente) : le voile apparaît.
+    // A blocking sync starts (login pending): the veil appears.
     final connect = sync.connect('http://127.0.0.1:1', 'a@b.c', 'pw');
     await tester.pump();
     expect(sync.isSyncBlocking, isTrue);
     expect(find.text('Synchronisation en cours…'), findsOneWidget);
-    // L'état de l'enfant est préservé pendant le voile.
+    // The child state is preserved while the veil is up.
     expect(_ProbeState.last, same(firstState));
 
-    // Le sync se termine (échec 401) : le voile disparaît.
+    // The sync ends (401 failure): the veil disappears.
     loginGate.complete(http.Response('{"error":"invalid credentials"}', 401));
     await expectLater(connect, throwsA(isA<SyncAuthException>()));
     await tester.pump();
     expect(sync.isSyncBlocking, isFalse);
     expect(find.text('Synchronisation en cours…'), findsNothing);
-    // L'enfant est le même (pas de remontage) et son état est intact.
+    // The child is the same one (no remount) and its state is intact.
     expect(_ProbeState.last, same(firstState));
     expect(find.text('count: 1'), findsOneWidget);
+  });
+
+  // AMOLED theme: the veil card was painted with the theme's default colour
+  // (#0A0A0A, elevation 0) on a black background itself darkened by the
+  // barrier → invisible panel, hence a "black screen" during a blocking sync.
+  // The card must keep an explicit, readable surface.
+  testWidgets('the veil stays visible in the AMOLED theme', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final loginGate = Completer<http.Response>();
+    final sync = SyncService(
+      vaultPath: '${Directory.systemTemp.path}/gate-amoled-vault.mpv',
+      prefs: prefs,
+      clientFactory: (url) => SyncClient(
+        url,
+        httpClient: MockClient((request) async {
+          if (request.url.path == '/api/login') {
+            return loginGate.future;
+          }
+          return http.Response('{"error":"not found"}', 404);
+        }),
+      ),
+    );
+    addTearDown(sync.dispose);
+
+    final theme = AppTheme.dark(amoled: true);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: theme,
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('fr'),
+        home: ChangeNotifierProvider<SyncService>.value(
+          value: sync,
+          child: const SyncProgressGate(child: _Probe()),
+        ),
+      ),
+    );
+
+    final connect = sync.connect('http://127.0.0.1:1', 'a@b.c', 'pw');
+    await tester.pump();
+    expect(find.text('Synchronisation en cours…'), findsOneWidget);
+    final card = tester.widget<Card>(find.byType(Card));
+    expect(card.color, theme.colorScheme.surfaceContainerHigh);
+    expect(card.color, isNot(theme.colorScheme.surface));
+
+    loginGate.complete(http.Response('{"error":"invalid credentials"}', 401));
+    await expectLater(connect, throwsA(isA<SyncAuthException>()));
+    await tester.pump();
   });
 }

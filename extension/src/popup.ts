@@ -391,6 +391,10 @@ function makeCopyBtn(value: string, label: string, icon: SVGElement, isSecret = 
 // ─── Vues ────────────────────────────────────────────────────────────────────
 
 function showLocked(): void {
+  // En-tête orange : le coffre est verrouillé, il faut ressaisir le mot de
+  // passe maître. Le HTML part déjà avec `body.locked` (pas de clignotement
+  // bleu avant le premier `refresh()`).
+  document.body.classList.add('locked');
   lockedView.hidden = false;
   unlockedView.hidden = true;
   lockBtn.hidden = true;
@@ -402,6 +406,8 @@ function showLocked(): void {
 }
 
 function showUnlocked(name: string): void {
+  // En-tête bleu nuit : état normal, coffre ouvert.
+  document.body.classList.remove('locked');
   lockedView.hidden = true;
   unlockedView.hidden = false;
   lockBtn.hidden = false;

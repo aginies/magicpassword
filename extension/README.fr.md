@@ -256,12 +256,38 @@ rejette en warning les clés de l'autre : Firefox refuse la permission Chrome
 ```bash
 npm run package:chrome   # → dist-artifacts/magicpassword-<ver>-chrome.zip
 npm run package:firefox  # → dist-artifacts/magicpassword-<ver>-firefox.xpi (web-ext build)
-npm run package          # les deux
+npm run package:source   # → dist-artifacts/magicpassword-<ver>-extension-source.tar.gz
+npm run package          # les trois
 npm run lint:firefox     # web-ext lint dist (validation du manifeste AMO)
 ```
 
 Les packages sont générés en mode production (sans sourcemaps) et versionnés
 depuis le `manifest.json`. `dist-artifacts/` est ignoré par git.
+
+Depuis la racine du dépôt, `./build.sh chrome`, `./build.sh firefox` et
+`./build.sh extension-source` enrobent ces trois scripts (et
+`./build.sh extension` fait le build + les trois paquets).
+
+#### Archive source (`package:source`)
+
+Le paquet livré est minifié par esbuild : un store qui relit le code ne peut pas
+le lire. `npm run package:source` produit l'archive à joindre à une publication —
+addons.mozilla.org en particulier :
+
+```
+dist-artifacts/magicpassword-<ver>-extension-source.tar.gz
+└── magicpassword-<ver>/     manifest.json, package.json, package-lock.json,
+                             esbuild.config.mjs, tsconfig*.json, *.html,
+                             src/, scripts/, _locales/, icons/, test/,
+                             README*.md, LICENSE, SOURCE.txt
+```
+
+`scripts/source-tarball.mjs` copie une **liste blanche** — jamais `node_modules/`,
+`dist/`, `dist-artifacts/` ou `.git/` (revérifié après la copie, qui se fait dans
+un dossier temporaire : l'arbre de travail n'est jamais modifié). `SOURCE.txt`
+rappelle la recette de reconstruction (`npm ci && npm run build:chrome`) et la
+version de Node. `icons/` et `src/argon2-wasm-b64.ts` sont des *entrées* du
+build, donc inclus.
 
 ## Charger l'extension (mode développeur)
 

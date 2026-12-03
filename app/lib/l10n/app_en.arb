@@ -4,6 +4,9 @@
   "appName": "MagicPassword",
   "vault": "Vault",
   "newEntry": "New entry",
+  "addFromQr": "Add from a 2FA QR code",
+  "scanOtpQr": "Scan the 2FA QR code",
+  "otpQrInvalid": "This QR code is not a valid 2FA URI (otpauth://).",
   "searchHint": "Search…",
   "filterAll": "All",
   "filterAllCount": "All ({count})",
@@ -54,6 +57,10 @@
   "languageFrench": "Français",
   "languageEnglish": "English",
   "languageGerman": "Deutsch",
+  "textSize": "Text size",
+  "textSizeHint": "Enlarges or shrinks all text in the app, on top of the system setting.",
+  "textSizeDecrease": "Smaller text",
+  "textSizeIncrease": "Larger text",
   "security": "Security",
   "biometric": "Biometric",
   "biometricHint": "Unlock with fingerprint / Face ID",
@@ -291,10 +298,20 @@
   "syncServerUnreachable": "Server unreachable",
   "syncOffline": "Offline",
   "syncSessionExpired":
-      "Session expired — sign in again from settings.",
+      "Session expired — tap to reconnect.",
   "syncReconnect": "Reconnect",
   "syncNeedReconnect": "need to reconnect",
   "syncReconnectHint": "Your session has expired. Enter your password to reconnect.",
+  "syncBiometric": "Reconnect with biometrics",
+  "syncBiometricHint": "Renew the session with fingerprint / Face ID instead of typing the account password again.",
+  "syncBiometricStore": "Account password",
+  "syncBiometricStoreHint": "Entered once: it is kept in the device secure keystore and read back after a biometric check.",
+  "syncBiometricReconnect": "Reconnect with biometrics",
+  "syncBiometricReason": "Confirm your identity to reconnect to the server",
+  "syncBiometricNoPassword": "No password stored yet: type it once to store it.",
+  "syncBiometricStale": "The stored password was refused (it changed on another device): type it again.",
+  "syncBiometricFailed": "Biometrics refused.",
+  "syncBiometricStoreFailed": "Could not store the password in the device keystore.",
   "syncDeleteAccount": "Delete account",
   "syncDeleteAccountHint": "Deletes the account and the vault stored on the server.",
   "syncDeleteAccountConfirm": "Permanently delete the account and the vault stored on the server? This action cannot be undone.",
@@ -303,5 +320,21 @@
   "changePasswordHint": "Change the vault master password",
   "newPassword": "New password",
   "confirmNewPassword": "Confirm new password",
-  "passwordChanged": "Password changed"
+
+  "passwordChanged": "Password changed",
+
+  "vaultErrorMissing": "No vault found.",
+  "vaultErrorWrongPassword": "Incorrect master password.",
+  "vaultErrorCorrupt": "Corrupted vault.",
+  "vaultErrorCreateFailed": "Vault creation failed.",
+  "vaultErrorOpenFailed": "Vault opening failed.",
+  "vaultErrorSaveFailed": "Vault saving failed.",
+  "vaultErrorChangePasswordFailed": "Changing the master password failed.",
+  "vaultErrorWithDetail": "{message} ({detail})",
+  "@vaultErrorWithDetail": {
+    "placeholders": {
+      "message": { "type": "String" },
+      "detail": { "type": "String" }
+    }
+  }
 }

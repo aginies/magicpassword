@@ -79,7 +79,7 @@ holds every account and every encrypted vault.
 In the app (*Settings → sync account*), enter the server URL
 (`http://<host>:8888`, or the HTTPS URL behind the proxy), then register.
 
-## 2. App (Android, Linux)
+## 2. App (Android, Linux, Windows)
 
 ```sh
 ./build.sh linux    # desktop bundle
@@ -93,6 +93,14 @@ In the app (*Settings → sync account*), enter the server URL
   - `app/build/app/outputs/flutter-apk/app-release.apk` — direct install
     (`adb install` or copy to the phone);
   - `app/build/app/outputs/bundle/release/app-release.aab` — for the store.
+- **Windows**: `magicpassword-<tag>-windows-x64.zip` from the GitHub Release.
+  Unzip it anywhere and run `magicpassword.exe`; no installer, and nothing to
+  install first. To build it yourself, run `flutter build windows --release` in
+  `app/` on a Windows machine with Visual Studio 2022 and the *Desktop
+  development with C++* workload — `build.sh` has no `windows` target, the CI
+  job `app-windows` (`.github/workflows/dart.yml`) is the reference build.
+  Output: `app/build/windows/x64/runner/Release/`, keep the `.exe`, the DLLs
+  and `data/` together.
 
 > **Biometric unlock on Linux** needs two runtime packages, beyond the build
 > deps above: `fprintd` (fingerprint daemon + `fprintd-enroll`) and a Secret
@@ -134,7 +142,23 @@ Store packages:
 ```sh
 npm run package:chrome   # → dist-artifacts/magicpassword-<ver>-chrome.zip
 npm run package:firefox  # → dist-artifacts/magicpassword-<ver>-firefox.xpi
+npm run package:source   # → dist-artifacts/magicpassword-<ver>-extension-source.tar.gz
+npm run package          # all three
 ```
+
+From the repository root the same three packages are one target each:
+
+```sh
+./build.sh extension         # dist/ + Chrome .zip + Firefox .xpi + source tarball
+./build.sh chrome            # Chrome .zip only
+./build.sh firefox           # Firefox .xpi only
+./build.sh extension-source  # clean source tarball only
+```
+
+The source tarball is the archive to hand to a store that reviews code
+(addons.mozilla.org, for one): the shipped bundle is minified, so it cannot be
+read. It carries the sources, the lockfile and a `SOURCE.txt` with the rebuild
+recipe (`npm ci && npm run build:chrome`) — no `node_modules/`, no `dist/`.
 
 ### Using the extension
 

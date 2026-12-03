@@ -10,11 +10,18 @@ import 'widgets/strength_meter.dart';
 
 /// Écran de création ou modification d'une entrée.
 ///
-/// [entry] null = création ; sinon modification.
+/// [entry] null = création ; sinon modification. En création, [draft] permet
+/// d'arriver avec un formulaire prérempli (ajout depuis un QR code 2FA, voir
+/// `draftFromOtpAuthUri`).
 class EntryEditScreen extends StatefulWidget {
-  const EntryEditScreen({super.key, this.entry});
+  const EntryEditScreen({super.key, this.entry, this.draft})
+    : assert(
+        entry == null || draft == null,
+        'un brouillon ne s\'applique qu\'à la création',
+      );
 
   final Entry? entry;
+  final EntryDraft? draft;
 
   @override
   State<EntryEditScreen> createState() => _EntryEditScreenState();
@@ -47,7 +54,7 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
     super.initState();
     if (_isEditing) {
       _draft = EntryDraft.fromEntry(widget.entry!);
-      _passwordCtrl.text = _draft.password;
+      _passwordCtrl.text = _draft[EntryField.password];
       // Type persisté prioritaire, sinon détection par champs (voir
       // `Entry.resolvedType` dans le cœur : même règle que le filtre de la liste).
       _type = widget.entry!.resolvedType;
@@ -55,8 +62,12 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
         _custom.add(_CustomField(key: e.key, value: e.value));
       }
     } else {
-      _draft = EntryDraft();
-      _type = EntryType.web;
+      // Création : brouillon vierge, ou prérempli (QR 2FA). Le type vient du
+      // brouillon s'il en impose un, sinon « web ».
+      _draft = widget.draft ?? EntryDraft();
+      _passwordCtrl.text = _draft[EntryField.password];
+      _type =
+          EntryType.tryParse(_draft[EntryField.entryType]) ?? EntryType.web;
     }
   }
 
@@ -76,7 +87,7 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
     );
     final pw = gen.generate();
     _passwordCtrl.text = pw;
-    _draft.password = pw;
+    _draft[EntryField.password] = pw;
     setState(() => _showGenOptions = true);
   }
 
@@ -101,7 +112,7 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
         for (final f in _custom)
           if (f.key.trim().isNotEmpty) f.key.trim(): f.value,
       };
-      _draft.entryType = _type.toStorage();
+      _draft[EntryField.entryType] = _type.toStorage();
       if (_isEditing) {
         await vault.updateEntry(widget.entry!, _draft);
       } else {
@@ -161,14 +172,14 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
 
             // Titre
             TextFormField(
-              initialValue: _draft.title,
+              initialValue: _draft[EntryField.title],
               decoration: InputDecoration(
                 labelText: l10n.titleField,
                 prefixIcon: const Icon(Icons.title),
               ),
               validator: (v) =>
                   (v == null || v.trim().isEmpty) ? l10n.required : null,
-              onChanged: (v) => _draft.title = v,
+              onChanged: (v) => _draft[EntryField.title] = v,
             ),
             const SizedBox(height: 12),
 
@@ -180,28 +191,28 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
               if (_type == EntryType.apiKey) ...[
                 _SecretField(
                   label: l10n.apiKey,
-                  value: _draft.apiKey,
+                  value: _draft[EntryField.apiKey],
                   icon: Icons.key,
-                  onChanged: (v) => _draft.apiKey = v,
+                  onChanged: (v) => _draft[EntryField.apiKey] = v,
                 ),
                 const SizedBox(height: 12),
               ],
               TextFormField(
-                initialValue: _draft.url,
+                initialValue: _draft[EntryField.url],
                 decoration: InputDecoration(
                   labelText: l10n.urlField,
                   prefixIcon: const Icon(Icons.language),
                 ),
-                onChanged: (v) => _draft.url = v,
+                onChanged: (v) => _draft[EntryField.url] = v,
               ),
               const SizedBox(height: 12),
               TextFormField(
-                initialValue: _draft.username,
+                initialValue: _draft[EntryField.username],
                 decoration: InputDecoration(
                   labelText: l10n.usernameField,
                   prefixIcon: const Icon(Icons.person),
                 ),
-                onChanged: (v) => _draft.username = v,
+                onChanged: (v) => _draft[EntryField.username] = v,
               ),
               const SizedBox(height: 12),
               // Mot de passe + générateur + mètre
@@ -210,7 +221,7 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
                 showPassword: _showPassword,
                 showOptions: _showGenOptions,
                 onToggle: () => setState(() => _showPassword = !_showPassword),
-                onChanged: (v) => _draft.password = v,
+                onChanged: (v) => _draft[EntryField.password] = v,
                 generate: _generatePassword,
                 length: _genLength,
                 onLength: (v) => setState(() => _genLength = v),
@@ -230,9 +241,9 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
               if (_type != EntryType.apiKey) ...[
                 _SecretField(
                   label: l10n.apiKey,
-                  value: _draft.apiKey,
+                  value: _draft[EntryField.apiKey],
                   icon: Icons.api,
-                  onChanged: (v) => _draft.apiKey = v,
+                  onChanged: (v) => _draft[EntryField.apiKey] = v,
                 ),
               ],
             ],
@@ -242,32 +253,12 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
             if (_type == EntryType.card) ...[
               SectionTitle(l10n.cardSection),
               _fieldColumn([
-                _field(
-                  l10n.cardName,
-                  _draft.cardName,
-                  (v) => _draft.cardName = v,
-                ),
-                _field(
-                  l10n.cardNumber,
-                  _draft.cardNumber,
-                  (v) => _draft.cardNumber = v,
-                ),
-                _field(
-                  l10n.cardExpiry,
-                  _draft.cardExpirationDate,
-                  (v) => _draft.cardExpirationDate = v,
-                ),
-                _field(l10n.cardCvv, _draft.cardCVV, (v) => _draft.cardCVV = v),
-                _field(
-                  l10n.cardBank,
-                  _draft.cardBank,
-                  (v) => _draft.cardBank = v,
-                ),
-                _field(
-                  l10n.cardType,
-                  _draft.cardType,
-                  (v) => _draft.cardType = v,
-                ),
+                _field(l10n.cardName, EntryField.cardName),
+                _field(l10n.cardNumber, EntryField.cardNumber),
+                _field(l10n.cardExpiry, EntryField.cardExpirationDate),
+                _field(l10n.cardCvv, EntryField.cardCVV),
+                _field(l10n.cardBank, EntryField.cardBank),
+                _field(l10n.cardType, EntryField.cardType),
               ]),
             ],
 
@@ -275,51 +266,19 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
             if (_type == EntryType.identity) ...[
               SectionTitle(l10n.identitySection),
               _fieldColumn([
-                _field(
-                  l10n.fullName,
-                  _draft.fullName,
-                  (v) => _draft.fullName = v,
-                ),
-                _field(
-                  l10n.firstName,
-                  _draft.firstName,
-                  (v) => _draft.firstName = v,
-                ),
-                _field(
-                  l10n.lastName,
-                  _draft.lastName,
-                  (v) => _draft.lastName = v,
-                ),
-                _field(
-                  l10n.jobTitle,
-                  _draft.jobTitle,
-                  (v) => _draft.jobTitle = v,
-                ),
-                _field(
-                  l10n.organization,
-                  _draft.organization,
-                  (v) => _draft.organization = v,
-                ),
-                _field(l10n.email, _draft.email, (v) => _draft.email = v),
-                _field(
-                  l10n.phone,
-                  _draft.cellPhone,
-                  (v) => _draft.cellPhone = v,
-                ),
-                _field(l10n.street, _draft.street, (v) => _draft.street = v),
-                _field(l10n.city, _draft.city, (v) => _draft.city = v),
-                _field(l10n.zip, _draft.zipCode, (v) => _draft.zipCode = v),
-                _field(l10n.country, _draft.country, (v) => _draft.country = v),
-                _field(
-                  l10n.passportNumber,
-                  _draft.passportNumber,
-                  (v) => _draft.passportNumber = v,
-                ),
-                _field(
-                  l10n.nationalIdNumber,
-                  _draft.nationalIdNumber,
-                  (v) => _draft.nationalIdNumber = v,
-                ),
+                _field(l10n.fullName, EntryField.fullName),
+                _field(l10n.firstName, EntryField.firstName),
+                _field(l10n.lastName, EntryField.lastName),
+                _field(l10n.jobTitle, EntryField.jobTitle),
+                _field(l10n.organization, EntryField.organization),
+                _field(l10n.email, EntryField.email),
+                _field(l10n.phone, EntryField.cellPhone),
+                _field(l10n.street, EntryField.street),
+                _field(l10n.city, EntryField.city),
+                _field(l10n.zip, EntryField.zipCode),
+                _field(l10n.country, EntryField.country),
+                _field(l10n.passportNumber, EntryField.passportNumber),
+                _field(l10n.nationalIdNumber, EntryField.nationalIdNumber),
               ]),
             ],
 
@@ -327,7 +286,7 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
             const SizedBox(height: 16),
             SectionTitle(l10n.totpSection),
             TextFormField(
-              initialValue: _draft.otpAuth,
+              initialValue: _draft[EntryField.otpAuth],
               decoration: InputDecoration(
                 labelText: l10n.totpUriField,
                 hintText: 'otpauth://totp/…',
@@ -344,7 +303,7 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
                   return l10n.totpUriInvalid;
                 }
               },
-              onChanged: (v) => _draft.otpAuth = v,
+              onChanged: (v) => _draft[EntryField.otpAuth] = v,
             ),
 
             // Champs personnalisés
@@ -367,24 +326,24 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
             // Tags
             const SizedBox(height: 8),
             TextFormField(
-              initialValue: _draft.tags,
+              initialValue: _draft[EntryField.tags],
               decoration: InputDecoration(
                 labelText: l10n.tagsField,
                 prefixIcon: const Icon(Icons.local_offer_outlined),
               ),
-              onChanged: (v) => _draft.tags = v,
+              onChanged: (v) => _draft[EntryField.tags] = v,
             ),
             const SizedBox(height: 12),
 
             // Notes
             TextFormField(
-              initialValue: _draft.notes,
+              initialValue: _draft[EntryField.notes],
               maxLines: 4,
               decoration: InputDecoration(
                 labelText: l10n.notesField,
                 prefixIcon: const Icon(Icons.notes),
               ),
-              onChanged: (v) => _draft.notes = v,
+              onChanged: (v) => _draft[EntryField.notes] = v,
             ),
             const SizedBox(height: 24),
 
@@ -410,11 +369,14 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
     );
   }
 
-  Widget _field(String label, String value, ValueChanged<String> onChanged) {
+  /// Champ texte du formulaire, lié au brouillon via la table `EntryField` :
+  /// une ligne par champ, plus de getter/setter à recâbler à la main quand un
+  /// champ est ajouté au modèle.
+  Widget _field(String label, EntryField field) {
     return TextFormField(
-      initialValue: value,
+      initialValue: _draft[field],
       decoration: InputDecoration(labelText: label),
-      onChanged: onChanged,
+      onChanged: (v) => _draft[field] = v,
     );
   }
 

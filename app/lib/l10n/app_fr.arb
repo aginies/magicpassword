@@ -4,6 +4,9 @@
   "appName": "MagicPassword",
   "vault": "Coffre",
   "newEntry": "Nouvelle entrée",
+  "addFromQr": "Ajouter depuis un QR code 2FA",
+  "scanOtpQr": "Scanner le QR code 2FA",
+  "otpQrInvalid": "Ce QR code n'est pas une URI 2FA (otpauth://) valide.",
   "searchHint": "Rechercher…",
   "filterAll": "Tous",
   "filterAllCount": "Tous ({count})",
@@ -55,6 +58,10 @@
   "languageFrench": "Français",
   "languageEnglish": "English",
   "languageGerman": "Deutsch",
+  "textSize": "Taille du texte",
+  "textSizeHint": "Agrandit ou réduit tout le texte de l’app, par-dessus le réglage du système.",
+  "textSizeDecrease": "Réduire le texte",
+  "textSizeIncrease": "Agrandir le texte",
   "security": "Sécurité",
   "biometric": "Biométrie",
   "biometricHint": "Déverrouiller par empreinte / Face ID",
@@ -307,10 +314,20 @@
   "syncServerUnreachable": "Serveur injoignable",
   "syncOffline": "Hors ligne",
   "syncSessionExpired":
-      "Session expirée — reconnectez-vous depuis les réglages.",
+      "Session expirée — touchez pour vous reconnecter.",
   "syncReconnect": "Se reconnecter",
   "syncNeedReconnect": "reconnexion requise",
   "syncReconnectHint": "La session a expiré. Saisissez votre mot de passe pour vous reconnecter.",
+  "syncBiometric": "Reconnexion par biométrie",
+  "syncBiometricHint": "Renouveler la session par empreinte / Face ID au lieu de ressaisir le mot de passe du compte.",
+  "syncBiometricStore": "Mot de passe du compte",
+  "syncBiometricStoreHint": "Saisi une seule fois : il est enregistré dans le trousseau sécurisé de l'appareil et relu après une authentification biométrique.",
+  "syncBiometricReconnect": "Reconnecter par biométrie",
+  "syncBiometricReason": "Confirmez votre identité pour vous reconnecter au serveur",
+  "syncBiometricNoPassword": "Aucun mot de passe enregistré : saisissez-le une fois pour l'enregistrer.",
+  "syncBiometricStale": "Le mot de passe enregistré a été refusé (il a changé depuis un autre appareil) : saisissez-le à nouveau.",
+  "syncBiometricFailed": "Biométrie refusée.",
+  "syncBiometricStoreFailed": "Impossible d'enregistrer le mot de passe dans le trousseau de l'appareil.",
   "syncDeleteAccount": "Supprimer le compte",
   "syncDeleteAccountHint": "Supprime le compte et le coffre stocké sur le serveur.",
   "syncDeleteAccountConfirm": "Supprimer définitivement le compte et le coffre stocké sur le serveur ? Cette action est irréversible.",
@@ -319,5 +336,21 @@
   "changePasswordHint": "Modifier le mot de passe maître du coffre",
   "newPassword": "Nouveau mot de passe",
   "confirmNewPassword": "Confirmer le nouveau mot de passe",
-  "passwordChanged": "Mot de passe modifié"
+
+  "passwordChanged": "Mot de passe modifié",
+
+  "vaultErrorMissing": "Aucun coffre trouvé.",
+  "vaultErrorWrongPassword": "Mot de passe incorrect.",
+  "vaultErrorCorrupt": "Coffre corrompu.",
+  "vaultErrorCreateFailed": "Échec de la création du coffre.",
+  "vaultErrorOpenFailed": "Échec de l’ouverture du coffre.",
+  "vaultErrorSaveFailed": "Échec de la sauvegarde du coffre.",
+  "vaultErrorChangePasswordFailed": "Échec du changement de mot de passe.",
+  "vaultErrorWithDetail": "{message} ({detail})",
+  "@vaultErrorWithDetail": {
+    "placeholders": {
+      "message": { "type": "String" },
+      "detail": { "type": "String" }
+    }
+  }
 }

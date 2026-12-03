@@ -2,18 +2,18 @@ import 'package:kdbx/kdbx.dart';
 import 'package:magicpassword_core/magicpassword_core.dart';
 import 'package:test/test.dart';
 
-/// Tests de l'arbre des groupes : parcours, ordre, et échappatoire brute.
+/// Tests of the group tree: traversal, ordering, and the raw escape hatch.
 ///
-/// KDF allégé (16 MiB, 2 itérations) pour des tests rapides.
+/// Light KDF (16 MiB, 2 iterations) for fast tests.
 final _fastConfig = const VaultConfig(kdfMemoryKiB: 16 * 1024);
 
-/// Construit l'arbre :
+/// Builds the tree:
 ///
 /// ```
-/// racine
-/// ├── A          (entrée « dans A »)
-/// │   └── A1     (entrée « dans A1 »)
-/// └── B          (entrée « dans B »)
+/// root
+/// ├── A          (entry "in A")
+/// │   └── A1     (entry "in A1")
+/// └── B          (entry "in B")
 /// ```
 Future<UnlockedVault> _createTree() async {
   final vault = await VaultFile.create('master password', config: _fastConfig);
@@ -23,78 +23,78 @@ Future<UnlockedVault> _createTree() async {
   final a1 = a.createGroup('A1');
   final b = root.createGroup('B');
 
-  a.createEntry().title = 'dans A';
-  a1.createEntry().title = 'dans A1';
-  b.createEntry().title = 'dans B';
-  root.createEntry().title = 'dans racine';
+  a.createEntry().title = 'in A';
+  a1.createEntry().title = 'in A1';
+  b.createEntry().title = 'in B';
+  root.createEntry().title = 'in root';
 
   return vault;
 }
 
 void main() {
-  test('subgroups/entries : contenu direct seulement', () async {
+  test('subgroups/entries: direct content only', () async {
     final vault = await _createTree();
     final root = vault.rootGroup;
 
     expect(root.subgroups.map((g) => g.name), ['A', 'B']);
-    expect(root.entries.map((e) => e.title), ['dans racine']);
+    expect(root.entries.map((e) => e.title), ['in root']);
 
     final a = root.subgroups.first;
     expect(a.subgroups.map((g) => g.name), ['A1']);
-    expect(a.entries.map((e) => e.title), ['dans A']);
+    expect(a.entries.map((e) => e.title), ['in A']);
   });
 
-  test('allGroups : tous les descendants, dans l\'ordre post-fixe', () async {
+  test('allGroups: every descendant, in post-order', () async {
     final vault = await _createTree();
     final root = vault.rootGroup;
 
-    // Ordre imposé par le package kdbx : `getAllGroups()` concatène les
-    // descendants puis le groupe lui-même (`kdbx_group.dart`), donc les
-    // enfants arrivent AVANT leurs parents. `allGroups` exclut le groupe
-    // lui-même. Un UI en arbre doit donc reconstituer la hiérarchie (via
-    // `parent`) plutôt que compter sur cet ordre.
+    // Order imposed by the kdbx package: `getAllGroups()` concatenates the
+    // descendants then the group itself (`kdbx_group.dart`), so children come
+    // BEFORE their parents. `allGroups` excludes the group itself. A tree UI
+    // must therefore rebuild the hierarchy (through `parent`) instead of
+    // relying on this order.
     expect(root.allGroups.map((g) => g.name), ['A1', 'A', 'B']);
 
     final a = root.subgroups.first;
     expect(a.allGroups.map((g) => g.name), ['A1']);
     expect(a.allGroups, isNot(contains(a)));
 
-    // Feuille : aucun descendant.
+    // Leaf: no descendant.
     final a1 = a.subgroups.first;
     expect(a1.allGroups, <Group>[]);
-    expect(a1.allEntries.map((e) => e.title), ['dans A1']);
+    expect(a1.allEntries.map((e) => e.title), ['in A1']);
   });
 
-  test('allEntries : le groupe et tous ses sous-groupes, même ordre', () async {
+  test('allEntries: the group and all its subgroups, same order', () async {
     final vault = await _createTree();
     final root = vault.rootGroup;
 
-    // Post-fixe : A1, puis A, puis B, puis la racine elle-même.
+    // Post-order: A1, then A, then B, then the root itself.
     expect(
       root.allEntries.map((e) => e.title),
-      ['dans A1', 'dans A', 'dans B', 'dans racine'],
+      ['in A1', 'in A', 'in B', 'in root'],
     );
 
     final a = root.subgroups.first;
-    expect(a.allEntries.map((e) => e.title), ['dans A1', 'dans A']);
+    expect(a.allEntries.map((e) => e.title), ['in A1', 'in A']);
   });
 
-  test('UnlockedVault.groups/entries : même arbre, racine exclue', () async {
+  test('UnlockedVault.groups/entries: same tree, root excluded', () async {
     final vault = await _createTree();
 
     expect(vault.groups.map((g) => g.name), ['A1', 'A', 'B']);
     expect(
       vault.entries.map((e) => e.title),
-      ['dans A1', 'dans A', 'dans B', 'dans racine'],
+      ['in A1', 'in A', 'in B', 'in root'],
     );
-    // `groups` et `rootGroup.allGroups` décrivent le même ensemble.
+    // `groups` and `rootGroup.allGroups` describe the same set.
     expect(
       vault.groups.map((g) => g.name).toSet(),
       vault.rootGroup.allGroups.map((g) => g.name).toSet(),
     );
   });
 
-  test('parent : chaîne jusqu\'à la racine, racine sans parent', () async {
+  test('parent: chain up to the root, root without a parent', () async {
     final vault = await _createTree();
     final a1 = vault.groups.firstWhere((g) => g.name == 'A1');
 
@@ -104,29 +104,29 @@ void main() {
     expect(vault.rootGroup.parent, isNull);
   });
 
-  test('kdbxGroup : échappatoire vers l\'objet brut du package kdbx', () async {
+  test('kdbxGroup: escape hatch to the raw kdbx package object', () async {
     final vault = await _createTree();
     final a = vault.rootGroup.subgroups.first;
 
     expect(a.kdbxGroup, isA<KdbxGroup>());
     expect(a.kdbxGroup.name.get(), 'A');
-    // C'est bien le même objet que celui de l'arbre KDBX sous-jacent.
+    // It really is the same object as in the underlying KDBX tree.
     expect(a.kdbxGroup, vault.file.body.rootGroup.groups.first);
     expect(a.kdbxGroup.entries.single.getString(KdbxKeyCommon.TITLE)!.getText(),
-        'dans A');
+        'in A');
   });
 
-  test('wrappers : == compare l\'objet KDBX, l\'identité Dart n\'est pas stable',
+  test('wrappers: == compares the KDBX object, Dart identity is not stable',
       () async {
     final vault = await _createTree();
     final root = vault.rootGroup;
 
-    // Deux accès successifs allouent de nouveaux wrappers…
+    // Two successive accesses allocate new wrappers…
     expect(identical(root, vault.rootGroup), isFalse);
     expect(identical(root.subgroups.first, vault.rootGroup.subgroups.first),
         isFalse);
-    // …mais ils sont égaux (comparaison par uuid KDBX), donc utilisables
-    // comme clés de Set/Map ou avec contains().
+    // …but they are equal (compared by KDBX uuid), so usable as Set/Map keys or
+    // with contains().
     expect(root, vault.rootGroup);
     expect(root.hashCode, vault.rootGroup.hashCode);
     expect(root.subgroups.first, vault.rootGroup.subgroups.first);
@@ -136,16 +136,16 @@ void main() {
     expect(a.allGroups.contains(vault.groups.firstWhere((g) => g.name == 'A1')),
         isTrue);
 
-    // Idem pour les entrées.
+    // Same for entries.
     final entry = a.entries.first;
-    expect(entry, vault.entries.firstWhere((e) => e.title == 'dans A'));
+    expect(entry, vault.entries.firstWhere((e) => e.title == 'in A'));
     expect(entry.hashCode,
-        vault.entries.firstWhere((e) => e.title == 'dans A').hashCode);
-    expect(identical(entry, vault.entries.firstWhere((e) => e.title == 'dans A')),
+        vault.entries.firstWhere((e) => e.title == 'in A').hashCode);
+    expect(identical(entry, vault.entries.firstWhere((e) => e.title == 'in A')),
         isFalse);
   });
 
-  test('les groupes et entrées survivent à save + reopen', () async {
+  test('groups and entries survive save + reopen', () async {
     final vault = await _createTree();
     final bytes = await vault.save();
 
@@ -153,10 +153,10 @@ void main() {
     expect(vault2.groups.map((g) => g.name).toSet(), {'A', 'A1', 'B'});
     expect(
       vault2.entries.map((e) => e.title).toSet(),
-      {'dans A', 'dans A1', 'dans B', 'dans racine'},
+      {'in A', 'in A1', 'in B', 'in root'},
     );
     final a = vault2.rootGroup.subgroups.firstWhere((g) => g.name == 'A');
-    expect(a.entries.map((e) => e.title), ['dans A']);
+    expect(a.entries.map((e) => e.title), ['in A']);
     expect(a.subgroups.map((g) => g.name), ['A1']);
   });
 }

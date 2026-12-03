@@ -4,6 +4,7 @@ name: Dart CI
 # - `core` (le cœur MagicPassword, Dart pur),
 # - `core/kdbx` (le fork GPL-3.0 de kdbx.dart, qui a sa propre suite),
 # - `app` (l'application Flutter : analyze + test + build web/linux/android),
+# - `app-windows` (la même app compilée sur Windows, runner MSVC),
 # - `server` (le serveur de sync REST + SQLite : analyze + test),
 # - `extension` (l'extension navigateur TypeScript : typecheck + test + build
 #   + packager Chrome/Firefox + lint).
@@ -13,9 +14,9 @@ name: Dart CI
 #
 # Sur un tag `vX.Y.Z` (`git tag v0.6.0 && git push origin v0.6.0`), les mêmes
 # jobs construisent **en plus** les artefacts de publication et le job `release`
-# crée la Release GitHub et y attache tout (web, linux, apk, aab, serveur,
-# extension Chrome/Firefox, SHA256SUMS). Un tag contenant `-` (v0.6.0-rc1) est
-# publié en pré-release.
+# crée la Release GitHub et y attache tout (web, linux, windows, apk, aab,
+# serveur, extension Chrome/Firefox, SHA256SUMS). Un tag contenant `-`
+# (v0.6.0-rc1) est publié en pré-release.
 on:
   push:
   pull_request:
@@ -210,6 +211,65 @@ jobs:
             ${{ runner.temp }}/magicpassword-*.apk
             ${{ runner.temp }}/magicpassword-*.aab
 
+  # Même application, compilée avec la chaîne native Windows (MSVC). Sans ce
+  # job, `app/windows/` n'était jamais construit : une API absente de Windows
+  # dans le code Dart, ou un plugin sans implémentation Windows, passait la CI
+  # sans être vu. Le runner `windows-latest` embarque Visual Studio 2022
+  # (workload C++) et un JDK, il n'y a donc rien à installer.
+  app-windows:
+    name: app (Windows) — analyze + test + build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      # `app` dépend de `core` (chemin) qui dépend de `core/kdbx` (chemin) :
+      # `flutter pub get` résout la chaîne entière.
+      - name: Resolve dependencies (app)
+        working-directory: app
+        run: flutter pub get
+
+      # `app/lib` et `app/test` doivent rester à zéro diagnostic.
+      - name: Analyze app
+        working-directory: app
+        run: flutter analyze
+
+      # Les tests de l'app sont indépendants de la plateforme (dossiers
+      # temporaires, faux D-Bus) : ils doivent passer ici comme sous Linux.
+      - name: Test app
+        working-directory: app
+        run: flutter test
+
+      # Bundle portable : `build/windows/x64/runner/Release/magicpassword.exe`
+      # accompagné de ses DLL (moteur Flutter, plugins) et de `data/`.
+      - name: Build windows (release)
+        working-directory: app
+        run: flutter build windows --release
+
+      # ── Artefacts de publication ────────────────────
+      # Même nommage que les autres cibles, pour que le job `release` et
+      # `SHA256SUMS` les traitent sans cas particulier.
+      - name: Package windows (tag)
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        working-directory: app/build/windows/x64/runner/Release
+        run: |
+          $zip = "${env:RUNNER_TEMP}/magicpassword-${env:GITHUB_REF_NAME}-windows-x64.zip"
+          Compress-Archive -Path * -DestinationPath $zip -Force
+          Get-Item $zip | Format-List Name, Length
+
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          name: app-release-windows
+          if-no-files-found: error
+          path: ${{ runner.temp }}/magicpassword-*-windows-x64.zip
+
   server:
     name: server — analyze + test
     runs-on: ubuntu-latest
@@ -302,13 +362,21 @@ jobs:
         working-directory: extension
         run: npm run package:firefox
 
+      # Archive source propre (tar.gz) : le paquet livré est groupé par esbuild,
+      # donc illisible ; cette archive accompagne la publication (dépôt AMO) et
+      # permet de reconstruire `dist/` (npm ci && npm run build:chrome).
+      - name: Package sources
+        working-directory: extension
+        run: npm run package:source
+
       # Lint du manifeste Firefox (validation AMO) — nécessite dist/.
       - name: Lint Firefox
         working-directory: extension
         run: npm run lint:firefox
 
       # ── Artefacts de publication (tag uniquement) ────────────────────────
-      # magicpassword-<version>-chrome.zip et -firefox.xpi, produits ci-dessus.
+      # magicpassword-<version>-chrome.zip, -firefox.xpi et -extension-source.tar.gz,
+      # produits ci-dessus.
       - uses: actions/upload-artifact@v4
         if: startsWith(github.ref, 'refs/tags/')
         with:
@@ -317,12 +385,14 @@ jobs:
           path: |
             extension/dist-artifacts/*.zip
             extension/dist-artifacts/*.xpi
+            extension/dist-artifacts/*.tar.gz
 
   # Création de la Release GitHub à partir des artefacts des jobs ci-dessus.
-  # Ne s'exécute que si tout le reste est vert, et seulement sur un tag.
+  # Ne s'exécute que si tout le reste est vert (Windows inclus), et seulement
+  # sur un tag.
   release:
     name: release — Release GitHub (tag vX.Y.Z)
-    needs: [docs, core, kdbx-fork, app, server, extension]
+    needs: [docs, core, kdbx-fork, app, app-windows, server, extension]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -358,6 +428,10 @@ jobs:
           for f in magicpassword-*-firefox.xpi; do
             [ "$f" = "magicpassword-${tag}-firefox.xpi" ] && continue
             mv "$f" "magicpassword-${tag}-firefox.xpi"
+          done
+          for f in magicpassword-*-extension-source.tar.gz; do
+            [ "$f" = "magicpassword-${tag}-extension-source.tar.gz" ] && continue
+            mv "$f" "magicpassword-${tag}-extension-source.tar.gz"
           done
           ls -1
 

@@ -2,17 +2,17 @@ import 'package:kdbx/kdbx.dart';
 import 'package:magicpassword_core/magicpassword_core.dart';
 import 'package:test/test.dart';
 
-/// Tests du modèle typé Entry/Group et du CRUD.
+/// Tests of the typed Entry/Group model and of the CRUD operations.
 ///
-/// KDF allégé (16 MiB, 2 itérations) pour des tests rapides : la logique
-/// est identique à celle du KDF par défaut.
+/// Light KDF (16 MiB, 2 iterations) for fast tests: the logic is identical to
+/// the default KDF.
 final _fastConfig = const VaultConfig(kdfMemoryKiB: 16 * 1024);
 
-/// Clé du flag favori, telle que la pose [Entry.isFavorite].
+/// Key of the favourite flag, as set by [Entry.isFavorite].
 final _favorite = KdbxKey('Favorite');
 
 void main() {
-  test('CRUD : création entrée + groupe, champs standard', () async {
+  test('CRUD: create entry + group, standard fields', () async {
     final vault = await VaultFile.create(
       'master password',
       config: _fastConfig,
@@ -29,7 +29,7 @@ void main() {
     entry.url = 'https://github.com';
     entry.username = 'aginies';
     entry.password = 's3cr3t!';
-    entry.notes = 'mon compte';
+    entry.notes = 'my account';
     entry.tags = 'dev,work';
     entry.otpAuth = 'otpauth://github.com:aginies';
     entry.cardNumber = '4111111111111111';
@@ -42,12 +42,12 @@ void main() {
     expect(vault.entries, [entry]);
     expect(vault.groups, [dev]);
 
-    // Lecture
+    // Read back
     expect(entry.title, 'GitHub');
     expect(entry.url, 'https://github.com');
     expect(entry.username, 'aginies');
     expect(entry.password, 's3cr3t!');
-    expect(entry.notes, 'mon compte');
+    expect(entry.notes, 'my account');
     expect(entry.tags, 'dev,work');
     expect(entry.otpAuth, 'otpauth://github.com:aginies');
     expect(entry.cardNumber, '4111111111111111');
@@ -56,7 +56,7 @@ void main() {
     expect(entry.isFavorite, true);
   });
 
-  test('CRUD : mise à jour + suppression d\'entrée', () async {
+  test('CRUD: update + delete an entry', () async {
     final vault = await VaultFile.create(
       'master password',
       config: _fastConfig,
@@ -74,14 +74,14 @@ void main() {
     expect(vault.entries.first.password, 'n3w!pass');
 
     root.removeEntry(entry);
-    // L'entrée quitte la liste principale mais reste dans la corbeille.
+    // The entry leaves the main list but stays in the recycle bin.
     expect(vault.entries, <Entry>[]);
     expect(vault.recycleBin, isNotNull);
     expect(vault.recycleBin!.entries, [entry]);
     expect(vault.recycleBin!.entries.first.title, 'GitLab');
   });
 
-  test('CRUD : supprimer un groupe le déplace avec son contenu', () async {
+  test('CRUD: deleting a group moves it with its content', () async {
     final vault = await VaultFile.create(
       'master password',
       config: _fastConfig,
@@ -95,13 +95,13 @@ void main() {
     root.removeGroup(dev);
     expect(vault.groups, <Group>[]);
     expect(vault.entries, <Entry>[]);
-    // Le groupe et son contenu sont dans la corbeille.
+    // The group and its content are in the recycle bin.
     final trash = vault.recycleBin!;
     expect(trash.subgroups.map((g) => g.name), ['Dev']);
     expect(trash.subgroups.first.entries.map((e) => e.title), ['GitHub']);
   });
 
-  test('Corbeille : une entrée supprimée survit à save + reopen', () async {
+  test('Recycle bin: a deleted entry survives save + reopen', () async {
     final vault = await VaultFile.create(
       'master password',
       config: _fastConfig,
@@ -109,27 +109,27 @@ void main() {
     final root = vault.rootGroup;
 
     final kept = root.createEntry();
-    kept.title = 'Conservée';
+    kept.title = 'Kept';
     final deleted = root.createEntry();
-    deleted.title = 'Supprimée';
+    deleted.title = 'Deleted';
     deleted.password = 'p@ss';
 
     root.removeEntry(deleted);
     final bytes = await vault.save();
 
     final vault2 = await VaultFile.open(bytes, 'master password');
-    expect(vault2.entries.map((e) => e.title), ['Conservée']);
-    // La corbeille est persistée par le format KDBX4 (groupe + uuid en meta).
+    expect(vault2.entries.map((e) => e.title), ['Kept']);
+    // The recycle bin is persisted by the KDBX4 format (group + uuid in meta).
     final trash = vault2.recycleBin!;
-    expect(trash.entries.map((e) => e.title), ['Supprimée']);
+    expect(trash.entries.map((e) => e.title), ['Deleted']);
     expect(trash.entries.first.password, 'p@ss');
-    // Elle n'apparaît ni dans les groupes, ni dans la recherche.
+    // It appears neither in the groups nor in the search.
     expect(vault2.groups.map((g) => g.name), isNot(contains(trash.name)));
-    expect(vault2.search('Supprimée'), <Entry>[]);
-    expect(vault2.search('Conservée').length, 1);
+    expect(vault2.search('Deleted'), <Entry>[]);
+    expect(vault2.search('Kept').length, 1);
   });
 
-  test('Corbeille : créée à la demande, puis réutilisée', () async {
+  test('Recycle bin: created on demand, then reused', () async {
     final vault = await VaultFile.create(
       'master password',
       config: _fastConfig,
@@ -144,12 +144,12 @@ void main() {
 
     final trash = vault.recycleBin!;
     expect(trash.entries.map((e) => e.title), ['A', 'B']);
-    // Une seule corbeille, référencée par la meta du fichier.
+    // A single recycle bin, referenced by the file meta.
     expect(vault.file.body.meta.recycleBinEnabled.get(), true);
     expect(vault.file.body.meta.recycleBinUUID.get(), trash.kdbxGroup.uuid);
   });
 
-  test('Suppression définitive : opt-in explicite, sans corbeille', () async {
+  test('Permanent deletion: explicit opt-in, no recycle bin', () async {
     final vault = await VaultFile.create(
       'master password',
       config: _fastConfig,
@@ -162,14 +162,14 @@ void main() {
     expect(vault.recycleBin, isNull);
 
     final group = root.createGroup('Dev');
-    group.createEntry().title = 'Dans Dev';
+    group.createEntry().title = 'Inside Dev';
     root.removeGroupPermanently(group);
     expect(vault.groups, <Group>[]);
     expect(vault.entries, <Entry>[]);
     expect(vault.recycleBin, isNull);
   });
 
-  test('Suppression : l\'objet doit appartenir au groupe', () async {
+  test('Deletion: the object must belong to the group', () async {
     final vault = await VaultFile.create(
       'master password',
       config: _fastConfig,
@@ -180,7 +180,7 @@ void main() {
     final ops = root.createGroup('Ops');
     final entry = dev.createEntry()..title = 'GitHub';
 
-    // Ni l'entrée, ni le groupe ne sont dans `ops` → ArgumentError, rien supprimé.
+    // Neither the entry nor the group is in `ops` → ArgumentError, nothing deleted.
     expect(() => ops.removeEntry(entry), throwsArgumentError);
     expect(() => ops.removeEntryPermanently(entry), throwsArgumentError);
     expect(() => ops.removeGroup(dev), throwsArgumentError);
@@ -189,14 +189,14 @@ void main() {
     expect(vault.groups.map((g) => g.name), ['Dev', 'Ops']);
     expect(vault.recycleBin, isNull);
 
-    // Le groupe parent, lui, peut supprimer (y compris dans un sous-groupe).
+    // The parent group can delete them (including from a subgroup).
     root.removeEntry(entry);
     expect(vault.entries, <Entry>[]);
     expect(vault.recycleBin!.entries.length, 1);
   });
 
   test(
-    'Idempotence : poser la même valeur ne marque pas comme modifié',
+    'Idempotence: setting the same value does not mark as modified',
     () async {
       final vault = await VaultFile.create(
         'master password',
@@ -211,16 +211,16 @@ void main() {
       final entry2 = vault2.entries.first;
       expect(entry2.kdbxEntry.isDirty, false);
 
-      entry2.title = 'GitHub'; // même valeur
+      entry2.title = 'GitHub'; // same value
       expect(entry2.kdbxEntry.isDirty, false);
 
-      entry2.title = 'GitLab'; // valeur différente
+      entry2.title = 'GitLab'; // different value
       expect(entry2.kdbxEntry.isDirty, true);
     },
   );
 
   test(
-    'Persistance : les champs typés sont sauvegardés et rechargés',
+    'Persistence: typed fields are saved and reloaded',
     () async {
       final vault = await VaultFile.create(
         'master password',
@@ -250,7 +250,7 @@ void main() {
   );
 
   test(
-    'Le mot de passe est stocké en ProtectedValue (chiffré au repos)',
+    'The password is stored in a ProtectedValue (encrypted at rest)',
     () async {
       final vault = await VaultFile.create(
         'master password',
@@ -266,7 +266,28 @@ void main() {
     },
   );
 
-  test('Clé API : aller-retour et stockage en ProtectedValue', () async {
+  test('The TOTP secret is stored in a ProtectedValue (like the password)',
+      () async {
+    final vault = await VaultFile.create(
+      'master password',
+      config: _fastConfig,
+    );
+    final entry = vault.rootGroup.createEntry();
+    entry.otpAuth = 'otpauth://totp/Acme:alice?secret=JBSWY3DPEHPK3PXP';
+
+    // The TOTP seed produces the second-factor codes: it is a secret.
+    final raw = entry.kdbxEntry.getString(KdbxKeyCommon.OTP);
+    expect(raw, isA<ProtectedValue>());
+    expect(raw!.getText(), startsWith('otpauth://totp/Acme:alice'));
+
+    // Survives a save / reopen, and stays readable by the app (the detail view
+    // always parses this string in clear).
+    final vault2 = await VaultFile.open(await vault.save(), 'master password');
+    final out = vault2.entries.single;
+    expect(out.otpAuth, startsWith('otpauth://totp/Acme:alice'));
+  });
+
+  test('API key: round-trip and ProtectedValue storage', () async {
     final vault = await VaultFile.create(
       'master password',
       config: _fastConfig,
@@ -275,32 +296,32 @@ void main() {
     entry.title = 'OpenAI';
     entry.apiKey = 'sk-abc123';
 
-    // Stocké chiffré au repos, comme le mot de passe.
+    // Stored encrypted at rest, like the password.
     final raw = entry.kdbxEntry.getString(KdbxKey('ApiKey'));
     expect(raw, isA<ProtectedValue>());
     expect(raw!.getText(), 'sk-abc123');
 
-    // Ne fuit pas dans les champs personnalisés.
+    // Does not leak into the custom fields.
     expect(entry.customFields, <String, String>{});
 
-    // Survit à une sauvegarde / réouverture.
+    // Survives a save / reopen.
     final bytes = await vault.save();
     final vault2 = await VaultFile.open(bytes, 'master password');
     expect(vault2.entries.first.apiKey, 'sk-abc123');
   });
 
-  test('Clé API : convention « vide == absent »', () async {
+  test('API key: "empty == absent" convention', () async {
     final vault = await VaultFile.create(
       'master password',
       config: _fastConfig,
     );
     final entry = vault.rootGroup.createEntry();
 
-    // Absente par défaut.
+    // Absent by default.
     expect(entry.apiKey, '');
     expect(entry.kdbxEntry.getString(KdbxKey('ApiKey')), isNull);
 
-    // Posée puis '' : le champ disparaît.
+    // Set then '': the field disappears.
     entry.apiKey = 'sk-abc';
     expect(entry.kdbxEntry.getString(KdbxKey('ApiKey')), isNotNull);
     entry.apiKey = '';
@@ -308,7 +329,7 @@ void main() {
     expect(entry.apiKey, '');
   });
 
-  test('Suppression d\'un champ personnalisé', () async {
+  test('Deleting a custom field', () async {
     final vault = await VaultFile.create(
       'master password',
       config: _fastConfig,
@@ -322,25 +343,25 @@ void main() {
     expect(entry.customFields, <String, String>{});
   });
 
-  test('Convention « vide == absent » : \'\' supprime le champ', () async {
+  test('"empty == absent" convention: \'\' removes the field', () async {
     final vault = await VaultFile.create(
       'master password',
       config: _fastConfig,
     );
     final entry = vault.rootGroup.createEntry();
 
-    // Écrire '' sur un champ absent ne crée pas de champ vide.
+    // Writing '' on an absent field does not create an empty field.
     entry.title = '';
     expect(entry.title, '');
     expect(entry.kdbxEntry.getString(KdbxKeyCommon.TITLE), isNull);
 
-    // Une valeur posée puis '' : le champ disparaît du fichier.
+    // A value set then '': the field disappears from the file.
     entry.title = 'GitHub';
     expect(entry.kdbxEntry.getString(KdbxKeyCommon.TITLE), isNotNull);
     entry.title = '';
     expect(entry.kdbxEntry.getString(KdbxKeyCommon.TITLE), isNull);
 
-    // Idem pour le mot de passe, avec null comme avec ''.
+    // Same for the password, with null as with ''.
     entry.password = 'x';
     entry.password = '';
     expect(entry.password, isNull);
@@ -348,25 +369,25 @@ void main() {
     entry.password = null;
     expect(entry.password, isNull);
 
-    // Idem pour un champ personnalisé.
+    // Same for a custom field.
     entry.setCustomField('Company', 'Acme');
     entry.setCustomField('Company', '');
     expect(entry.customFields, <String, String>{});
 
-    // isFavorite = false retire le champ au lieu d'écrire « false ».
+    // isFavorite = false removes the field instead of writing "false".
     entry.isFavorite = true;
     expect(entry.kdbxEntry.getString(_favorite), isNotNull);
     entry.isFavorite = false;
     expect(entry.kdbxEntry.getString(_favorite), isNull);
     expect(entry.isFavorite, isFalse);
 
-    // Sur une entrée neuve, '' ne laisse aucun champ non plus.
+    // On a fresh entry, '' leaves no field either.
     final fresh = vault.rootGroup.createEntry()..title = '';
     expect(fresh.title, '');
     expect(fresh.kdbxEntry.getString(KdbxKeyCommon.TITLE), isNull);
   });
 
-  test('Carte bancaire et identité : tous les champs sont persistés', () async {
+  test('Bank card and identity: all fields are persisted', () async {
     final vault = await VaultFile.create(
       'master password',
       config: _fastConfig,
@@ -425,18 +446,18 @@ void main() {
     expect(reloaded.passportNumber, 'P1234567');
     expect(reloaded.nationalIdNumber, '123456789');
 
-    // Ces blocs sont des champs « standard » de notre modèle : ils ne
-    // remontent donc pas dans customFields, qui n'expose que le reste.
+    // These blocks are "standard" fields of our model: they therefore do not
+    // surface in customFields, which only exposes the rest.
     expect(reloaded.customFields, <String, String>{});
 
-    // Non posés → getter à '' (convention « vide == absent »), aucun champ.
+    // Not set → getter returns '' ("empty == absent"), no field at all.
     final empty = vault.rootGroup.createEntry();
     expect(empty.cardCVV, '');
     expect(empty.country, '');
     expect(empty.customFields, <String, String>{});
   });
 
-  test('entryType : persisté et relu (catégorie d’entrée)', () async {
+  test('entryType: persisted and read back (entry category)', () async {
     final vault = await VaultFile.create(
       'master password',
       config: _fastConfig,
@@ -452,34 +473,34 @@ void main() {
     )).entries.single;
     expect(reloaded.entryType, 'database');
 
-    // Champ standard : n'apparaît pas dans customFields.
+    // Standard field: does not appear in customFields.
     expect(reloaded.customFields, <String, String>{});
 
-    // Non posé → '' (convention « vide == absent »).
+    // Not set → '' ("empty == absent" convention).
     final empty = vault.rootGroup.createEntry();
     expect(empty.entryType, '');
   });
 
-  test('resolvedType : type persisté prioritaire, sinon détection par champs',
+  test('resolvedType: persisted type wins, else detection from fields',
       () async {
     final vault = await VaultFile.create(
       'master password',
       config: _fastConfig,
     );
 
-    // Type persisté : fait foi, même sans champ distinctif.
+    // Persisted type: authoritative, even without a distinctive field.
     final server = vault.rootGroup.createEntry()
       ..title = 'srv'
       ..entryType = 'server';
     expect(server.resolvedType, EntryType.server);
 
-    // Type persisté prioritaire sur la détection par champs.
+    // Persisted type wins over field detection.
     final card = vault.rootGroup.createEntry()
       ..url = 'https://bank.example'
       ..entryType = 'card';
     expect(card.resolvedType, EntryType.card);
 
-    // Absent → détection : carte, identité, web, clé API, puis repli « autre ».
+    // Absent → detection: card, identity, web, API key, then "other" fallback.
     expect(
       (vault.rootGroup.createEntry()..cardNumber = '4111').resolvedType,
       EntryType.card,
@@ -492,8 +513,8 @@ void main() {
       (vault.rootGroup.createEntry()..url = 'https://x').resolvedType,
       EntryType.web,
     );
-    // Une entrée qui ne porte qu'une clé API (pas d'URL) est une clé API, pas
-    // « autre » ; une entrée web garde son type web malgré la clé API.
+    // An entry carrying only an API key (no URL) is an API key, not "other";
+    // a web entry keeps its web type despite the API key.
     expect(
       (vault.rootGroup.createEntry()..apiKey = 'sk-123').resolvedType,
       EntryType.apiKey,
@@ -507,13 +528,13 @@ void main() {
     );
     expect(vault.rootGroup.createEntry().resolvedType, EntryType.other);
 
-    // Valeur stockée inconnue → même repli que l'absence de champ.
+    // Unknown stored value → same fallback as a missing field.
     expect(
       (vault.rootGroup.createEntry()..entryType = 'espion').resolvedType,
       EntryType.other,
     );
 
-    // Le type résolu survit à un save + reopen.
+    // The resolved type survives a save + reopen.
     server.entryType = 'database';
     final bytes = await vault.save();
     final reloaded = await VaultFile.open(bytes, 'master password');
@@ -523,8 +544,8 @@ void main() {
     );
   });
 
-  test('EntryType : « apiKey » est un type de plein droit', () async {
-    // Valeur stockée = nom de l'enum (convention de persistance).
+  test('EntryType: "apiKey" is a type in its own right', () async {
+    // Stored value = enum name (persistence convention).
     expect(EntryType.apiKey.toStorage(), 'apiKey');
     expect(EntryType.parse('apiKey'), EntryType.apiKey);
 
@@ -533,7 +554,7 @@ void main() {
       ..title = 'OpenAI'
       ..entryType = EntryType.apiKey.toStorage();
 
-    // Persisté : survit à un save + reopen, et la clé n'est pas un champ perso.
+    // Persisted: survives a save + reopen, and the key is not a custom field.
     final reloaded = await VaultFile.open(await vault.save(), 'master password');
     final out = reloaded.entries.firstWhere((x) => x.title == 'OpenAI');
     expect(out.entryType, 'apiKey');
@@ -542,11 +563,11 @@ void main() {
     expect(e.apiKey, '');
   });
 
-  test('aucun champ standard ne fuit dans customFields (garde-fou _standardKeys)',
+  test('no standard field leaks into customFields (_standardKeys guard)',
       () async {
-    // Pose TOUS les champs standard : si l'un d'eux manquait de `_standardKeys`,
-    // il apparaîtrait dans `customFields` et le test casserait — on corrige alors
-    // la liste plutôt que de laisser un champ standard fuiter en champ perso.
+    // Sets EVERY standard field: if one of them were missing from
+    // `_standardKeys`, it would show up in `customFields` and the test would
+    // break — fix the list rather than let a standard field leak as custom.
     final vault = await VaultFile.create('master', config: _fastConfig);
     final e = vault.rootGroup.createEntry()
       ..title = 't'
@@ -588,8 +609,8 @@ void main() {
     expect(e.customFields, isEmpty);
   });
 
-  group('EntryType (enum partagé cœur/app)', () {
-    test('parse : valeurs connues', () {
+  group('EntryType (enum shared by core/app)', () {
+    test('parse: known values', () {
       expect(EntryType.parse('web'), EntryType.web);
       expect(EntryType.parse('card'), EntryType.card);
       expect(EntryType.parse('identity'), EntryType.identity);
@@ -599,13 +620,13 @@ void main() {
       expect(EntryType.parse('other'), EntryType.other);
     });
 
-    test('parse : vide → web (défaut), inconnu → other', () {
+    test('parse: empty → web (default), unknown → other', () {
       expect(EntryType.parse(''), EntryType.web);
       expect(EntryType.parse(null), EntryType.web);
       expect(EntryType.parse('typeInexistant'), EntryType.other);
     });
 
-    test('tryParse : connue → valeur, vide/inconnue → null', () {
+    test('tryParse: known → value, empty/unknown → null', () {
       expect(EntryType.tryParse('card'), EntryType.card);
       expect(EntryType.tryParse('other'), EntryType.other);
       expect(EntryType.tryParse(''), isNull);
@@ -613,7 +634,7 @@ void main() {
       expect(EntryType.tryParse('typeInexistant'), isNull);
     });
 
-    test('toStorage : le name de l’enum', () {
+    test('toStorage: the enum name', () {
       expect(EntryType.server.toStorage(), 'server');
       expect(EntryType.bankAccount.toStorage(), 'bankAccount');
     });

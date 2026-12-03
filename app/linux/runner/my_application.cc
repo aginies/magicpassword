@@ -81,7 +81,11 @@ static void my_application_activate(GApplication* application) {
 
   set_window_icon(window);
 
-  gtk_window_set_default_size(window, 1280, 720);
+  // Fenêtre de bureau : l'UI est une colonne unique (liste + barre d'onglets
+  // en bas), donc 1280x720 par défaut étirait chaque rangée sur toute la
+  // largeur de l'écran. On garde la hauteur Flutter par défaut et on coupe la
+  // largeur de moitié — même gabarit qu'un téléphone.
+  gtk_window_set_default_size(window, 640, 720);
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(

@@ -14,9 +14,10 @@ import 'package:magicpassword/state/vault_controller.dart';
 import 'package:magicpassword/sync/sync_service.dart';
 import 'package:magicpassword/ui/settings_screen.dart';
 
-/// Écran Réglages : le thème AMOLED fait partie de la liste des thèmes (et non
-/// d'une case à cocher séparée), et le pied de page ne claironne plus
-/// « 100 % PQC ».
+import 'support/temp_dir.dart';
+
+/// Settings screen: the AMOLED theme is part of the theme list (not a separate
+/// checkbox), and the footer no longer boasts "100 % PQC".
 final _fastConfig = const VaultConfig(kdfMemoryKiB: 16 * 1024);
 
 void main() {
@@ -43,11 +44,11 @@ void main() {
     );
   });
 
-  tearDown(() async => tempDir.delete(recursive: true));
+  tearDown(() async => deleteTempDir(tempDir));
 
   Future<void> pumpSettings(WidgetTester tester) async {
-    // Écran haut : tout le réglage est rendu sans défilement, donc le pied de
-    // page est atteignable par un simple finder.
+    // Tall screen: the whole setting is rendered without scrolling, so the
+    // footer is reachable with a plain finder.
     tester.view.physicalSize = const Size(1000, 4000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -69,12 +70,12 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('la liste des thèmes contient « Sombre AMOLED »', (tester) async {
+  testWidgets('the theme list contains "Sombre AMOLED"', (tester) async {
     await pumpSettings(tester);
 
-    // Une seule entrée « Thème » : pas de case à cocher AMOLED séparée.
+    // A single "Theme" entry: no separate AMOLED checkbox.
     expect(find.text('Sombre AMOLED'), findsNothing);
-    expect(find.byType(SwitchListTile), findsOneWidget); // biométrie seule
+    expect(find.byType(SwitchListTile), findsOneWidget); // biometrics only
 
     await tester.tap(find.byType(DropdownButton<AppThemeMode>));
     await tester.pumpAndSettle();
@@ -82,18 +83,16 @@ void main() {
     expect(find.text('Clair'), findsOneWidget);
     expect(find.text('Sombre'), findsOneWidget);
 
-    // Sélectionner l'AMOLED bascule le thème (mode sombre, surfaces noires).
+    // Selecting AMOLED switches the theme (dark mode, black surfaces).
     await tester.tap(find.text('Sombre AMOLED'));
     await tester.pumpAndSettle();
     expect(settings.theme, AppThemeMode.amoled);
     expect(settings.themeMode, ThemeMode.dark);
     expect(settings.amoled, isTrue);
-    expect(find.text('Sombre AMOLED'), findsOneWidget); // affiché replié
+    expect(find.text('Sombre AMOLED'), findsOneWidget); // shown collapsed
   });
 
-  testWidgets('pas de pied de page marketing (ni PQC ni GPL-3.0)', (
-    tester,
-  ) async {
+  testWidgets('no marketing footer (neither PQC nor GPL-3.0)', (tester) async {
     await pumpSettings(tester);
     expect(find.textContaining('100 % PQC'), findsNothing);
     expect(find.textContaining('100% PQC'), findsNothing);

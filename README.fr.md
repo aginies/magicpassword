@@ -72,14 +72,14 @@ magicpassword/
 │   ├── lib/pqc/           #   primitives : KEM hybride, X25519, HKDF, AES-GCM
 │   ├── lib/vault/         #   enveloppe, coffre, modèle typé, générateur, force
 │   ├── lib/import/        #   CSV navigateurs : parsing, plan de fusion, export
-│   └── test/              #   191 tests (~8 s)
-├── core/kdbx/             # fork GPL-3.0 de kdbx.dart (voir plus bas) — 271 tests
+│   └── test/              #   tests unitaires (dart test)
+├── core/kdbx/             # fork GPL-3.0 de kdbx.dart (voir plus bas)
 ├── app/                   # application Flutter (mobile + desktop + web)
 │   ├── lib/ui/            #   écrans : liste, détail, édition, réglages, partage
 │   ├── lib/state/         #   VaultController (source de vérité de l'app)
 │   ├── lib/sync/          #   client de sync + orchestration push/pull
-│   └── test/              #   169 tests widget / unitaires
-├── server/                # serveur de sync REST + SQLite (E2E) — 36 tests
+│   └── test/              #   tests widget / unitaires (flutter test)
+├── server/                # serveur de sync REST + SQLite (E2E)
 ├── extension/             # extension navigateur (Chrome + Firefox, MV3)
 └── scripts/               # version.sh (show/check/bump), check-i18n.sh
 ```
@@ -273,7 +273,12 @@ sur smartphone (adb) et lancer le serveur et l'application :
 ```sh
 ./build.sh                 # build web + linux + android
 ./build.sh all             # tout : app (3 plateformes) + serveur + extension
-./build.sh web             # une seule cible (web | linux | android | server | extension | deploy)
+./build.sh web             # une seule cible (web | linux | android | server |
+                           #   extension | chrome | firefox | extension-source | deploy)
+./build.sh extension       # extension : dist/ + .zip Chrome + .xpi Firefox + sources
+./build.sh chrome          # paquet Chrome seul  → dist-artifacts/…-chrome.zip
+./build.sh firefox         # paquet Firefox seul → dist-artifacts/…-firefox.xpi
+./build.sh extension-source  # archive source propre → …-extension-source.tar.gz
 ./build.sh deploy          # APK release + installation sur smartphone (adb)
 ./build.sh run server      # lance le serveur de sync (port 8888)
 ./build.sh run app         # lance l'application Flutter
@@ -282,20 +287,21 @@ sur smartphone (adb) et lancer le serveur et l'application :
 Builds et tests par composant :
 
 ```sh
-cd core      && dart pub get && dart test      # 191 tests, ~8 s
-cd core/kdbx && dart pub get && dart test      # 271 tests, ~12 s
+cd core      && dart pub get && dart test      # package core
+cd core/kdbx && dart pub get && dart test      # fork kdbx
 cd core      && dart analyze                  # 0 diagnostic (core + fork)
 
-cd app       && flutter pub get && flutter test        # 169 tests widget / unitaires
+cd app       && flutter pub get && flutter test        # tests widget / unitaires
 cd app       && flutter build linux --release          # binaire desktop
 
-cd server    && dart pub get && dart test               # serveur de sync (36 tests)
+cd server    && dart pub get && dart test               # serveur de sync
 cd extension && npm install && npm test && npm run build # extension navigateur
 ```
 
 La CI (`.github/workflows/dart.yml`) lance `dart analyze`/`dart test` sur `core`
-et `core/kdbx`, `flutter analyze`/`flutter test`/`flutter build` (web + linux + android)
-sur `app`, `dart analyze`/`dart test` sur `server`, et `typecheck`/`test`/`build`/
+et `core/kdbx`, `flutter analyze`/`flutter test`/`flutter build` (web + linux +
+android sur un runner Linux, windows sur un runner Windows) sur `app`,
+`dart analyze`/`dart test` sur `server`, et `typecheck`/`test`/`build`/
 `package` (Chrome + Firefox)/`lint:firefox` sur `extension`, à chaque push.
 
 **Versions.** Le numéro est dupliqué dans l'arbre (un fichier par composant,
@@ -323,11 +329,13 @@ git tag v0.8.2 && git push origin v0.8.2
 ```
 
 La release porte `magicpassword-v0.8.2-web.tar.gz`,
-`magicpassword-v0.8.2-linux-x64.tar.gz`, `magicpassword-v0.8.2.apk`,
+`magicpassword-v0.8.2-linux-x64.tar.gz`, `magicpassword-v0.8.2-windows-x64.zip`
+(décompresser, lancer `magicpassword.exe`), `magicpassword-v0.8.2.apk`,
 `magicpassword-v0.8.2.aab`, `magicpassword-sync-v0.8.2-linux-x64.tar.gz` (binaire
 serveur autonome + unité systemd durcie), `magicpassword-v0.8.2-chrome.zip`,
-`magicpassword-v0.8.2-firefox.xpi` et `SHA256SUMS` (vérification :
-`sha256sum -c SHA256SUMS`). Un tag contenant un `-` (`v0.9.0-rc1`) est publié en
+`magicpassword-v0.8.2-firefox.xpi`, `magicpassword-v0.8.2-extension-source.tar.gz`
+(les sources de l'extension, pour la revue des stores — le paquet livré est
+minifié) et `SHA256SUMS` (vérification : `sha256sum -c SHA256SUMS`). Un tag contenant un `-` (`v0.9.0-rc1`) est publié en
 pré-release.
 
 ## Limites connues

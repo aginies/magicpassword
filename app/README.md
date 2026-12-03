@@ -24,6 +24,14 @@ KDBX4. The crypto core and the data model live in the pure Dart package
 - **Detail / edit**: entry types (server, payment card, identity, web, API key),
   password generator + live strength meter, **TOTP codes** (2FA, live
   countdown), URL opened in the browser, passport / ID card fields.
+- **Add from a 2FA QR code** (phone only): the **QR button** above the "+"
+  scans the `otpauth://` QR a site shows when you enable two-factor auth and
+  pre-fills a **web** entry — title = issuer, username = account, URL only when
+  it is obvious (issuer already a domain, else an e-mail account on a company
+  domain — never a public mailbox such as `gmail.com`), plus the OTP URI. The
+  QR never contains the password: the form opens for review, you type the
+  password and save. Hidden where `mobile_scanner` doesn't exist (web, Linux,
+  Windows), see `lib/platform/camera.dart`.
 - **QR secret sharing** (serverless): `mobile_scanner` (camera) + `qr_flutter`,
   with a "Paste" (base64) fallback on web / without a camera.
 - **E2E synchronisation**: the encrypted blob (MPQ1 envelope) is pushed/pulled
@@ -38,14 +46,21 @@ KDBX4. The crypto core and the data model live in the pure Dart package
   only runs while the vault is **unlocked**: there
   is no sync on the unlock screen (master-password entry). A modal veil blocks
   the UI while a blocking pull/connect is in progress (an unlocked vault is
-  reloaded after a pull — no stale data).
+  reloaded after a pull — no stale data). When the session expires, the
+  **offline indicator** in the top bar is tappable and opens the reconnect
+  dialog; **Settings → "Reconnect with biometrics"** keeps the *account*
+  password in the device keystore (never in SharedPreferences) and unlocks it
+  with a fingerprint / Face ID, so a phone user never types it twice. That
+  password is the sync account one — it decrypts nothing, the master password
+  is still never stored.
 - **CSV import / export**: import browser password exports (Chrome/Edge/Brave,
   Firefox, Safari, Bitwarden, KeePass) with a per-row merge plan (add /
   duplicate / conflict); export back to the Chrome CSV format, re-importable
   by the browsers (plain-text warning included).
 - **Settings**: biometrics, auto-lock (inactivity + background), theme
-  (system / light / dark / **AMOLED dark**), language (EN / FR / DE), sync
-  account, master password change, import/export, recycle bin. Locking also
+  (system / light / dark / **AMOLED dark**), **text size** (80–150 %, applied on
+  top of the system scaling — dialogs and menus included), language (EN / FR /
+  DE), sync account, master password change, import/export, recycle bin. Locking also
   closes every open dialog / modal sheet
   (they live on the root navigator, above the unlock screen).
 - **i18n**: French (template), English, German.
@@ -66,6 +81,7 @@ app/
 │   ├── sync/
 │   │   ├── sync_client.dart       # REST client of the sync server
 │   │   ├── sync_service.dart      # push/pull orchestration (E2E blob)
+│   │   ├── sync_credentials.dart  # sync account password in the keystore
 │   │   └── sync_format.dart       # timestamp formatting (i18n)
 │   └── ui/
 │       ├── unlock_screen.dart     # unlock / creation
@@ -73,6 +89,7 @@ app/
 │       ├── entry_detail_screen.dart   # detail (TOTP, sharing, copy)
 │       ├── entry_edit_screen.dart     # create / edit + generator
 │       ├── share_screen.dart          # QR sharing (send / receive)
+│       ├── widgets/qr_scanner_screen.dart  # camera screen (2FA + sharing)
 │       ├── import_screen.dart         # browser CSV import (plan + selection)
 │       ├── csv_import.dart            # file picker + CSV decoding
 │       ├── csv_export.dart            # CSV writing (Save As…)

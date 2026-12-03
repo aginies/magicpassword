@@ -4,6 +4,9 @@
   "appName": "MagicPassword",
   "vault": "Tresor",
   "newEntry": "Neuer Eintrag",
+  "addFromQr": "Aus 2FA-QR-Code hinzufügen",
+  "scanOtpQr": "2FA-QR-Code scannen",
+  "otpQrInvalid": "Dieser QR-Code ist keine gültige 2FA-URI (otpauth://).",
   "searchHint": "Suchen…",
   "filterAll": "Alle",
   "filterAllCount": "Alle ({count})",
@@ -54,6 +57,10 @@
   "languageFrench": "Français",
   "languageEnglish": "English",
   "languageGerman": "Deutsch",
+  "textSize": "Textgröße",
+  "textSizeHint": "Vergrößert oder verkleinert den gesamten Text der App, zusätzlich zur Systemeinstellung.",
+  "textSizeDecrease": "Text verkleinern",
+  "textSizeIncrease": "Text vergrößern",
   "security": "Sicherheit",
   "biometric": "Biometrie",
   "biometricHint": "Entsperren per Fingerabdruck / Face ID",
@@ -291,10 +298,20 @@
   "syncServerUnreachable": "Server nicht erreichbar",
   "syncOffline": "Offline",
   "syncSessionExpired":
-      "Sitzung abgelaufen — melden Sie sich in den Einstellungen an.",
+      "Sitzung abgelaufen — tippen Sie zum Wiederverbinden.",
   "syncReconnect": "Wieder verbinden",
   "syncNeedReconnect": "erneut verbinden",
   "syncReconnectHint": "Ihre Sitzung ist abgelaufen. Geben Sie Ihr Passwort ein, um sich wieder zu verbinden.",
+  "syncBiometric": "Mit Biometrie wieder verbinden",
+  "syncBiometricHint": "Sitzung per Fingerabdruck / Face ID erneuern, statt das Kontopasswort erneut einzugeben.",
+  "syncBiometricStore": "Kontopasswort",
+  "syncBiometricStoreHint": "Einmal eingegeben: Es wird im sicheren Schlüsselspeicher des Geräts abgelegt und nach einer biometrischen Prüfung gelesen.",
+  "syncBiometricReconnect": "Mit Biometrie wieder verbinden",
+  "syncBiometricReason": "Identität bestätigen, um sich wieder mit dem Server zu verbinden",
+  "syncBiometricNoPassword": "Kein Passwort gespeichert: Geben Sie es einmal ein, um es zu speichern.",
+  "syncBiometricStale": "Das gespeicherte Passwort wurde abgelehnt (auf einem anderen Gerät geändert): Geben Sie es erneut ein.",
+  "syncBiometricFailed": "Biometrie abgelehnt.",
+  "syncBiometricStoreFailed": "Das Passwort konnte nicht im Schlüsselspeicher des Geräts abgelegt werden.",
   "syncDeleteAccount": "Konto löschen",
   "syncDeleteAccountHint": "Löscht das Konto und den auf dem Server gespeicherten Tresor.",
   "syncDeleteAccountConfirm": "Konto und den auf dem Server gespeicherten Tresor endgültig löschen? Diese Aktion kann nicht rückgängig gemacht werden.",
@@ -303,5 +320,21 @@
   "changePasswordHint": "Master-Passwort des Tresors ändern",
   "newPassword": "Neues Passwort",
   "confirmNewPassword": "Neues Passwort bestätigen",
-  "passwordChanged": "Passwort geändert"
+
+  "passwordChanged": "Passwort geändert",
+
+  "vaultErrorMissing": "Kein Tresor gefunden.",
+  "vaultErrorWrongPassword": "Falsches Master-Passwort.",
+  "vaultErrorCorrupt": "Beschädigter Tresor.",
+  "vaultErrorCreateFailed": "Der Tresor konnte nicht erstellt werden.",
+  "vaultErrorOpenFailed": "Der Tresor konnte nicht geöffnet werden.",
+  "vaultErrorSaveFailed": "Der Tresor konnte nicht gespeichert werden.",
+  "vaultErrorChangePasswordFailed": "Das Master-Passwort konnte nicht geändert werden.",
+  "vaultErrorWithDetail": "{message} ({detail})",
+  "@vaultErrorWithDetail": {
+    "placeholders": {
+      "message": { "type": "String" },
+      "detail": { "type": "String" }
+    }
+  }
 }

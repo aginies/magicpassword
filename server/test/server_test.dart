@@ -4,8 +4,8 @@ import 'package:magicpassword_server/server.dart';
 import 'package:shelf/shelf.dart';
 import 'package:test/test.dart';
 
-/// Tests du serveur de synchronisation (E2E : le serveur ne stocke que du
-/// chiffré). On appelle le handler shelf directement (pas de socket).
+/// Sync server tests (E2E: the server only stores encrypted data). The shelf
+/// handler is called directly (no socket).
 void main() {
   late Db db;
   late SyncServer server;
@@ -56,7 +56,7 @@ void main() {
     expect(r.statusCode, 400);
   });
 
-  test('register : email ou mot de passe trop long → 400', () async {
+  test('register: email or password too long → 400', () async {
     expect(
         (await call('POST', 'api/register',
             body: {'email': 'a@${'b' * 300}.com', 'password': 'secret'}))
@@ -67,7 +67,7 @@ void main() {
             body: {'email': 'a@b.com', 'password': 'x' * 300}))
             .statusCode,
         400);
-    // Les bornes elles-mêmes passent.
+    // The bounds themselves pass.
     expect(
         (await call('POST', 'api/register',
             body: {'email': 'a@${'b' * 247}.com', 'password': 'x' * 256}))
@@ -75,7 +75,7 @@ void main() {
         200);
   });
 
-  test('login : email ou mot de passe trop long → 400', () async {
+  test('login: email or password too long → 400', () async {
     await register('a@b.com', 'secret');
     expect(
         (await call('POST', 'api/login',
@@ -89,7 +89,7 @@ void main() {
         400);
   });
 
-  test('vault : checksum trop long → 400', () async {
+  test('vault: checksum too long → 400', () async {
     final token = await register('a@b.com', 'secret');
     final r = await call('PUT', 'api/vault', token: token, body: {
       'blob': base64.encode([1]),
@@ -100,7 +100,7 @@ void main() {
     expect(r.statusCode, 400);
   });
 
-  test('inscription ouverte par défaut (aucun jeton configuré)', () async {
+  test('registration open by default (no token configured)', () async {
     expect(
         (await call('POST', 'api/register',
             body: {'email': 'a@b.com', 'password': 'secret'}))
@@ -108,7 +108,7 @@ void main() {
         200);
   });
 
-  test('jeton d\'inscription : manquant/erroné → 403, correct → 200', () async {
+  test('registration token: missing/wrong → 403, correct → 200', () async {
     final guarded = SyncServer(db, null, const Duration(hours: 24), null, 'let-me-in');
 
     Future<Response> reg(Map<String, dynamic> body) async => guarded.handler(
@@ -118,27 +118,27 @@ void main() {
             headers: {'content-type': 'application/json'},
             body: jsonEncode(body)));
 
-    // Jeton manquant.
+    // Missing token.
     expect((await reg({'email': 'a@b.com', 'password': 'secret'})).statusCode, 403);
-    // Jeton erroné.
+    // Wrong token.
     expect(
         (await reg(
                 {'email': 'a@b.com', 'password': 'secret', 'registrationToken': 'wrong'}))
             .statusCode,
         403);
-    // Jeton correct → compte créé.
+    // Correct token → account created.
     expect(
         (await reg(
                 {'email': 'a@b.com', 'password': 'secret', 'registrationToken': 'let-me-in'}))
             .statusCode,
         200);
-    // Pas d'oracle : sans jeton valide, un email déjà pris renvoie 403 (pas 409).
+    // No oracle: without a valid token, an already-taken email returns 403 (not 409).
     expect(
         (await reg(
                 {'email': 'a@b.com', 'password': 'other', 'registrationToken': 'wrong'}))
             .statusCode,
         403);
-    // Le login reste accessible sans jeton.
+    // Login stays reachable without a token.
     final login = await guarded.handler(Request(
         'POST',
         Uri.parse('http://localhost/api/login'),
@@ -147,26 +147,26 @@ void main() {
     expect(login.statusCode, 200);
   });
 
-  test('sessions : plafonnées par utilisateur, les plus anciennes purgées',
+  test('sessions: capped per user, the oldest are purged',
       () async {
     await register('a@b.com', 'secret');
     final tokens = <String>[];
     for (var i = 0; i < Db.maxSessionsPerUser + 3; i++) {
-      // Espacer pour que created_at soit strictement croissant (l'ordre de
-      // purge repose dessus).
+      // Spaced out so that created_at is strictly increasing (the purge order
+      // relies on it).
       if (i > 0) await Future<void>.delayed(const Duration(milliseconds: 2));
       final r = await call('POST', 'api/login',
           body: {'email': 'a@b.com', 'password': 'secret'});
       expect(r.statusCode, 200);
       tokens.add((await json(r))['token'] as String);
     }
-    // Les 3 plus anciennes sessions sont purgées (401) — y compris celle de
-    // l'inscription, la plus ancienne de toutes.
+    // The 3 oldest sessions are purged (401) — including the registration one,
+    // the oldest of all.
     for (final old in tokens.take(3)) {
       expect((await call('GET', 'api/vault', token: old)).statusCode, 401);
     }
-    // Les [maxSessionsPerUser] plus récentes restent valides (404 = authentifié,
-    // pas encore de coffre).
+    // The [maxSessionsPerUser] most recent ones stay valid (404 = authenticated,
+    // no vault yet).
     for (final fresh in tokens.skip(3)) {
       expect((await call('GET', 'api/vault', token: fresh)).statusCode, 404);
     }
@@ -189,7 +189,7 @@ void main() {
 
   test('vault: 404 → put → get round-trip', () async {
     final token = await register('a@b.com', 'secret');
-    // Pas encore de coffre.
+    // No vault yet.
     var r = await call('GET', 'api/vault', token: token);
     expect(r.statusCode, 404);
     // Push.
@@ -208,12 +208,12 @@ void main() {
     expect(v['checksum'], 'abc');
   });
 
-  test('vault: timestamp plus ancien rejeté (409) + coffre courant renvoyé',
+  test('vault: older timestamp rejected (409) + current vault returned',
       () async {
     final token = await register('a@b.com', 'secret');
     await call('PUT', 'api/vault', token: token,
         body: {'blob': base64.encode([1]), 'version': 1, 'timestamp': 2000, 'checksum': 'a'});
-    // Push plus ancien → rejeté, le coffre courant (plus récent) est renvoyé.
+    // Older push → rejected, the current (newer) vault is returned.
     final r = await call('PUT', 'api/vault', token: token,
         body: {'blob': base64.encode([9]), 'version': 2, 'timestamp': 1000, 'checksum': 'b'});
     expect(r.statusCode, 409);
@@ -223,7 +223,7 @@ void main() {
     expect(base64Decode(v['blob'] as String), [1]);
   });
 
-  test('vault: timestamp plus récent stocké', () async {
+  test('vault: newer timestamp stored', () async {
     final token = await register('a@b.com', 'secret');
     await call('PUT', 'api/vault', token: token,
         body: {'blob': base64.encode([1]), 'version': 1, 'timestamp': 1000, 'checksum': 'a'});
@@ -233,14 +233,14 @@ void main() {
     expect((await json(r))['stored'], true);
   });
 
-  test('vault: blob base64 invalide → 400', () async {
+  test('vault: invalid base64 blob → 400', () async {
     final token = await register('a@b.com', 'secret');
     final r = await call('PUT', 'api/vault', token: token,
         body: {'blob': '!!!', 'version': 1, 'timestamp': 1000, 'checksum': 'a'});
     expect(r.statusCode, 400);
   });
 
-  test('vault: timestamp dans le futur lointain ou négatif → 400', () async {
+  test('vault: far-future or negative timestamp → 400', () async {
     final token = await register('a@b.com', 'secret');
     final futureTs = DateTime.now().millisecondsSinceEpoch + const Duration(hours: 1).inMilliseconds;
     final r1 = await call('PUT', 'api/vault', token: token,
@@ -252,12 +252,12 @@ void main() {
     expect(r2.statusCode, 400);
   });
 
-  test('requête non authentifiée → 401', () async {
+  test('unauthenticated request → 401', () async {
     expect((await call('GET', 'api/vault')).statusCode, 401);
     expect((await call('PUT', 'api/vault', body: {'blob': 'x'})).statusCode, 401);
   });
 
-  test('supprimer le compte → login impossible', () async {
+  test('deleting the account → login impossible', () async {
     final token = await register('a@b.com', 'secret');
     expect((await call('DELETE', 'api/account', token: token)).statusCode, 204);
     final login =
@@ -265,19 +265,19 @@ void main() {
     expect(login.statusCode, 401);
   });
 
-  test('change password : courant correct → 200, login avec le nouveau', () async {
+  test('change password: correct current → 200, login with the new one', () async {
     final token = await register('a@b.com', 'secret');
     final r = await call('POST', 'api/password', token: token,
         body: {'currentPassword': 'secret', 'newPassword': 'nouveau'});
     expect(r.statusCode, 200);
     expect((await json(r))['changed'], true);
-    // L'ancien mot de passe ne marche plus.
+    // The old password no longer works.
     expect(
         (await call('POST', 'api/login',
             body: {'email': 'a@b.com', 'password': 'secret'}))
             .statusCode,
         401);
-    // Le nouveau mot de passe marche.
+    // The new password works.
     expect(
         (await call('POST', 'api/login',
             body: {'email': 'a@b.com', 'password': 'nouveau'}))
@@ -285,12 +285,12 @@ void main() {
         200);
   });
 
-  test('change password : courant erroné → 401, mot de passe inchangé', () async {
+  test('change password: wrong current → 401, password unchanged', () async {
     final token = await register('a@b.com', 'secret');
     final r = await call('POST', 'api/password', token: token,
         body: {'currentPassword': 'wrong', 'newPassword': 'nouveau'});
     expect(r.statusCode, 401);
-    // Le mot de passe d'origine fonctionne toujours.
+    // The original password still works.
     expect(
         (await call('POST', 'api/login',
             body: {'email': 'a@b.com', 'password': 'secret'}))
@@ -298,21 +298,21 @@ void main() {
         200);
   });
 
-  test('change password : champs manquants/vides → 400', () async {
+  test('change password: missing/empty fields → 400', () async {
     final token = await register('a@b.com', 'secret');
-    // newPassword manquant.
+    // Missing newPassword.
     expect(
         (await call('POST', 'api/password',
             token: token, body: {'currentPassword': 'secret'}))
             .statusCode,
         400);
-    // currentPassword manquant.
+    // Missing currentPassword.
     expect(
         (await call('POST', 'api/password',
             token: token, body: {'newPassword': 'nouveau'}))
             .statusCode,
         400);
-    // newPassword vide.
+    // Empty newPassword.
     expect(
         (await call('POST', 'api/password',
             token: token,
@@ -321,7 +321,7 @@ void main() {
         400);
   });
 
-  test('change password : nouveau trop long → 400', () async {
+  test('change password: new one too long → 400', () async {
     final token = await register('a@b.com', 'secret');
     expect(
         (await call('POST', 'api/password',
@@ -331,7 +331,7 @@ void main() {
         400);
   });
 
-  test('change password : non authentifié → 401', () async {
+  test('change password: unauthenticated → 401', () async {
     await register('a@b.com', 'secret');
     expect(
         (await call('POST', 'api/password',
@@ -340,29 +340,29 @@ void main() {
         401);
   });
 
-  test('change password : déconnecte les autres sessions, garde la courante',
+  test('change password: logs out the other sessions, keeps the current one',
       () async {
     final token = await register('a@b.com', 'secret');
-    // Une deuxième session (un autre appareil).
+    // A second session (another device).
     final login = await call('POST', 'api/login',
         body: {'email': 'a@b.com', 'password': 'secret'});
     final otherToken = (await json(login))['token'] as String;
     expect(otherToken, isNot(token));
-    // Les deux sessions sont valides avant le changement (404 = authentifié,
-    // pas encore de coffre).
+    // Both sessions are valid before the change (404 = authenticated, no
+    // vault yet).
     expect((await call('GET', 'api/vault', token: token)).statusCode, 404);
     expect((await call('GET', 'api/vault', token: otherToken)).statusCode, 404);
-    // Change le mot de passe depuis la session courante.
+    // Changes the password from the current session.
     final r = await call('POST', 'api/password', token: token,
         body: {'currentPassword': 'secret', 'newPassword': 'nouveau'});
     expect(r.statusCode, 200);
-    // La session courante reste valide.
+    // The current session stays valid.
     expect((await call('GET', 'api/vault', token: token)).statusCode, 404);
-    // L'autre session est déconnectée.
+    // The other session is logged out.
     expect((await call('GET', 'api/vault', token: otherToken)).statusCode, 401);
   });
 
-  test('deux comptes isolés (blobs distincts)', () async {
+  test('two isolated accounts (distinct blobs)', () async {
     final t1 = await register('a@b.com', 'secret1');
     final t2 = await register('c@d.com', 'secret2');
     await call('PUT', 'api/vault', token: t1,
@@ -377,35 +377,35 @@ void main() {
 
   const day = 24 * 60 * 60 * 1000;
 
-  test('purge : compte inactif supprimé, compte actif conservé', () async {
+  test('purge: inactive account deleted, active account kept', () async {
     await register('a@b.com', 'secret1');
     await register('c@d.com', 'secret2');
-    // Fait vieillir a@b.com (inactif depuis 60 jours).
+    // Ages a@b.com (inactive for 60 days).
     final now = DateTime.now().millisecondsSinceEpoch;
     final userA = db.userByEmail('a@b.com')!;
     db.touchUser(userA.$1, now - 60 * day);
-    // Purge au-delà de 30 jours d'inactivité.
+    // Purge beyond 30 days of inactivity.
     final purged = db.purgeStaleUsers(now - 30 * day);
-    expect(purged, 1); // seul a@b.com est purgé
+    expect(purged, 1); // only a@b.com is purged
     expect(db.userByEmail('a@b.com'), isNull);
-    expect(db.userByEmail('c@d.com'), isNotNull); // actif, conservé
+    expect(db.userByEmail('c@d.com'), isNotNull); // active, kept
   });
 
-  test('purge : un accès vault rafraîchit last_access_at (compte conservé)',
+  test('purge: a vault access refreshes last_access_at (account kept)',
       () async {
     final token = await register('a@b.com', 'secret');
     final now = DateTime.now().millisecondsSinceEpoch;
     final user = db.userByEmail('a@b.com')!;
-    db.touchUser(user.$1, now - 60 * day); // inactif depuis 60 jours
-    // Un accès (pull, même sans coffre → 404) rafraîchit last_access_at.
+    db.touchUser(user.$1, now - 60 * day); // inactive for 60 days
+    // An access (pull, even without a vault → 404) refreshes last_access_at.
     await call('GET', 'api/vault', token: token);
-    // Le compte est maintenant actif : rien à purger.
+    // The account is now active: nothing to purge.
     final purged = db.purgeStaleUsers(now - 30 * day);
     expect(purged, 0);
     expect(db.userByEmail('a@b.com'), isNotNull);
   });
 
-  test('audit : register/push/pull journalisés (qui, quoi, quand)', () async {
+  test('audit: register/push/pull logged (who, what, when)', () async {
     final lines = <String>[];
     final audited = SyncServer(db, null, const Duration(hours: 24), lines.add);
 
@@ -438,15 +438,15 @@ void main() {
             l.contains('PUSH audit@x.com v=4') && l.contains('stored')),
         isTrue);
     expect(lines.any((l) => l.contains('PULL audit@x.com v=4')), isTrue);
-    // Chaque ligne commence par un horodatage ISO-8601 (« quand »).
+    // Every line starts with an ISO-8601 timestamp ("when").
     expect(
         lines.every((l) => RegExp(r'^\d{4}-\d{2}-\d{2}T').hasMatch(l)), isTrue);
-    // Aucun secret dans le journal : ni mot de passe, ni jeton, ni blob.
+    // No secret in the log: no password, no token, no blob.
     expect(lines.any((l) => l.contains('secret')), isFalse);
     expect(lines.any((l) => l.contains(token)), isFalse);
   });
 
-  test('rate limit : les échecs répétés de login renvoient 429', () async {
+  test('rate limit: repeated login failures return 429', () async {
     final limiter = RateLimiter(maxFailures: 3, window: const Duration(minutes: 1));
     final throttledServer = SyncServer(db, null, const Duration(hours: 24), null, '', limiter);
 
@@ -460,15 +460,15 @@ void main() {
       return await throttledServer.handler(req);
     }
 
-    // 3 échecs (401)
+    // 3 failures (401)
     for (var i = 0; i < 3; i++) {
       expect((await loginAttempt('wrong$i')).statusCode, 401);
     }
-    // Le 4e échec est bloqué par le rate limiter (429)
+    // The 4th failure is blocked by the rate limiter (429)
     expect((await loginAttempt('wrong4')).statusCode, 429);
   });
 
-  test('rate limit : les inscriptions excessives depuis la même IP renvoient 429', () async {
+  test('rate limit: excessive registrations from the same IP return 429', () async {
     final limiter = RateLimiter(maxRegistrations: 2, window: const Duration(minutes: 1));
     final throttledServer = SyncServer(db, null, const Duration(hours: 24), null, '', limiter);
 
@@ -484,7 +484,7 @@ void main() {
 
     expect((await regAttempt('user1@x.com')).statusCode, 200);
     expect((await regAttempt('user2@x.com')).statusCode, 200);
-    // 3e tentative dépasse la limite
+    // 3rd attempt exceeds the limit
     expect((await regAttempt('user3@x.com')).statusCode, 429);
   });
 }

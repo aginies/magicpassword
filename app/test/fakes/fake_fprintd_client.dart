@@ -2,47 +2,47 @@ import 'dart:async';
 
 import 'package:magicpassword/platform/fprintd/fprintd_client.dart';
 
-/// Faux [FprintdClient] pour les tests : scripte les statuts `VerifyStatus`
-/// et les erreurs, et journalise les appels pour vérifier la séquence
+/// Fake [FprintdClient] for tests: scripts the `VerifyStatus` statuses and the
+/// errors, and logs the calls so the sequence can be checked
 /// (claim → verifyStart → … → verifyStop → release → close).
 ///
-/// Les statuts [scriptedStatuses] sont émis après `verifyStart` (via un
-/// délai nul), ce qui reproduit le comportement réel : fprintd n'émet de
-/// statut qu'après le démarrage de la vérification, donc après que le
-/// backend ait posé son drapeau « vérification démarrée ».
+/// The [scriptedStatuses] are emitted after `verifyStart` (through a zero
+/// delay), which reproduces the real behaviour: fprintd only emits a status
+/// once verification started, hence after the backend raised its
+/// "verification started" flag.
 class FakeFprintdClient implements FprintdClient {
-  /// Chemin du lecteur renvoyé par [getDefaultDevice] (`null` = aucun).
+  /// Reader path returned by [getDefaultDevice] (`null` = none).
   String? defaultDevice = '/net/reactivated/Fprint/Device/0';
 
-  /// Empreintes renvoyées par [listEnrolledFingers] (vide = non enregistré).
+  /// Fingers returned by [listEnrolledFingers] (empty = not enrolled).
   List<String> enrolledFingers = const ['right-index-finger'];
 
-  /// Erreur à lever sur `claim` (`null` = succès).
+  /// Error to throw from `claim` (`null` = success).
   Object? claimError;
 
-  /// Erreur à lever sur `getDefaultDevice` (`null` = succès) — sert à
-  /// simuler fprintd absent (`serviceUnavailable`) ou sans lecteur.
+  /// Error to throw from `getDefaultDevice` (`null` = success) — used to
+  /// simulate a missing fprintd (`serviceUnavailable`) or no reader.
   Object? getDefaultDeviceError;
 
-  /// Erreur à lever sur `verifyStart` (`null` = succès).
+  /// Error to throw from `verifyStart` (`null` = success).
   Object? verifyStartError;
 
-  /// Erreur à lever sur `listEnrolledFingers` (`null` = succès).
+  /// Error to throw from `listEnrolledFingers` (`null` = success).
   Object? listEnrolledFingersError;
 
-  /// Statuts à émettre sur le flux après `verifyStart`, dans l'ordre.
+  /// Statuses to emit on the stream after `verifyStart`, in order.
   List<(String, bool)> scriptedStatuses = const [];
 
-  /// Émet les statuts **pendant** `VerifyStart` (avant son retour), comme un
-  /// capteur « press » avec le doigt déjà posé : le backend ne doit pas perdre
-  /// le statut terminal.
+  /// Emits the statuses **during** `VerifyStart` (before it returns), like a
+  /// "press" sensor with the finger already on it: the backend must not lose
+  /// the terminal status.
   bool emitStatusesDuringVerifyStart = false;
 
-  /// Journal des appels, dans l'ordre.
+  /// Log of the calls, in order.
   final List<String> calls = [];
 
-  /// Complété quand `verifyStart` est appelé (le backend s'apprête alors à
-  /// attendre un statut terminal) — utile pour synchroniser les tests.
+  /// Completed when `verifyStart` is called (the backend is then about to wait
+  /// for a terminal status) — handy to synchronise tests.
   final Completer<void> verifyStarted = Completer<void>();
 
   @override
@@ -70,22 +70,24 @@ class FakeFprintdClient implements FprintdClient {
     calls.add('verifyStart');
     if (!verifyStarted.isCompleted) verifyStarted.complete();
     if (emitStatusesDuringVerifyStart) {
-      // Émission pendant l'appel : le flux délivre ces statuts dans la même
-      // boucle d'événements, avant que le backend ne reprenne après `await`.
+      // Emission during the call: the stream delivers those statuses in the
+      // same event loop, before the backend resumes after `await`.
       for (final status in scriptedStatuses) {
         _controller?.add(status);
       }
       return;
     }
     if (verifyStartError != null) throw verifyStartError!;
-    // Émission différée : garantit que le backend a posé son drapeau avant
-    // de recevoir les statuts (comme fprintd, qui n'émet qu'après le
-    // démarrage de la vérification).
-    unawaited(Future<void>.delayed(Duration.zero, () {
-      for (final status in scriptedStatuses) {
-        _controller?.add(status);
-      }
-    }));
+    // Deferred emission: guarantees the backend raised its flag before
+    // receiving the statuses (like fprintd, which only emits after
+    // verification started).
+    unawaited(
+      Future<void>.delayed(Duration.zero, () {
+        for (final status in scriptedStatuses) {
+          _controller?.add(status);
+        }
+      }),
+    );
   }
 
   @override
@@ -103,9 +105,7 @@ class FakeFprintdClient implements FprintdClient {
   @override
   Stream<(String, bool)> verifyStatusStream(String devicePath) {
     calls.add('verifyStatusStream');
-    _controller = StreamController<(String, bool)>(
-      onListen: () {},
-    );
+    _controller = StreamController<(String, bool)>(onListen: () {});
     return _controller!.stream;
   }
 

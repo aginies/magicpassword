@@ -242,12 +242,38 @@ The build therefore filters the manifest copied into `dist/`:
 ```bash
 npm run package:chrome   # → dist-artifacts/magicpassword-<ver>-chrome.zip
 npm run package:firefox  # → dist-artifacts/magicpassword-<ver>-firefox.xpi (web-ext build)
-npm run package          # both
+npm run package:source   # → dist-artifacts/magicpassword-<ver>-extension-source.tar.gz
+npm run package          # all three
 npm run lint:firefox     # web-ext lint dist (AMO manifest validation)
 ```
 
 Packages are generated in production mode (no sourcemaps) and versioned from
 `manifest.json`. `dist-artifacts/` is git-ignored.
+
+From the repository root, `./build.sh chrome`, `./build.sh firefox` and
+`./build.sh extension-source` wrap those three scripts (and
+`./build.sh extension` runs the build plus all three packages).
+
+#### Source archive (`package:source`)
+
+The shipped bundle is minified by esbuild, so a store that reviews code cannot
+read it. `npm run package:source` builds the archive to hand over with a
+release — addons.mozilla.org in particular:
+
+```
+dist-artifacts/magicpassword-<ver>-extension-source.tar.gz
+└── magicpassword-<ver>/     manifest.json, package.json, package-lock.json,
+                             esbuild.config.mjs, tsconfig*.json, *.html,
+                             src/, scripts/, _locales/, icons/, test/,
+                             README*.md, LICENSE, SOURCE.txt
+```
+
+`scripts/source-tarball.mjs` copies an **allowlist** — never `node_modules/`,
+`dist/`, `dist-artifacts/` or `.git/` (checked again after staging, which also
+happens in a temp dir: the working tree is never touched). `SOURCE.txt`
+records the rebuild recipe (`npm ci && npm run build:chrome`) and the Node
+version. `icons/` and `src/argon2-wasm-b64.ts` are build *inputs*, so they are
+included.
 
 ## Load the extension (developer mode)
 

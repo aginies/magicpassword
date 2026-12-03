@@ -7,6 +7,8 @@ import 'package:magicpassword_core/magicpassword_core.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'vault_error.dart';
+
 /// Filtre de la liste du coffre.
 enum EntryFilter { all, favorites, weak, reused }
 
@@ -23,7 +25,7 @@ class VaultController extends ChangeNotifier {
   final String _vaultPath;
 
   UnlockedVault? _vault;
-  String? _error;
+  VaultError? _error;
   bool _busy = false;
 
   /// Mot de passe maître retenu **en mémoire** pendant la session déverrouillée
@@ -91,7 +93,7 @@ class VaultController extends ChangeNotifier {
 
   bool get isUnlocked => _vault != null && !_vault!.isLocked;
   bool get isBusy => _busy;
-  String? get error => _error;
+  VaultError? get error => _error;
 
   /// Clé du statut d'avancement (voir [_status]), pour l'écran de déblocage.
   String? get status => _status;
@@ -138,13 +140,18 @@ class VaultController extends ChangeNotifier {
   /// rebuild. Le filtre « faibles » attend la carte zxcvbn calculée dans un
   /// isolate de fond ([_ensureWeakMap]) : tant qu'elle n'est pas prête, la
   /// liste est vide et [isFiltering] est vrai (l'UI affiche un indicateur).
+  ///
+  /// **Getter pur** : il ne déclenche rien. Lancer l'isolate ici revenait à
+  /// démarrer du travail asynchrone depuis un `build` (effet de bord dans un
+  /// getter, notification en plein build) ; ce sont les mutations
+  /// (`setFilter`, [_invalidateCaches]) qui lancent le calcul.
   List<Entry> get visibleEntries {
     if (!isUnlocked) return const [];
     final key = '$_filter|$_searchQuery|${_typeFilter?.name ?? ''}|$_tagFilter';
     final cached = _listCache;
     if (cached != null && _listCacheKey == key) return cached;
     if (_filter == EntryFilter.weak && _weakMap == null) {
-      _ensureWeakMap();
+      // Carte en cours de calcul (isolate) : liste vide, voir [isFiltering].
       return const [];
     }
     final list = _computeVisibleEntries();
@@ -162,6 +169,10 @@ class VaultController extends ChangeNotifier {
   /// (une seule fois tant que [_weakMap] n'est pas prêt). À l'arrivée : si
   /// les données n'ont pas changé entre-temps ([_weakGen]), on stocke la
   /// carte, invalide le cache de liste et notifie — la liste se remplit.
+  ///
+  /// Appelé par les mutations ([setFilter], [_invalidateCaches]) et par les
+  /// tests, jamais par un getter : c'est le point où l'on accepte un effet de
+  /// bord, et il est explicite.
   void _ensureWeakMap() {
     if (_weakMap != null || _weakComputing) return;
     final vault = _vault;
@@ -244,6 +255,9 @@ class VaultController extends ChangeNotifier {
     _weakMap = null;
     _weakGen++;
     _reusedCount = null;
+    // Filtre « faibles » actif : les mots de passe ont pu changer, on relance
+    // le calcul tout de suite (le getter [visibleEntries] ne le fait plus).
+    if (isUnlocked && _filter == EntryFilter.weak) _ensureWeakMap();
   }
 
   /// Nombre d'entrées dont le mot de passe est partagé avec au moins une
@@ -331,13 +345,27 @@ class VaultController extends ChangeNotifier {
 
   void setSearchQuery(String query) {
     if (_searchQuery == query) return;
+    final starting = _searchQuery.isEmpty && query.isNotEmpty;
     _searchQuery = query;
+    // Démarrer une recherche bascule sur « Tous » : rester sur « Favoris » ou
+    // « Réutilisés » restreindrait la recherche à l'onglet courant (l'onglet
+    // « Réutilisés » l'ignorait même complètement) — on cherchait quelque
+    // chose de présent et on ne le trouvait pas.
+    // Seule la *première* frappe bascule : re-choisir « Favoris » pendant une
+    // recherche permet de chercher dans ses favoris, sans être ramené de force.
+    if (starting &&
+        (_filter == EntryFilter.favorites || _filter == EntryFilter.reused)) {
+      _filter = EntryFilter.all;
+    }
     notifyListeners();
   }
 
   void setFilter(EntryFilter filter) {
     if (_filter == filter) return;
     _filter = filter;
+    // Le filtre « faibles » a besoin de la carte zxcvbn : on la lance ici (au
+    // changement de filtre), pas depuis le getter de la liste.
+    if (filter == EntryFilter.weak) _ensureWeakMap();
     notifyListeners();
   }
 
@@ -374,7 +402,7 @@ class VaultController extends ChangeNotifier {
       notifyListeners();
       await onSaved?.call(bytes);
     } on Exception catch (e) {
-      _error = 'Échec de la création : $e';
+      _error = VaultError(VaultErrorKind.createFailed, detail: '$e');
       notifyListeners();
       rethrow;
     } finally {
@@ -390,7 +418,7 @@ class VaultController extends ChangeNotifier {
     try {
       final file = File(_vaultPath);
       if (!file.existsSync()) {
-        _error = 'Aucun coffre trouvé.';
+        _error = const VaultError(VaultErrorKind.missing);
         notifyListeners();
         return;
       }
@@ -403,13 +431,13 @@ class VaultController extends ChangeNotifier {
       _invalidateCaches();
       notifyListeners();
     } on WrongPasswordException {
-      _error = 'Mot de passe incorrect.';
+      _error = const VaultError(VaultErrorKind.wrongPassword);
       notifyListeners();
     } on CorruptVaultException catch (e) {
-      _error = 'Coffre corrompu : ${e.message}';
+      _error = VaultError(VaultErrorKind.corrupt, detail: e.message);
       notifyListeners();
     } on Exception catch (e) {
-      _error = 'Échec de l’ouverture : $e';
+      _error = VaultError(VaultErrorKind.openFailed, detail: '$e');
       notifyListeners();
     } finally {
       _setStatus(null);
@@ -438,7 +466,7 @@ class VaultController extends ChangeNotifier {
       await onSaved?.call(bytes);
       notifyListeners();
     } on Exception catch (e) {
-      _error = 'Échec de la sauvegarde : $e';
+      _error = VaultError(VaultErrorKind.saveFailed, detail: '$e');
       notifyListeners();
     } finally {
       _setBusy(false);
@@ -458,7 +486,7 @@ class VaultController extends ChangeNotifier {
       _masterPassword = newPassword;
       await save();
     } on Exception catch (e) {
-      _error = 'Échec du changement de mot de passe : $e';
+      _error = VaultError(VaultErrorKind.changePasswordFailed, detail: '$e');
       notifyListeners();
       rethrow;
     } finally {
@@ -524,7 +552,7 @@ class VaultController extends ChangeNotifier {
     _invalidateCaches();
     final vault = _requireVault();
     final entry = vault.rootGroup.createEntry();
-    _applyDraft(entry, draft);
+    draft.applyTo(entry);
     await save();
     notifyListeners();
     return entry;
@@ -534,7 +562,7 @@ class VaultController extends ChangeNotifier {
   Future<void> updateEntry(Entry entry, EntryDraft draft) async {
     _invalidateCaches();
     _requireVault();
-    _applyDraft(entry, draft);
+    draft.applyTo(entry);
     await save();
     notifyListeners();
   }
@@ -655,7 +683,7 @@ class VaultController extends ChangeNotifier {
     var count = 0;
     for (final imported in entries) {
       final entry = group.createEntry();
-      _applyDraft(entry, _draftFromImported(imported, tags: tags));
+      _draftFromImported(imported, tags: tags).applyTo(entry);
       count++;
     }
     await save();
@@ -752,23 +780,22 @@ class VaultController extends ChangeNotifier {
   /// source, ligne `type: …` de la note (consommée puis retirée), schéma d'URL
   /// (base de données, serveur), champs carte/identité, repli `web`.
   EntryDraft _draftFromImported(ImportedEntry imported, {required String tags}) {
-    return EntryDraft(
-      title: imported.title,
-      url: imported.url,
-      username: imported.username,
-      password: imported.password,
-      apiKey: imported.apiKey,
-      notes: stripTypeNoteLines(imported.notes),
-      otpAuth: imported.otpAuth,
-      tags: tags,
-      entryType: detectEntryType(imported).name,
-      passkeyRelyingParty: imported.passkeyRelyingParty,
-      passkeyUsername: imported.passkeyUsername,
-      passkeyCredentialId: imported.passkeyCredentialId,
-      passkeyUserHandle: imported.passkeyUserHandle,
-      passkeyPrivateKeyPem: imported.passkeyPrivateKeyPem,
-      customFields: imported.customFields,
-    );
+    return EntryDraft.fromFields({
+      EntryField.title: imported.title,
+      EntryField.url: imported.url,
+      EntryField.username: imported.username,
+      EntryField.password: imported.password,
+      EntryField.apiKey: imported.apiKey,
+      EntryField.notes: stripTypeNoteLines(imported.notes),
+      EntryField.otpAuth: imported.otpAuth,
+      EntryField.tags: tags,
+      EntryField.entryType: detectEntryType(imported).name,
+      EntryField.passkeyRelyingParty: imported.passkeyRelyingParty,
+      EntryField.passkeyUsername: imported.passkeyUsername,
+      EntryField.passkeyCredentialId: imported.passkeyCredentialId,
+      EntryField.passkeyUserHandle: imported.passkeyUserHandle,
+      EntryField.passkeyPrivateKeyPem: imported.passkeyPrivateKeyPem,
+    })..customFields = Map.of(imported.customFields);
   }
 
   // -----------------------------------------------------------------
@@ -781,61 +808,6 @@ class VaultController extends ChangeNotifier {
       throw StateError('vault is locked');
     }
     return v;
-  }
-
-  void _applyDraft(Entry entry, EntryDraft d) {
-    entry.title = d.title;
-    entry.url = d.url;
-    entry.username = d.username;
-    entry.password = d.password.isEmpty ? null : d.password;
-    entry.apiKey = d.apiKey;
-    entry.notes = d.notes;
-    entry.tags = d.tags;
-    entry.otpAuth = d.otpAuth;
-    entry.entryType = d.entryType;
-    entry.isFavorite = d.isFavorite;
-    // Carte bancaire
-    entry.cardName = d.cardName;
-    entry.cardNumber = d.cardNumber;
-    entry.cardExpirationDate = d.cardExpirationDate;
-    entry.cardCVV = d.cardCVV;
-    entry.cardBank = d.cardBank;
-    entry.cardType = d.cardType;
-    entry.cardCompany = d.cardCompany;
-    // Identité
-    entry.fullName = d.fullName;
-    entry.firstName = d.firstName;
-    entry.lastName = d.lastName;
-    entry.jobTitle = d.jobTitle;
-    entry.job = d.job;
-    entry.organization = d.organization;
-    entry.email = d.email;
-    entry.cellPhone = d.cellPhone;
-    entry.street = d.street;
-    entry.city = d.city;
-    entry.state = d.state;
-    entry.zipCode = d.zipCode;
-    entry.country = d.country;
-    entry.passportNumber = d.passportNumber;
-    entry.nationalIdNumber = d.nationalIdNumber;
-    // Passkey (attributs KPEX_PASSKEY_*) : champs standards, donc absents de
-    // la synchronisation des champs personnalisés ci-dessous — les éditer
-    // ou supprimer d'autres champs ne les efface jamais.
-    entry.passkeyRelyingParty = d.passkeyRelyingParty;
-    entry.passkeyUsername = d.passkeyUsername;
-    entry.passkeyCredentialId = d.passkeyCredentialId;
-    entry.passkeyUserHandle = d.passkeyUserHandle;
-    entry.passkeyPrivateKeyPem = d.passkeyPrivateKeyPem;
-    // Champs personnalisés : synchronisation complète — on supprime ceux qui
-    // ne sont plus dans le draft, puis on écrit les nouveaux.
-    final existing = entry.customFields.keys.toSet();
-    final draftKeys = d.customFields.keys.toSet();
-    for (final key in existing.difference(draftKeys)) {
-      entry.removeCustomField(key);
-    }
-    for (final e in d.customFields.entries) {
-      entry.setCustomField(e.key, e.value.isEmpty ? null : e.value);
-    }
   }
 
   Future<Uint8List> _writeVault(UnlockedVault vault) async {
@@ -909,130 +881,58 @@ class VaultController extends ChangeNotifier {
 }
 
 /// Données d'une entrée pour la création / modification (formulaire).
+///
+/// Les champs texte ne sont **pas** déclarés ici : ils viennent de la table
+/// `EntryField` du cœur (`Entry.readField` / `Entry.writeField`). Ajouter un
+/// champ au modèle le rend donc disponible dans le brouillon sans toucher
+/// [fromEntry], [applyTo] ni les écrans — auparavant la liste des 36 champs
+/// était recopiée à quatre endroits, et un oubli passait silencieusement
+/// (champ perdu à l'enregistrement).
 class EntryDraft {
-  EntryDraft({
-    this.title = '',
-    this.url = '',
-    this.username = '',
-    this.password = '',
-    this.apiKey = '',
-    this.notes = '',
-    this.tags = '',
-    this.otpAuth = '',
-    this.entryType = '',
-    this.isFavorite = false,
-    this.cardName = '',
-    this.cardNumber = '',
-    this.cardExpirationDate = '',
-    this.cardCVV = '',
-    this.cardBank = '',
-    this.cardType = '',
-    this.cardCompany = '',
-    this.fullName = '',
-    this.firstName = '',
-    this.lastName = '',
-    this.jobTitle = '',
-    this.job = '',
-    this.organization = '',
-    this.email = '',
-    this.cellPhone = '',
-    this.street = '',
-    this.city = '',
-    this.state = '',
-    this.zipCode = '',
-    this.country = '',
-    this.passportNumber = '',
-    this.nationalIdNumber = '',
-    this.passkeyRelyingParty = '',
-    this.passkeyUsername = '',
-    this.passkeyCredentialId = '',
-    this.passkeyUserHandle = '',
-    this.passkeyPrivateKeyPem = '',
-    this.customFields = const {},
-  });
+  EntryDraft() : _text = {};
 
-  /// Construit un draft depuis une entrée existante.
-  factory EntryDraft.fromEntry(Entry e) {
-    return EntryDraft(
-      title: e.title,
-      url: e.url,
-      username: e.username,
-      password: e.password ?? '',
-      apiKey: e.apiKey,
-      notes: e.notes,
-      tags: e.tags,
-      otpAuth: e.otpAuth ?? '',
-      entryType: e.entryType,
-      isFavorite: e.isFavorite,
-      cardName: e.cardName,
-      cardNumber: e.cardNumber,
-      cardExpirationDate: e.cardExpirationDate,
-      cardCVV: e.cardCVV,
-      cardBank: e.cardBank,
-      cardType: e.cardType,
-      cardCompany: e.cardCompany,
-      fullName: e.fullName,
-      firstName: e.firstName,
-      lastName: e.lastName,
-      jobTitle: e.jobTitle,
-      job: e.job,
-      organization: e.organization,
-      email: e.email,
-      cellPhone: e.cellPhone,
-      street: e.street,
-      city: e.city,
-      state: e.state,
-      zipCode: e.zipCode,
-      country: e.country,
-      passportNumber: e.passportNumber,
-      nationalIdNumber: e.nationalIdNumber,
-      passkeyRelyingParty: e.passkeyRelyingParty,
-      passkeyUsername: e.passkeyUsername,
-      passkeyCredentialId: e.passkeyCredentialId,
-      passkeyUserHandle: e.passkeyUserHandle,
-      passkeyPrivateKeyPem: e.passkeyPrivateKeyPem,
-      customFields: Map.of(e.customFields),
-    );
+  /// Brouillon limité aux champs fournis (import CSV, tests) : les autres
+  /// restent vides et videront le champ correspondant à l'enregistrement.
+  EntryDraft.fromFields(Map<EntryField, String> fields) : _text = Map.of(fields);
+
+  /// Construit un brouillon depuis une entrée existante.
+  factory EntryDraft.fromEntry(Entry entry) => EntryDraft.fromFields({
+    for (final field in EntryField.values) field: entry.readField(field),
+  })
+    ..isFavorite = entry.isFavorite
+    ..customFields = Map.of(entry.customFields);
+
+  /// Valeurs des champs texte, par champ (absente = vide).
+  final Map<EntryField, String> _text;
+
+  /// Valeur du champ texte [field] (`''` s'il est vide).
+  String operator [](EntryField field) => _text[field] ?? '';
+
+  /// Fixe le champ texte [field].
+  void operator []=(EntryField field, String value) => _text[field] = value;
+
+  bool isFavorite = false;
+
+  Map<String, String> customFields = const {};
+
+  /// Écrit le brouillon dans [entry] : champs texte (convention « vide ==
+  /// absent » du cœur : une valeur vide supprime le champ), favori, puis
+  /// synchronisation **complète** des champs personnalisés (ceux absents du
+  /// brouillon sont supprimés).
+  void applyTo(Entry entry) {
+    for (final field in EntryField.values) {
+      entry.writeField(field, this[field]);
+    }
+    entry.isFavorite = isFavorite;
+    final existing = entry.customFields.keys.toSet();
+    final draftKeys = customFields.keys.toSet();
+    for (final key in existing.difference(draftKeys)) {
+      entry.removeCustomField(key);
+    }
+    for (final e in customFields.entries) {
+      entry.setCustomField(e.key, e.value.isEmpty ? null : e.value);
+    }
   }
-
-  String title;
-  String url;
-  String username;
-  String password;
-  String apiKey;
-  String notes;
-  String tags;
-  String otpAuth;
-  String entryType;
-  bool isFavorite;
-  String cardName;
-  String cardNumber;
-  String cardExpirationDate;
-  String cardCVV;
-  String cardBank;
-  String cardType;
-  String cardCompany;
-  String fullName;
-  String firstName;
-  String lastName;
-  String jobTitle;
-  String job;
-  String organization;
-  String email;
-  String cellPhone;
-  String street;
-  String city;
-  String state;
-  String zipCode;
-  String country;
-  String passportNumber;
-  String nationalIdNumber;
-  String passkeyRelyingParty;
-  String passkeyUsername;
-  String passkeyCredentialId;
-  String passkeyUserHandle;
-  String passkeyPrivateKeyPem;
-  Map<String, String> customFields;
 }
 
 /// Fonction pure, exécutable dans un isolate de fond : pour chaque mot de

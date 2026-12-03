@@ -27,6 +27,15 @@ Dart pur [`../core`](../core) ; cette app est une couche Flutter fine au-dessus
   web, clé API), générateur de mots de passe + mètre de force en direct,
   **codes TOTP** (2FA, compte à rebours en direct), URL ouverte dans le
   navigateur, champs passeport / CNI.
+- **Ajout depuis un QR code 2FA** (smartphone uniquement) : le **bouton QR**
+  au-dessus du « + » scanne le QR `otpauth://` affiché par un site quand on
+  active la double authentification, et préremplit une entrée **web** —
+  titre = émetteur, identifiant = compte, URL seulement quand elle est évidente
+  (émetteur déjà un domaine, sinon compte e-mail sur un domaine d'entreprise —
+  jamais une boîte publique type `gmail.com`), plus l'URI OTP. Le QR ne
+  contient jamais le mot de passe : le formulaire s'ouvre pour vérification, on
+  saisit le mot de passe et on enregistre. Masqué là où `mobile_scanner`
+  n'existe pas (web, Linux, Windows), voir `lib/platform/camera.dart`.
 - **Partage de secret par QR** (sans serveur) : `mobile_scanner` (caméra) +
   `qr_flutter`, repli « Coller » (base64) sur web / sans caméra.
 - **Synchronisation E2E** : le blob chiffré (enveloppe MPQ1) est poussé/tiré
@@ -42,14 +51,23 @@ Dart pur [`../core`](../core) ; cette app est une couche Flutter fine au-dessus
   tourne que si le coffre est **déverrouillé** : pas de sync sur l’écran de
   déblocage (saisie du mot de passe maître). Un voile modal bloque l'UI
   pendant un pull / une connexion bloquants (un coffre déverrouillé est
-  rechargé après un pull — jamais de données périmées).
+  rechargé après un pull — jamais de données périmées). Quand la session
+  expire, l'**indicateur « hors ligne »** de la barre supérieure est
+  cliquable et ouvre le dialogue de reconnexion ; **Réglages → « Reconnexion
+  par biométrie »** garde le mot de passe du *compte* dans le trousseau de
+  l'appareil (jamais dans SharedPreferences) et le débloque par empreinte /
+  Face ID : sur téléphone, il n'est saisi qu'une fois. Ce mot de passe est
+  celui du compte de sync — il ne déchiffre rien, le mot de passe maître n'est
+  toujours jamais stocké.
 - **Import / export CSV** : importe les exports de mots de passe des navigateurs
   (Chrome/Edge/Brave, Firefox, Safari, Bitwarden, KeePass) avec un plan de
   fusion ligne à ligne (ajout / doublon / conflit) ; exporte au format CSV de
   Chrome, réimportable par les navigateurs (avertissement « en clair » inclus).
 - **Réglages** : biométrie, auto-verrouillage (inactivité + arrière-plan),
-  thème (système / clair / sombre / **sombre AMOLED**), langue (EN / FR / DE),
-  compte de sync, changement du mot de passe maître, import/export, corbeille.
+  thème (système / clair / sombre / **sombre AMOLED**), **taille du texte**
+  (80–150 %, appliquée par-dessus l'échelle du système — dialogues et menus
+  compris), langue (EN / FR / DE), compte de sync, changement du mot de passe
+  maître, import/export, corbeille.
   Le verrouillage referme aussi tout
   dialogue / feuille modale ouvert (ils vivent sur le navigateur racine,
   au-dessus de l'écran de déverrouillage).
@@ -71,6 +89,7 @@ app/
 │   ├── sync/
 │   │   ├── sync_client.dart       # client REST du serveur de sync
 │   │   ├── sync_service.dart      # orchestration push/pull (blob E2E)
+│   │   ├── sync_credentials.dart  # mot de passe du compte dans le trousseau
 │   │   └── sync_format.dart       # formatage des timestamps (i18n)
 │   └── ui/
 │       ├── unlock_screen.dart     # déverrouillage / création
@@ -78,6 +97,7 @@ app/
 │       ├── entry_detail_screen.dart   # détail (TOTP, partage, copie)
 │       ├── entry_edit_screen.dart     # création / édition + générateur
 │       ├── share_screen.dart          # partage QR (envoyer / recevoir)
+│       ├── widgets/qr_scanner_screen.dart  # écran caméra (2FA + partage)
 │       ├── import_screen.dart         # import CSV navigateur (plan + sélection)
 │       ├── csv_import.dart            # sélecteur de fichier + décodage CSV
 │       ├── csv_export.dart            # écriture du CSV (Enregistrer sous…)

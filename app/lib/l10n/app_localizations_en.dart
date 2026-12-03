@@ -22,6 +22,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get newEntry => 'New entry';
 
   @override
+  String get addFromQr => 'Add from a 2FA QR code';
+
+  @override
+  String get scanOtpQr => 'Scan the 2FA QR code';
+
+  @override
+  String get otpQrInvalid =>
+      'This QR code is not a valid 2FA URI (otpauth://).';
+
+  @override
   String get searchHint => 'Search…';
 
   @override
@@ -171,6 +181,19 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get languageGerman => 'Deutsch';
+
+  @override
+  String get textSize => 'Text size';
+
+  @override
+  String get textSizeHint =>
+      'Enlarges or shrinks all text in the app, on top of the system setting.';
+
+  @override
+  String get textSizeDecrease => 'Smaller text';
+
+  @override
+  String get textSizeIncrease => 'Larger text';
 
   @override
   String get security => 'Security';
@@ -947,8 +970,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get syncOffline => 'Offline';
 
   @override
-  String get syncSessionExpired =>
-      'Session expired — sign in again from settings.';
+  String get syncSessionExpired => 'Session expired — tap to reconnect.';
 
   @override
   String get syncReconnect => 'Reconnect';
@@ -959,6 +981,42 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get syncReconnectHint =>
       'Your session has expired. Enter your password to reconnect.';
+
+  @override
+  String get syncBiometric => 'Reconnect with biometrics';
+
+  @override
+  String get syncBiometricHint =>
+      'Renew the session with fingerprint / Face ID instead of typing the account password again.';
+
+  @override
+  String get syncBiometricStore => 'Account password';
+
+  @override
+  String get syncBiometricStoreHint =>
+      'Entered once: it is kept in the device secure keystore and read back after a biometric check.';
+
+  @override
+  String get syncBiometricReconnect => 'Reconnect with biometrics';
+
+  @override
+  String get syncBiometricReason =>
+      'Confirm your identity to reconnect to the server';
+
+  @override
+  String get syncBiometricNoPassword =>
+      'No password stored yet: type it once to store it.';
+
+  @override
+  String get syncBiometricStale =>
+      'The stored password was refused (it changed on another device): type it again.';
+
+  @override
+  String get syncBiometricFailed => 'Biometrics refused.';
+
+  @override
+  String get syncBiometricStoreFailed =>
+      'Could not store the password in the device keystore.';
 
   @override
   String get syncDeleteAccount => 'Delete account';
@@ -988,4 +1046,31 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get passwordChanged => 'Password changed';
+
+  @override
+  String get vaultErrorMissing => 'No vault found.';
+
+  @override
+  String get vaultErrorWrongPassword => 'Incorrect master password.';
+
+  @override
+  String get vaultErrorCorrupt => 'Corrupted vault.';
+
+  @override
+  String get vaultErrorCreateFailed => 'Vault creation failed.';
+
+  @override
+  String get vaultErrorOpenFailed => 'Vault opening failed.';
+
+  @override
+  String get vaultErrorSaveFailed => 'Vault saving failed.';
+
+  @override
+  String get vaultErrorChangePasswordFailed =>
+      'Changing the master password failed.';
+
+  @override
+  String vaultErrorWithDetail(String message, String detail) {
+    return '$message ($detail)';
+  }
 }
