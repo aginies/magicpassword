@@ -417,7 +417,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   /// session courante.
   Future<bool> checkUrlReachable(String url) async {
     final trimmed = url.trim();
-    if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
+    if (!isAllowedServerUrl(trimmed)) {
       return false;
     }
     final client = _clientFactory(trimmed);

@@ -214,6 +214,10 @@
   <header>
     <h1><img src="icons/icon-32.png" alt="" aria-hidden="true"> MagicPassword</h1>
     <div class="header-actions">
+      <!-- Engrenage visible aussi VERROUILLÉ : sans lui, changer de serveur
+           (ou d'URL/email, auto-lock) obligeait à déverrouiller d'abord. -->
+      <button id="headerConfigBtn" class="gen-icon" data-i18n-title="openConfig"
+        title="Configuration" aria-label="Configuration">⚙️</button>
       <button id="lockBtn" class="lock-btn" data-i18n="lock" hidden>🔒 Verrouiller</button>
     </div>
   </header>

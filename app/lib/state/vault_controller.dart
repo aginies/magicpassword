@@ -49,6 +49,9 @@ class VaultController extends ChangeNotifier {
   /// Chemin du fichier du coffre (accès en lecture, pour le service de sync).
   String get vaultPath => _vaultPath;
 
+  /// Mot de passe maître en mémoire (session déverrouillée uniquement).
+  String? get masterPassword => _masterPassword;
+
   String _searchQuery = '';
   // Par défaut, l'écran principal ouvre sur « Favoris » (pas « Tout »).
   EntryFilter _filter = EntryFilter.favorites;

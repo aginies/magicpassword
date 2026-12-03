@@ -130,7 +130,14 @@ class VaultFile {
     }
 
     // 3) Décapsulation KEM → session key.
-    final ss = HybridKem.decapsulate(sk, kemCt);
+    final Uint8List ss;
+    try {
+      ss = HybridKem.decapsulate(sk, kemCt);
+    } on Exception {
+      throw const WrongPasswordException(
+        'authentication failed (wrong password or tampered vault)',
+      );
+    }
 
     // 4) Déchiffrement AES-GCM du KDBX4 interne (tag = détecteur de
     //    tamponnement, y compris sur l'en-tête lié via AAD).
@@ -576,10 +583,10 @@ class UnlockedVault {
 
   /// Change le mot de passe maître.
   ///
-  /// Re-dérive la clé KDF et la paire de clés KEM hybride depuis
-  /// [newPassword] (même sel et mêmes paramètres KDF que l'enveloppe
-  /// courante), puis met à jour l'état en mémoire. L'ancienne clé KDF est
-  /// mise à zéro.
+  /// Génère un nouveau sel KDF aléatoire, re-dérive la clé KDF et la paire de
+  /// clés KEM hybride depuis [newPassword] avec les mêmes paramètres KDF que
+  /// l'enveloppe courante, puis met à jour l'état en mémoire et l'en-tête KDBX4
+  /// interne. L'ancienne clé KDF est mise à zéro.
   ///
   /// Le changement n'est persisté que par un [save] ultérieur : le fichier
   /// sur disque contient l'ancienne enveloppe (ancien mot de passe) tant que
@@ -593,19 +600,23 @@ class UnlockedVault {
       kdfParallelism: envelope.kdfParallelism,
       kdfVersion: envelope.kdfVersion,
     );
-    // 1) Nouvelle clé KDF (l'unique KDF de l'opération).
-    final newArgon = VaultFile._deriveKdf(newPassword, envelope.outerSalt, config);
+    // 1) Nouveau sel KDF aléatoire et nouvelle clé KDF (l'unique KDF de l'opération).
+    final newSalt = VaultFile._random(Envelope.saltLength);
+    final newArgon = VaultFile._deriveKdf(newPassword, newSalt, config);
     // 2) Nouvelle paire de clés KEM (déterministe depuis la clé KDF).
     final (newPk, _) = VaultFile._deriveKemKeyPair(newArgon);
-    // 3) Nouvelle clé en cache. Elle est installée sur le KdbxFile interne
+    // 3) Met à jour le sel KDF dans le header KDBX4 interne pour que le KDBX4
+    //    interne reste ouvrable par un logiciel tiers avec le mot de passe maître.
+    final kdf = file.header.readKdfParameters;
+    KdfField.salt.write(kdf, newSalt);
+    file.header.writeKdfParameters(kdf);
+    // 4) Nouvelle clé en cache. Elle est installée sur le KdbxFile interne
     //    ([file.credentials]) : c'est elle que la sauvegarde utilise pour
-    //    re-chiffrer le KDBX4 interne (le sel KDF n'est pas tourné pour un
-    //    [CachedKeyCredentials], donc la clé reste valable). L'ancienne clé
-    //    est mise à zéro.
+    //    re-chiffrer le KDBX4 interne. L'ancienne clé est mise à zéro.
     final oldKey = cachedKey.transformedKey;
     final newCredentials = CachedKeyCredentials(
       transformedKey: newArgon,
-      kdfFingerprint: cachedKey.kdfFingerprint,
+      kdfFingerprint: file.header.kdfFingerprint,
     );
     file.credentials = newCredentials;
     cachedKey = newCredentials;
@@ -616,7 +627,7 @@ class UnlockedVault {
       kdfIterations: envelope.kdfIterations,
       kdfParallelism: envelope.kdfParallelism,
       kdfVersion: envelope.kdfVersion,
-      outerSalt: envelope.outerSalt,
+      outerSalt: newSalt,
       kemPublicKey: newPk,
     );
   }

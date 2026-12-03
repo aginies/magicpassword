@@ -38,6 +38,14 @@ void main() {
       expect(() => QrShare.open(sk, sealed), throwsFormatException);
     });
 
+    test('en-tête/nonce altéré : rejet par vérification AAD', () {
+      final (pk, sk) = QrShare.newIdentity();
+      final sealed = Uint8List.fromList(QrShare.seal(pk, 'secret'));
+      // Altère le nonce dans l'en-tête (authentifié via AAD)
+      sealed[1128] ^= 0xFF;
+      expect(() => QrShare.open(sk, sealed), throwsFormatException);
+    });
+
     test('magic invalide : rejet', () {
       final (pk, sk) = QrShare.newIdentity();
       final sealed = Uint8List.fromList(QrShare.seal(pk, 'secret'));

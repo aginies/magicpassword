@@ -1,17 +1,18 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:magicpassword_core/magicpassword_core.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/app_localizations.dart';
+import '../platform/secure_clipboard.dart';
 import '../state/vault_controller.dart';
 import 'entry_edit_screen.dart';
 import 'open_url.dart';
 import 'share_screen.dart';
 import 'widgets/entry_type_filter.dart';
 import 'widgets/section_title.dart';
+import 'widgets/secret_text.dart';
 import 'widgets/strength_meter.dart';
 
 /// Écran de détail d'une entrée : champs, mot de passe (afficher/copier),
@@ -29,7 +30,7 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
   bool _showPassword = false;
 
   Future<void> _copy(String value, String label) async {
-    await Clipboard.setData(ClipboardData(text: value));
+    await SecureClipboard.copySecret(value);
     if (mounted) {
       final l10n = AppLocalizations.of(context);
       ScaffoldMessenger.of(context).showSnackBar(
@@ -238,13 +239,12 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(
-                          child: Text(
-                            _showPassword ? password : '•' * password.length,
-                            style: const TextStyle(fontSize: 16),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                          child: SecretText(
+                            value: password,
+                            visible: _showPassword,
                           ),
                         ),
                         IconButton(
@@ -588,16 +588,10 @@ class _SecretDisplayState extends State<_SecretDisplay> {
             ),
             const SizedBox(height: 8),
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
-                  child: Text(
-                    _show
-                        ? widget.value
-                        : '•' * widget.value.length,
-                    style: const TextStyle(fontSize: 16),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                  child: SecretText(value: widget.value, visible: _show),
                 ),
                 IconButton(
                   icon: Icon(

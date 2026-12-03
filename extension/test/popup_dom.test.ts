@@ -647,6 +647,36 @@ async function main(): Promise<void> {
     );
   }
 
+  // ── 9b. Engrenage de configuration dans l'en-tête (vue verrouillée) ──
+  console.log('engrenage de configuration (en-tête) :');
+  {
+    const locked = makeEnv({ view: 'popup', entries: [], open: false, vaultSource: 'local' });
+    locked.run();
+    await tick();
+    const gear = locked.document.getElementById('headerConfigBtn');
+    check('engrenage présent dans l’en-tête', !!gear);
+    check('engrenage visible au verrouillage', gear.hidden === false);
+    gear.dispatchEvent(new locked.window.Event('click', { bubbles: true }));
+    await tick();
+    check(
+      'clic → ouvre la page de configuration',
+      locked.windowsCreated.some((u) => u.includes('welcome.html')),
+      JSON.stringify(locked.windowsCreated),
+    );
+
+    const unlocked = makeEnv({ view: 'popup', entries: [ENTRY_PLAIN], open: true, vaultSource: 'local' });
+    unlocked.run();
+    await tick();
+    check(
+      'engrenage de l’en-tête masqué une fois déverrouillé',
+      unlocked.document.getElementById('headerConfigBtn').hidden === true,
+    );
+    check(
+      'engrenage de la barre du coffre toujours là',
+      !!unlocked.document.getElementById('configBtn'),
+    );
+  }
+
   // ── 10. Verrouillage explicite : « rester connecté » (jeton persisté) ───
   console.log('verrouillage explicite (en ligne) :');
   {

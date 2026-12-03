@@ -240,6 +240,18 @@ void main() {
     expect(r.statusCode, 400);
   });
 
+  test('vault: timestamp dans le futur lointain ou négatif → 400', () async {
+    final token = await register('a@b.com', 'secret');
+    final futureTs = DateTime.now().millisecondsSinceEpoch + const Duration(hours: 1).inMilliseconds;
+    final r1 = await call('PUT', 'api/vault', token: token,
+        body: {'blob': base64.encode([1]), 'version': 1, 'timestamp': futureTs, 'checksum': 'a'});
+    expect(r1.statusCode, 400);
+
+    final r2 = await call('PUT', 'api/vault', token: token,
+        body: {'blob': base64.encode([1]), 'version': 1, 'timestamp': -1, 'checksum': 'a'});
+    expect(r2.statusCode, 400);
+  });
+
   test('requête non authentifiée → 401', () async {
     expect((await call('GET', 'api/vault')).statusCode, 401);
     expect((await call('PUT', 'api/vault', body: {'blob': 'x'})).statusCode, 401);
@@ -432,5 +444,47 @@ void main() {
     // Aucun secret dans le journal : ni mot de passe, ni jeton, ni blob.
     expect(lines.any((l) => l.contains('secret')), isFalse);
     expect(lines.any((l) => l.contains(token)), isFalse);
+  });
+
+  test('rate limit : les échecs répétés de login renvoient 429', () async {
+    final limiter = RateLimiter(maxFailures: 3, window: const Duration(minutes: 1));
+    final throttledServer = SyncServer(db, null, const Duration(hours: 24), null, '', limiter);
+
+    Future<Response> loginAttempt(String pwd) async {
+      final req = Request(
+        'POST',
+        Uri.parse('http://localhost/api/login'),
+        headers: {'content-type': 'application/json'},
+        body: jsonEncode({'email': 'target@x.com', 'password': pwd}),
+      );
+      return await throttledServer.handler(req);
+    }
+
+    // 3 échecs (401)
+    for (var i = 0; i < 3; i++) {
+      expect((await loginAttempt('wrong$i')).statusCode, 401);
+    }
+    // Le 4e échec est bloqué par le rate limiter (429)
+    expect((await loginAttempt('wrong4')).statusCode, 429);
+  });
+
+  test('rate limit : les inscriptions excessives depuis la même IP renvoient 429', () async {
+    final limiter = RateLimiter(maxRegistrations: 2, window: const Duration(minutes: 1));
+    final throttledServer = SyncServer(db, null, const Duration(hours: 24), null, '', limiter);
+
+    Future<Response> regAttempt(String email) async {
+      final req = Request(
+        'POST',
+        Uri.parse('http://localhost/api/register'),
+        headers: {'content-type': 'application/json'},
+        body: jsonEncode({'email': email, 'password': 'secret'}),
+      );
+      return await throttledServer.handler(req);
+    }
+
+    expect((await regAttempt('user1@x.com')).statusCode, 200);
+    expect((await regAttempt('user2@x.com')).statusCode, 200);
+    // 3e tentative dépasse la limite
+    expect((await regAttempt('user3@x.com')).statusCode, 429);
   });
 }

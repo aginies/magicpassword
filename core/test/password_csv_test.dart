@@ -239,6 +239,29 @@ void main() {
       expect(csv, contains('otpauth: otpauth://totp/x?secret=ABC'));
       expect(csv, contains('série: 42'));
     });
+
+    test('neutralise l’injection de formules (DDE) à l’export et roundtrip fidèle', () {
+      const entry = ImportedEntry(
+        title: '=cmd|\'/C calc\'!A0',
+        url: 'https://example.com',
+        username: '+alice',
+        password: '-secret',
+        notes: '@malicious',
+      );
+      final csv = exportPasswordCsv([entry]);
+      // Les formules sont neutralisées par une apostrophe
+      expect(csv, contains("'=cmd|'/C calc'!A0"));
+      expect(csv, contains("'+alice"));
+      expect(csv, contains("'-secret"));
+      expect(csv, contains("'@malicious"));
+
+      // Ré-import : l'apostrophe de garde est retirée, les données sont fidèles
+      final back = parsePasswordCsv(csv);
+      expect(back.entries.single.title, '=cmd|\'/C calc\'!A0');
+      expect(back.entries.single.username, '+alice');
+      expect(back.entries.single.password, '-secret');
+      expect(back.entries.single.notes, '@malicious');
+    });
   });
 
   group('detectEntryType', () {
