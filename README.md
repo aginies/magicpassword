@@ -283,9 +283,10 @@ cd extension && npm install && npm test && npm run build # browser extension
 ```
 
 CI (`.github/workflows/dart.yml`) runs `dart analyze`/`dart test` on `core` and
-`core/kdbx`, `flutter analyze`/`flutter test`/`flutter build` (web + linux + android) on
-`app`, `dart analyze`/`dart test` on `server`, and `typecheck`/`test`/`build`/
-`package` (Chrome + Firefox)/`lint:firefox` on `extension`, on every push.
+`core/kdbx`, `flutter analyze`/`flutter test`/`flutter build` (web + linux + android
+on a Linux runner, windows on a Windows runner) on `app`, `dart analyze`/
+`dart test` on `server`, and `typecheck`/`test`/`build`/`package` (Chrome +
+Firefox)/`lint:firefox` on `extension`, on every push.
 
 **Versions.** The number is duplicated across the tree (one file per component,
 plus the constants the UI and `--version` print, plus the npm lock), so
@@ -311,7 +312,8 @@ git tag v0.8.2 && git push origin v0.8.2
 ```
 
 The release carries `magicpassword-v0.8.2-web.tar.gz`,
-`magicpassword-v0.8.2-linux-x64.tar.gz`, `magicpassword-v0.8.2.apk`,
+`magicpassword-v0.8.2-linux-x64.tar.gz`, `magicpassword-v0.8.2-windows-x64.zip`
+(unzip and run `magicpassword.exe`), `magicpassword-v0.8.2.apk`,
 `magicpassword-v0.8.2.aab`, `magicpassword-sync-v0.8.2-linux-x64.tar.gz` (static
 server binary + hardened systemd unit), `magicpassword-v0.8.2-chrome.zip`,
 `magicpassword-v0.8.2-firefox.xpi` and `SHA256SUMS` (check with
