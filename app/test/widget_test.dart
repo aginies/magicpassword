@@ -514,6 +514,43 @@ void main() {
       expect(find.byType(NavigationBar), findsOneWidget);
     });
 
+    testWidgets('Groupes : glyphe lisible une fois l\'onglet ouvert', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final settings = await Settings.load();
+      settings.autoLockMinutes = 0;
+      settings.locale = const Locale('fr');
+
+      await pumpApp(tester, settings);
+
+      await tester.tap(
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text('Groupes'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Onglet ouvert comme fermé, la barre garde l'icône « outlined » : le
+      // glyphe plein `Icons.groups` se réduit à une barre verticale à 24 px
+      // (les deux personnages latéraux disparaissent).
+      expect(
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.byIcon(Icons.groups_outlined),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.byIcon(Icons.groups),
+        ),
+        findsNothing,
+      );
+    });
+
     testWidgets('compact bottom bar: icons only, labels hidden', (
       tester,
     ) async {

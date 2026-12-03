@@ -174,8 +174,15 @@ class _UnlockedShellState extends State<UnlockedShell> {
                   label: l10n.vault,
                 ),
                 NavigationDestination(
+                  // Même glyphe dans les deux états : le « groups » plein
+                  // (selectedIcon) est illisible à 24 px — la silhouette du
+                  // personnage central se referme en un pavé plein et les
+                  // deux personnages de côté tombent à quelques pixels
+                  // gris : l'onglet ouvert ne montre plus qu'une barre
+                  // verticale. L'outlined reste net, et la pastille
+                  // d'indicateur + la couleur onSecondaryContainer suffisent
+                  // à marquer la sélection.
                   icon: const Icon(Icons.groups_outlined),
-                  selectedIcon: const Icon(Icons.groups),
                   label: l10n.groupsTab,
                 ),
                 NavigationDestination(

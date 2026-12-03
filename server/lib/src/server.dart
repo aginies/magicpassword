@@ -551,18 +551,16 @@ class SyncServer {
 
   /// Authentifie et vérifie l'appartenance au groupe [groupId].
   ///
-  /// `404` si le groupe n'existe pas, `403` si l'appelant n'en est pas membre :
-  /// un non-membre ne peut pas distinguer un groupe inexistant d'un groupe
-  /// auquel il n'a pas accès (anti-énumération des ids).
+  /// Renvoie toujours `404` (group not found) si le groupe n'existe pas OU si
+  /// l'appelant n'en est pas membre : un non-membre ne peut pas distinguer un
+  /// groupe inexistant d'un groupe auquel il n'a pas accès (anti-énumération
+  /// stricte des ids).
   (int, String) _requireMember(Request request, int groupId) {
     final userId = _requireAuth(request);
-    if (_db.groupById(groupId) == null) {
-      throw _ApiError('group not found', 404);
-    }
     final role = _db.memberRole(groupId, userId);
     if (role == null) {
-      _audit('GROUP_DENIED', _emailOf(userId), 'g=$groupId 403 not a member');
-      throw _ApiError('not a member of this group', 403);
+      _audit('GROUP_DENIED', _emailOf(userId), 'g=$groupId 404 not a member or not found');
+      throw _ApiError('group not found', 404);
     }
     return (userId, role);
   }
