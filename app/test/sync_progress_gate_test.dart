@@ -12,6 +12,7 @@ import 'package:magicpassword/l10n/app_localizations.dart';
 import 'package:magicpassword/l10n/delegates.dart';
 import 'package:magicpassword/sync/sync_client.dart';
 import 'package:magicpassword/sync/sync_service.dart';
+import 'package:magicpassword/ui/theme.dart';
 import 'package:magicpassword/ui/widgets/sync_progress.dart';
 
 /// Enfant avec état : [last] garde une référence au State courant pour
@@ -118,5 +119,54 @@ void main() {
     // L'enfant est le même (pas de remontage) et son état est intact.
     expect(_ProbeState.last, same(firstState));
     expect(find.text('count: 1'), findsOneWidget);
+  });
+
+  // Thème AMOLED : la carte du voile était peinte avec la couleur par défaut
+  // du thème (#0A0A0A, élévation 0) sur un fond noir lui-même assombri par la
+  // barrière → panneau invisible, donc « écran noir » pendant un sync
+  // bloquant. La carte doit garder une surface explicite et lisible.
+  testWidgets('le voile reste visible en thème AMOLED', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final loginGate = Completer<http.Response>();
+    final sync = SyncService(
+      vaultPath: '${Directory.systemTemp.path}/gate-amoled-vault.mpv',
+      prefs: prefs,
+      clientFactory: (url) => SyncClient(
+        url,
+        httpClient: MockClient((request) async {
+          if (request.url.path == '/api/login') {
+            return loginGate.future;
+          }
+          return http.Response('{"error":"not found"}', 404);
+        }),
+      ),
+    );
+    addTearDown(sync.dispose);
+
+    final theme = AppTheme.dark(amoled: true);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: theme,
+        localizationsDelegates: appLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        locale: const Locale('fr'),
+        home: ChangeNotifierProvider<SyncService>.value(
+          value: sync,
+          child: const SyncProgressGate(child: _Probe()),
+        ),
+      ),
+    );
+
+    final connect = sync.connect('http://127.0.0.1:1', 'a@b.c', 'pw');
+    await tester.pump();
+    expect(find.text('Synchronisation en cours…'), findsOneWidget);
+    final card = tester.widget<Card>(find.byType(Card));
+    expect(card.color, theme.colorScheme.surfaceContainerHigh);
+    expect(card.color, isNot(theme.colorScheme.surface));
+
+    loginGate.complete(http.Response('{"error":"invalid credentials"}', 401));
+    await expectLater(connect, throwsA(isA<SyncAuthException>()));
+    await tester.pump();
   });
 }

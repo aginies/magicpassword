@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -9,7 +10,10 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:magicpassword/sync/sync_client.dart';
+import 'package:magicpassword/sync/sync_credentials.dart';
 import 'package:magicpassword/sync/sync_service.dart';
+
+import 'fakes/fake_secret_store.dart';
 
 /// Tests du service de sync (serveur simulé, SharedPreferences mock, fichier
 /// temporaire).
@@ -80,6 +84,8 @@ void main() {
         vaultPath: vaultPath,
         prefs: prefs,
         clientFactory: (url) => SyncClient(url, httpClient: makeMock()),
+        // Keystore simulé : le vrai plugin n'existe pas sous `flutter test`.
+        credentials: SyncCredentials(store: FakeSecretStore()),
       );
 
   /// Attend que [condition] devienne vraie (échec après [timeout]).
@@ -537,5 +543,172 @@ void main() {
     state['pulls'] = 0;
     await pumpEventQueue();
     expect(state['pulls'], 0);
+  });
+
+  // -------------------------------------------------------------------
+  // Reconnexion par biométrie (mot de passe du compte mémorisé)
+  // -------------------------------------------------------------------
+  group('reconnexion par biométrie', () {
+    late FakeSecretStore store;
+
+    /// Service partageant le keystore simulé (les autres créés par
+    /// [makeService] utilisent un keystore réel, non utilisé par ces tests).
+    SyncService makeBiometricService() => SyncService(
+          vaultPath: vaultPath,
+          prefs: prefs,
+          clientFactory: (url) => SyncClient(url, httpClient: makeMock()),
+          credentials: SyncCredentials(store: store),
+        );
+
+    /// Simule l'expiration de la session : le serveur refuse le jeton, le
+    /// service efface la session (mais garde la config et le secret).
+    Future<void> expireSession(SyncService s) async {
+      await s.connect('https://x', 'a@b.com', 'pw', register: true);
+      state['tokenValid'] = false;
+      await s.pullNow();
+      expect(s.isAuthenticated, false);
+    }
+
+    setUp(() => store = FakeSecretStore());
+
+    test('connect mémorise le mot de passe si le réglage est activé',
+        () async {
+      final s = makeBiometricService()..biometricReconnect = true;
+      await s.connect('https://x', 'a@b.com', 'pw', register: true);
+      expect(await s.hasStoredPassword, true);
+      expect(
+        await SyncCredentials(store: store)
+            .read(serverUrl: 'https://x', email: 'a@b.com'),
+        'pw',
+      );
+    });
+
+    // Trousseau verrouillé sans agent de déverrouillage (libsecret/Keychain) :
+    // les appels restent suspendus. Sans borne, `connect`/`reconnect` ne
+    // rendaient jamais la main — dialogue de reconnexion figé, voile de sync
+    // impossible à lever.
+    test('keystore bloqué : connect et reconnect aboutissent quand même',
+        () async {
+      final s = SyncService(
+        vaultPath: vaultPath,
+        prefs: prefs,
+        clientFactory: (url) => SyncClient(url, httpClient: makeMock()),
+        credentials: SyncCredentials(
+          store: store,
+          timeout: const Duration(milliseconds: 50),
+        ),
+      )..biometricReconnect = true;
+      store.readGate = Completer<String?>();
+      store.writeGate = Completer<void>();
+
+      await s
+          .connect('https://x', 'a@b.com', 'pw', register: true)
+          .timeout(const Duration(seconds: 10));
+      expect(s.isAuthenticated, true);
+
+      state['tokenValid'] = false;
+      await s.pullNow();
+      expect(s.isAuthenticated, false);
+      state['tokenValid'] = true;
+      await s.reconnect('pw').timeout(const Duration(seconds: 10));
+      expect(s.isAuthenticated, true);
+      s.dispose();
+    });
+
+    test("connect sans le réglage n'enregistre rien", () async {
+      final s = makeBiometricService();
+      await s.connect('https://x', 'a@b.com', 'pw', register: true);
+      expect(await s.hasStoredPassword, false);
+      expect(store.values, isEmpty);
+    });
+
+    test('le réglage est persisté', () async {
+      final s = makeBiometricService();
+      expect(s.biometricReconnect, false);
+      s.biometricReconnect = true;
+      expect(makeBiometricService().biometricReconnect, true);
+    });
+
+    test('reconnectWithStoredPassword → session restaurée', () async {
+      final s = makeBiometricService()..biometricReconnect = true;
+      await expireSession(s);
+      state['tokenValid'] = true;
+      expect(await s.reconnectWithStoredPassword(), true);
+      expect(s.isAuthenticated, true);
+      // Le pull de reconnexion ramène le coffre (serveur vide ici : le local
+      // est poussé à la place).
+      expect(await s.hasStoredPassword, true);
+    });
+
+    test("reconnectWithStoredPassword sans secret → false (saisie requise)",
+        () async {
+      final s = makeBiometricService()..biometricReconnect = true;
+      final s2 = SyncService(
+        vaultPath: vaultPath,
+        prefs: prefs,
+        clientFactory: (url) => SyncClient(url, httpClient: makeMock()),
+        credentials: SyncCredentials(store: FakeSecretStore()),
+      );
+      await s.connect('https://x', 'a@b.com', 'pw', register: true);
+      expect(await s2.reconnectWithStoredPassword(), false);
+      expect(s2.isAuthenticated, false);
+    });
+
+    test('mot de passe mémorisé refusé (401) → secret oublié', () async {
+      final s = makeBiometricService()..biometricReconnect = true;
+      await expireSession(s);
+      // Le mot de passe a changé sur un autre appareil.
+      state['authFails'] = true;
+      await expectLater(
+        s.reconnectWithStoredPassword(),
+        throwsA(isA<SyncAuthException>()),
+      );
+      expect(s.isAuthenticated, false);
+      expect(await s.hasStoredPassword, false);
+    });
+
+    test('disconnect oublie le mot de passe mémorisé', () async {
+      final s = makeBiometricService()..biometricReconnect = true;
+      await s.connect('https://x', 'a@b.com', 'pw', register: true);
+      await s.disconnect();
+      expect(await s.hasStoredPassword, false);
+      expect(store.values, isEmpty);
+    });
+
+    test('deleteAccount oublie le mot de passe mémorisé', () async {
+      final s = makeBiometricService()..biometricReconnect = true;
+      await s.connect('https://x', 'a@b.com', 'pw', register: true);
+      await s.deleteAccount();
+      expect(await s.hasStoredPassword, false);
+      expect(store.values, isEmpty);
+    });
+
+    test('changement de mot de passe → secret mis à jour', () async {
+      final s = makeBiometricService()..biometricReconnect = true;
+      await s.connect('https://x', 'a@b.com', 'pw', register: true);
+      await s.changePassword('pw', 'pw2');
+      expect(await s.hasStoredPassword, true);
+      final stored = await SyncCredentials(store: store)
+          .read(serverUrl: 'https://x', email: 'a@b.com');
+      expect(stored, 'pw2');
+    });
+
+    test('changement de mot de passe, réglage désactivé → rien de gardé',
+        () async {
+      final s = makeBiometricService()..biometricReconnect = true;
+      await s.connect('https://x', 'a@b.com', 'pw', register: true);
+      s.biometricReconnect = false;
+      await s.changePassword('pw', 'pw2');
+      expect(await s.hasStoredPassword, false);
+    });
+
+    test('keystore indisponible → la connexion aboutit quand même', () async {
+      final s = makeBiometricService()..biometricReconnect = true;
+      store.writeError = Exception('keystore indisponible');
+      await s.connect('https://x', 'a@b.com', 'pw', register: true);
+      expect(s.isConfigured, true);
+      expect(s.isAuthenticated, true);
+      expect(await s.hasStoredPassword, false);
+    });
   });
 }

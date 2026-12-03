@@ -51,7 +51,14 @@ Dart pur [`../core`](../core) ; cette app est une couche Flutter fine au-dessus
   tourne que si le coffre est **déverrouillé** : pas de sync sur l’écran de
   déblocage (saisie du mot de passe maître). Un voile modal bloque l'UI
   pendant un pull / une connexion bloquants (un coffre déverrouillé est
-  rechargé après un pull — jamais de données périmées).
+  rechargé après un pull — jamais de données périmées). Quand la session
+  expire, l'**indicateur « hors ligne »** de la barre supérieure est
+  cliquable et ouvre le dialogue de reconnexion ; **Réglages → « Reconnexion
+  par biométrie »** garde le mot de passe du *compte* dans le trousseau de
+  l'appareil (jamais dans SharedPreferences) et le débloque par empreinte /
+  Face ID : sur téléphone, il n'est saisi qu'une fois. Ce mot de passe est
+  celui du compte de sync — il ne déchiffre rien, le mot de passe maître n'est
+  toujours jamais stocké.
 - **Import / export CSV** : importe les exports de mots de passe des navigateurs
   (Chrome/Edge/Brave, Firefox, Safari, Bitwarden, KeePass) avec un plan de
   fusion ligne à ligne (ajout / doublon / conflit) ; exporte au format CSV de
@@ -80,6 +87,7 @@ app/
 │   ├── sync/
 │   │   ├── sync_client.dart       # client REST du serveur de sync
 │   │   ├── sync_service.dart      # orchestration push/pull (blob E2E)
+│   │   ├── sync_credentials.dart  # mot de passe du compte dans le trousseau
 │   │   └── sync_format.dart       # formatage des timestamps (i18n)
 │   └── ui/
 │       ├── unlock_screen.dart     # déverrouillage / création

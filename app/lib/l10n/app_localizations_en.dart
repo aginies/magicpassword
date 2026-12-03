@@ -957,8 +957,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get syncOffline => 'Offline';
 
   @override
-  String get syncSessionExpired =>
-      'Session expired — sign in again from settings.';
+  String get syncSessionExpired => 'Session expired — tap to reconnect.';
 
   @override
   String get syncReconnect => 'Reconnect';
@@ -969,6 +968,42 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get syncReconnectHint =>
       'Your session has expired. Enter your password to reconnect.';
+
+  @override
+  String get syncBiometric => 'Reconnect with biometrics';
+
+  @override
+  String get syncBiometricHint =>
+      'Renew the session with fingerprint / Face ID instead of typing the account password again.';
+
+  @override
+  String get syncBiometricStore => 'Account password';
+
+  @override
+  String get syncBiometricStoreHint =>
+      'Entered once: it is kept in the device secure keystore and read back after a biometric check.';
+
+  @override
+  String get syncBiometricReconnect => 'Reconnect with biometrics';
+
+  @override
+  String get syncBiometricReason =>
+      'Confirm your identity to reconnect to the server';
+
+  @override
+  String get syncBiometricNoPassword =>
+      'No password stored yet: type it once to store it.';
+
+  @override
+  String get syncBiometricStale =>
+      'The stored password was refused (it changed on another device): type it again.';
+
+  @override
+  String get syncBiometricFailed => 'Biometrics refused.';
+
+  @override
+  String get syncBiometricStoreFailed =>
+      'Could not store the password in the device keystore.';
 
   @override
   String get syncDeleteAccount => 'Delete account';

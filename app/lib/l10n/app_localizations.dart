@@ -1738,7 +1738,7 @@ abstract class AppLocalizations {
   /// No description provided for @syncSessionExpired.
   ///
   /// In fr, this message translates to:
-  /// **'Session expirée — reconnectez-vous depuis les réglages.'**
+  /// **'Session expirée — touchez pour vous reconnecter.'**
   String get syncSessionExpired;
 
   /// No description provided for @syncReconnect.
@@ -1758,6 +1758,66 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'La session a expiré. Saisissez votre mot de passe pour vous reconnecter.'**
   String get syncReconnectHint;
+
+  /// No description provided for @syncBiometric.
+  ///
+  /// In fr, this message translates to:
+  /// **'Reconnexion par biométrie'**
+  String get syncBiometric;
+
+  /// No description provided for @syncBiometricHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Renouveler la session par empreinte / Face ID au lieu de ressaisir le mot de passe du compte.'**
+  String get syncBiometricHint;
+
+  /// No description provided for @syncBiometricStore.
+  ///
+  /// In fr, this message translates to:
+  /// **'Mot de passe du compte'**
+  String get syncBiometricStore;
+
+  /// No description provided for @syncBiometricStoreHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Saisi une seule fois : il est enregistré dans le trousseau sécurisé de l\'appareil et relu après une authentification biométrique.'**
+  String get syncBiometricStoreHint;
+
+  /// No description provided for @syncBiometricReconnect.
+  ///
+  /// In fr, this message translates to:
+  /// **'Reconnecter par biométrie'**
+  String get syncBiometricReconnect;
+
+  /// No description provided for @syncBiometricReason.
+  ///
+  /// In fr, this message translates to:
+  /// **'Confirmez votre identité pour vous reconnecter au serveur'**
+  String get syncBiometricReason;
+
+  /// No description provided for @syncBiometricNoPassword.
+  ///
+  /// In fr, this message translates to:
+  /// **'Aucun mot de passe enregistré : saisissez-le une fois pour l\'enregistrer.'**
+  String get syncBiometricNoPassword;
+
+  /// No description provided for @syncBiometricStale.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le mot de passe enregistré a été refusé (il a changé depuis un autre appareil) : saisissez-le à nouveau.'**
+  String get syncBiometricStale;
+
+  /// No description provided for @syncBiometricFailed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Biométrie refusée.'**
+  String get syncBiometricFailed;
+
+  /// No description provided for @syncBiometricStoreFailed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Impossible d\'enregistrer le mot de passe dans le trousseau de l\'appareil.'**
+  String get syncBiometricStoreFailed;
 
   /// No description provided for @syncDeleteAccount.
   ///
