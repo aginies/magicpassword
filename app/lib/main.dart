@@ -12,7 +12,9 @@ import 'sync/sync_service.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Chemin du coffre (répertoire documents de l'app).
+  // Chemin du coffre : dossier de données de l'app (`~/.local/share/
+  // magicpassword` sous Linux), avec migration d'un coffre resté dans
+  // Documents.
   await VaultController.initVaultPath();
 
   // Pré-construit les dictionnaires zxcvbn (~30 ms, une fois) pour que le

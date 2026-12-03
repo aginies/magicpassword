@@ -120,12 +120,16 @@ Dans l'app (*Réglages → compte de sync*), saisir l'URL du serveur
 ### Où est le fichier du coffre ?
 
 Le coffre est un fichier unique, **`magicpassword.mpvault`**, dans le
-répertoire documents de l'app :
+répertoire de données de l'app — pas dans `~/Documents` :
 
 | Plateforme | Emplacement |
 |---|---|
-| Linux | `~/.local/share/magicpassword/magicpassword.mpvault` |
+| Linux | `~/.local/share/magicpassword/magicpassword.mpvault` (`$XDG_DATA_HOME`) |
 | Android | `/storage/emulated/0/Android/data/com.magicpassword.magicpassword/files/magicpassword.mpvault` |
+
+Un coffre resté dans `~/Documents` (0.9.5 et antérieurs) y est déplacé
+automatiquement au démarrage suivant (l'ancien fichier disparaît, le nouveau
+apparaît ; un fichier déjà présent au nouvel emplacement n'est jamais écrasé).
 
 Sauvegarde : copier ce fichier. Restauration : le remettre en place.
 L'extension navigateur ouvre le même fichier (section 3).
