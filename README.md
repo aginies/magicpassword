@@ -5,7 +5,8 @@ offline-first, whose internal format is **standard KDBX4** (readable by
 KeePassXC, KeeWeb, pykeepass…).
 
 The core is a **pure Dart package, zero C / zero FFI**: the same reduced attack
-surface, and a single codebase for Android, macOS, Linux, Windows and the CLI.
+surface, and a single codebase for Android, macOS, Linux and Windows (a CLI is
+planned, phase 5).
 
 **English** · [Français](README.fr.md)
 
@@ -23,7 +24,7 @@ surface, and a single codebase for Android, macOS, Linux, Windows and the CLI.
 | 2 (core) | Typed model, search, duplicates, strength meter | ✅ done |
 | 2 (app) | Flutter app, unlock, auto-lock, theme | ✅ done |
 | 3 | TOTP, QR sharing | ✅ done |
-| 4 | E2E synchronisation | ✅ done |
+| 4 | E2E synchronisation, **shared groups** | ✅ done |
 | 5 | Autofill, CLI, browser extension | 🚧 partial (extension ✅, autofill ✅, CLI pending) |
 
 ## Features
@@ -48,6 +49,16 @@ surface, and a single codebase for Android, macOS, Linux, Windows and the CLI.
   by the auto-sync timer (1/2/5/10 min, on by default), on unlock and on
   foreground — the timer only pulls. A push that failed (offline, expired
   session) is replayed on the next tick, so no change waits for the next edit.
+- **Shared groups** (*Groups* tab, requires the sync server): a group is a
+  shared KDBX vault, stored encrypted on the server. Its 32-byte key never goes
+  through the server — it is handed over as a QR code or as the `MPG1…` share
+  code (base32, 69 characters, case and spaces ignored on input, plus a CRC so
+  a typo is rejected instead of producing a wrong key). Create a group, add
+  members, revoke one (the key **rotates**, so the other members rescan the new
+  QR), share an entry into a group (a copy: your personal entry is left
+  untouched), remove a share with a swipe, leave the group. A group entry opens
+  in the **same detail view** as the personal vault, with the group's own
+  actions.
 - **Settings**: biometrics, auto-lock (inactivity + background), theme
   (system / light / dark / **AMOLED dark**), language (EN/FR/DE), sync account
   (connect, server password, delete account), master password, CSV
@@ -64,6 +75,8 @@ surface, and a single codebase for Android, macOS, Linux, Windows and the CLI.
   persisted (24 h TTL server-side, revoked by a password change).
 - Vault copies are remembered; decrypted entries live in
   `chrome.storage.session` with a 5-minute inactivity lock.
+- No shared groups: their key arrives by QR/code in the Flutter app, and the
+  extension only works on the personal vault (local file or online account).
 
 ## Layout
 
@@ -71,14 +84,15 @@ surface, and a single codebase for Android, macOS, Linux, Windows and the CLI.
 magicpassword/
 ├── core/                  # pure Dart package "magicpassword_core"
 │   ├── lib/pqc/           #   primitives: hybrid KEM, X25519, HKDF, AES-GCM
-│   ├── lib/vault/         #   envelope, vault, typed model, generator, strength
+│   ├── lib/vault/         #   envelope, vault, typed model, generator, strength,
+│   │                      #   group key (`group_key.dart`), TOTP, QR
 │   ├── lib/import/        #   browser CSV: parsing, merge plan, export
 │   └── test/              #   unit tests (dart test)
 ├── core/kdbx/             # GPL-3.0 fork of kdbx.dart (see below)
 ├── app/                   # Flutter application (mobile + desktop)
-│   ├── lib/ui/            #   screens: list, detail, edit, settings, sharing
-│   ├── lib/state/         #   VaultController (app's source of truth)
-│   ├── lib/sync/          #   sync client + push/pull orchestration
+│   ├── lib/ui/            #   screens: list, detail, edit, settings, sharing, groups
+│   ├── lib/state/         #   VaultController + GroupController (app state)
+│   ├── lib/sync/          #   sync clients (vault, groups) + push/pull
 │   └── test/              #   widget / unit tests (flutter test)
 ├── server/                # REST sync server + SQLite (E2E)
 ├── extension/             # browser extension (Chrome + Firefox, MV3)
@@ -353,7 +367,9 @@ Read this before generalising beyond the core:
   secret-dependent branches and `BigInt` arithmetic. This is acceptable for the
   current usage (key derived locally from the master password, no hostile
   channel), but **should be replaced by a vetted implementation** if the hybrid
-  KEM is used for a network exchange (QR sharing in phase 3, sync in phase 4).
+  KEM is used for a network exchange someday — the sync blob and the group key
+  do not go through X25519: the former is already wrapped at rest, the latter is
+  a random key handed over outside the server.
 - **`zxcvbn` 1.0.0** declares `sdk: '>=2.12.0 <3.0.0'` (never updated for
   Dart 3) and ships ~774 KB of frequency lists, built on the first `evaluate()` —
   **~30 ms once per isolate** (measured on Dart VM x64), then ~0.2 to 0.8 ms per

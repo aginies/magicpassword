@@ -340,6 +340,9 @@ included.
   credentials through password-manager autofill.
 - TOTP secrets never leave the machine and never go to a server: the code is
   computed from the entry in `chrome.storage.session`, in the content script.
+- **Shared groups**: the extension does not open them. A group key arrives by
+  QR/code in the Flutter app; the extension only works on the personal vault
+  (local file or online account).
 
 ## Build notes
 
