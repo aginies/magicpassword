@@ -11,15 +11,18 @@ Dart pur [`../core`](../core) ; cette app est une couche Flutter fine au-dessus
 ## Fonctionnalités
 
 - **Déverrouillage** : mot de passe maître + biométrie — `local_auth` sur
-  Android/iOS/macOS/Windows/web, **fprintd** via D-Bus sur Linux. Pour le
-  chemin biométrique, le mot de passe maître est mis en cache dans
-  `flutter_secure_storage` (keystore de la plateforme / Secret Service) ;
-  création du coffre au premier lancement.
+  Android/iOS/macOS/Windows, **fprintd** via D-Bus sur Linux (pas de biométrie
+  sur le web). Pour le chemin biométrique, le mot de passe maître est mis en
+  cache dans `flutter_secure_storage` (keystore de la plateforme / Secret
+  Service) ; création du coffre au premier lancement.
 - **Liste** : recherche plein texte, onglets *Tous / Favoris / Faibles /
-  Réutilisés*, favoris épinglés, tri alphabétique, **URL cliquables** (ouvrent
+  Réutilisés* (le coffre s'ouvre sur *Favoris* ; les favoris ne sont pas
+  épinglés dans la liste), **URL cliquables** (ouvrent
   le navigateur, http/https uniquement), et un **filtre par type**
   à droite du champ de recherche (web, carte, identité, compte bancaire,
   serveur, base de données, clé API, autre — « tous les types » par défaut).
+  L'onglet **Réutilisés** regroupe les entrées au même mot de passe, pour
+  corriger un groupe d'un coup.
 - **Détail / édition** : types d'entrée (serveur, carte bancaire, identité,
   web, clé API), générateur de mots de passe + mètre de force en direct,
   **codes TOTP** (2FA, compte à rebours en direct), URL ouverte dans le
@@ -28,13 +31,15 @@ Dart pur [`../core`](../core) ; cette app est une couche Flutter fine au-dessus
   `qr_flutter`, repli « Coller » (base64) sur web / sans caméra.
 - **Synchronisation E2E** : le blob chiffré (enveloppe MPQ1) est poussé/tiré
   vers le [`../server`](../server) — le serveur ne voit jamais le contenu
-  (« le plus récent gagne », offline-first). Le coffre local est téléversé
-  dès que le serveur n'a rien de plus récent (à la connexion et à l’ouverture).
-  La topbar affiche le dernier sync
+  (« le plus récent gagne », offline-first). Chaque sauvegarde locale pousse
+  le blob **immédiatement** ; le coffre est aussi téléversé à la connexion
+  quand le serveur n'a rien de plus récent. La topbar affiche le dernier sync
   (date + heure) et un **bouton de synchronisation**. La synchro automatique
   (on/off + intervalle 1/2/5/10 min, réglable dans les Réglages) tire à
-  l’ouverture, à intervalle régulier et au retour au premier plan — mais
-  uniquement si le coffre est **déverrouillé** : pas de sync sur l’écran de
+  l’ouverture, à intervalle régulier et au retour au premier plan — la
+  minuterie ne fait que des pulls, jamais de push, mais un push échoué y est
+  rejoué : aucune modification n'attend la prochaine édition. La synchro ne
+  tourne que si le coffre est **déverrouillé** : pas de sync sur l’écran de
   déblocage (saisie du mot de passe maître). Un voile modal bloque l'UI
   pendant un pull / une connexion bloquants (un coffre déverrouillé est
   rechargé après un pull — jamais de données périmées).
@@ -43,8 +48,9 @@ Dart pur [`../core`](../core) ; cette app est une couche Flutter fine au-dessus
   fusion ligne à ligne (ajout / doublon / conflit) ; exporte au format CSV de
   Chrome, réimportable par les navigateurs (avertissement « en clair » inclus).
 - **Réglages** : biométrie, auto-verrouillage (inactivité + arrière-plan),
-  thème clair/sombre, langue (EN / FR / DE), compte de sync, changement du
-  mot de passe maître, import/export. Le verrouillage referme aussi tout
+  thème (système / clair / sombre / **sombre AMOLED**), langue (EN / FR / DE),
+  compte de sync, changement du mot de passe maître, import/export, corbeille.
+  Le verrouillage referme aussi tout
   dialogue / feuille modale ouvert (ils vivent sur le navigateur racine,
   au-dessus de l'écran de déverrouillage).
 - **i18n** : français (gabarit), anglais, allemand.

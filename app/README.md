@@ -11,14 +11,16 @@ KDBX4. The crypto core and the data model live in the pure Dart package
 ## Features
 
 - **Unlock**: master password + biometrics — `local_auth` on
-  Android/iOS/macOS/Windows/web, **fprintd** over D-Bus on Linux. For the
-  biometric path the master password is cached in `flutter_secure_storage`
-  (platform keystore / Secret Service); vault creation on first launch.
-- **List**: full-text search, *All / Favourites / Weak / Reused* tabs, pinned
-  favourites, alphabetical sorting, **clickable URLs** (open the browser,
-  http/https only), and a **type filter** to the right of the
-  search field (web, card, identity, bank account, server, database, API key,
-  other — *All types* by default).
+  Android/iOS/macOS/Windows, **fprintd** over D-Bus on Linux (no biometrics on
+  the web). For the biometric path the master password is cached in
+  `flutter_secure_storage` (platform keystore / Secret Service); vault creation
+  on first launch.
+- **List**: full-text search, *All / Favourites / Weak / Reused* tabs (the
+  vault opens on *Favourites*; favourites are not pinned in the list),
+  **clickable URLs** (open the browser, http/https only), a **type filter**
+  to the right of the search field (web, card, identity, bank account, server,
+  database, API key, other — *All types* by default). The **Reused** tab groups
+  entries that share one password, so a group is fixed in one place.
 - **Detail / edit**: entry types (server, payment card, identity, web, API key),
   password generator + live strength meter, **TOTP codes** (2FA, live
   countdown), URL opened in the browser, passport / ID card fields.
@@ -26,11 +28,14 @@ KDBX4. The crypto core and the data model live in the pure Dart package
   with a "Paste" (base64) fallback on web / without a camera.
 - **E2E synchronisation**: the encrypted blob (MPQ1 envelope) is pushed/pulled
   to the [`../server`](../server) — the server never sees the content
-  ("latest wins", offline-first). The local vault is uploaded whenever the
-  server has nothing newer (on connect and on unlock). The top bar shows the last sync (date +
+  ("latest wins", offline-first). Every local save pushes the blob
+  **immediately**; the vault is also uploaded on connect when the server has
+  nothing newer. The top bar shows the last sync (date +
   time) plus a **sync button**. Auto-sync (on/off + 1/2/5/10 min interval,
   configurable in Settings) pulls on unlock, on a timer, and when the app
-  returns to the foreground — but only while the vault is **unlocked**: there
+  returns to the foreground — the timer only pulls, never pushes, but a push
+  that failed is replayed there, so no change waits for the next edit. Sync
+  only runs while the vault is **unlocked**: there
   is no sync on the unlock screen (master-password entry). A modal veil blocks
   the UI while a blocking pull/connect is in progress (an unlocked vault is
   reloaded after a pull — no stale data).
@@ -38,9 +43,10 @@ KDBX4. The crypto core and the data model live in the pure Dart package
   Firefox, Safari, Bitwarden, KeePass) with a per-row merge plan (add /
   duplicate / conflict); export back to the Chrome CSV format, re-importable
   by the browsers (plain-text warning included).
-- **Settings**: biometrics, auto-lock (inactivity + background), light/dark
-  theme, language (EN / FR / DE), sync account, master password change,
-  import/export. Locking also closes every open dialog / modal sheet
+- **Settings**: biometrics, auto-lock (inactivity + background), theme
+  (system / light / dark / **AMOLED dark**), language (EN / FR / DE), sync
+  account, master password change, import/export, recycle bin. Locking also
+  closes every open dialog / modal sheet
   (they live on the root navigator, above the unlock screen).
 - **i18n**: French (template), English, German.
 
