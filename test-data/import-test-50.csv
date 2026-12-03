@@ -1,0 +1,72 @@
+name,url,username,password,note
+GitHub,https://github.com,alice,Gh!2026#alice,compte perso
+GitLab,https://gitlab.com,alice.dev,Gl$alice-2026,
+Gmail,https://mail.google.com,alice@gmail.com,Gm.alice.2026!,principal
+ProtonMail,https://mail.proton.me,alice@proton.me,Pm!alice2026,chiffré
+Banque,https://www.mabank.com,1234567,Bnk#alice-2026,IBAN fr-fr
+PayPal,https://www.paypal.com,alice@gmail.com,Pp!alice.2026,
+Amazon,https://www.amazon.fr,alice@gmail.com,Amz_alice_2026,livraison
+Netflix,https://www.netflix.com,alice@gmail.com,Nf!alice.2026,abonné
+Spotify,https://accounts.spotify.com,alice@gmail.com,Sp$alice-2026,
+Slack,https://app.slack.com,alice@company.com,Sl$alice-2026,travail
+Microsoft,https://account.microsoft.com,alice@outlook.com,Ms!alice2026,
+Google,https://myaccount.google.com,alice@gmail.com,Gg!alice.2026,
+Cloudflare,https://dash.cloudflare.com,alice@gmail.com,Cf$alice-2026,dns
+Docker,https://hub.docker.com,alice,Dk$alice-2026,
+npm,https://www.npmjs.com,alice,Np!alice2026,
+Stack Overflow,https://stackoverflow.com,alice,So!alice.2026,
+Reddit,https://www.reddit.com,alice,Rd$alice-2026,
+Notion,https://www.notion.so,alice@gmail.com,No$alice-2026,
+Figma,https://www.figma.com,alice@gmail.com,Fg!alice.2026,
+Zoom,https://zoom.us,alice@company.com,Zm!alice2026,
+Steam,https://store.steampowered.com,alice,St!alice2026,jeux
+Stripe,https://dashboard.stripe.com,alice@gmail.com,St!alice2026,boutique
+VPS principal,ssh://deploy@192.168.1.10,deploy,Vps#2026!deploy,Ubuntu 24.04
+Serveur root,ssh://root@203.0.113.5,root,R00t!2026$ssh,
+Admin panel,https://10.0.0.5:8443/admin,admin,Adm!2026#panel,LAN
+NAS distant,https://nas.local,alice.nas,Nas!2026@local,"type: server
+Synology DS920"
+Postgres prod,postgres://app@db.internal:5432/shop,app,Pg!2026#prod,128 Go
+MySQL prod,mysql://admin@10.0.0.8:3306/prod,admin,My!2026$prod,
+MongoDB,mongodb://app@cluster0.mongodb.net/shop,app,Mg!2026$cluster,Atlas
+SQLite local,sqlite://var/lib/app/data.db,,Sq!2026$local,fichier local
+Compte courant,https://www.banquefrance-exemple.fr,1234567,Bnk#2026!cc,"type: bankAccount
+IBAN: FR76 3000 4000 0312 3456 7890 143"
+Livret A,https://www.mabank-exemple.com,7654321,Lva#2026!livret,"type: bankAccount
+IBAN: FR14 2004 1010 0500 013M 4541 P12"
+Ameli,https://www.ameli-exemple.fr,alice.ameli,Am#2026!ameli,"fullName: Alice Martin
+city: Paris
+zipCode: 75001"
+Impôts,https://impots-exemple.gouv.fr,alice.impots,Im#2026!impots,"fullName: Alice Martin
+nationalIdNumber: 19AB456789"
+Carte Visa,https://www.mabank-exemple.com,alice.card,Cv#2026!visa,"cardName: Alice Martin
+cardNumber: 4111 1111 1111 1111
+cardExpirationDate: 12/29
+cardCVV: 123
+cardBank: Ma Banque"
+Carte Amex,https://www.boursorama-exemple.com,alice.amex,Ax#2026!amex,"cardName: Alice Martin
+cardNumber: 3714 496353 98431
+cardExpirationDate: 09/28
+cardCVV: 7373
+cardType: American Express"
+Carte JCB,https://www.revolut-exemple.com,alice.jcb,Jc#2026!jcb,"cardNumber: 3530 111333 3333 222
+cardExpirationDate: 07/27
+cardCVV: 369
+cardType: JCB"
+Carte Bob,https://www.lcl-exemple.fr,bob.card,Bb#2026!card,"cardName: Bob Durand
+cardNumber: 5100 1111 1111 1111
+cardExpirationDate: 06/27
+cardCVV: 789
+cardBank: LCL Exemple"
+Passkey GitHub,https://github.com,alice,,passkey
+Note seule,,,,juste une note sans compte
+Passkey Banque,https://www.mabank.com,1234567,,
+GitHub,https://github.com,alice,Gh!2026#alice,compte perso
+GitHub,https://github.com,alice,Gh!2026#alice-CHANGÉ,mdp mis à jour
+Virgule,https://comma.example,alice,"pa,ss,word",virgules dans le mdp
+Guillemet,https://quote.example,alice,"pa""ss""word",guillemets dans le mdp
+Sans schéma,login.example.com/sso,alice,No$scheme-2026,https:// ajouté
+App Android,android://abc123def456@com.example.app,alice,An$alice-2026,export Chrome Android
+,https://notitle.example,alice,Nt!alice.2026,titre vide -> hôte
+Espace final,https://trailingspace.example,alice,pw avec espace ,espace final conservé
+Café 中文 🎉,https://café-réseau.中国,用户,密码!éàçü-2026,accents + CJK + emoji
