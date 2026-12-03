@@ -78,8 +78,10 @@ void main() {
 
   test('une recherche qui isole une entrée la laisse sans groupe', () async {
     final ctrl = await makeVault();
-    ctrl.setFilter(EntryFilter.reused);
+    // Une recherche bascule sur « Tous » (cf. default_tab_test) : on la saisit
+    // d'abord, puis on revient sur l'onglet « Réutilisés » pour la filtrer.
     ctrl.setSearchQuery('zulu'); // seul membre visible de son groupe
+    ctrl.setFilter(EntryFilter.reused);
 
     final groups = ctrl.reusedGroups;
     expect(groups, hasLength(1));
@@ -90,10 +92,10 @@ void main() {
 
   test('une recherche sur deux membres garde un vrai groupe', () async {
     final ctrl = await makeVault();
-    ctrl.setFilter(EntryFilter.reused);
     // Les deux membres du groupe de 3 partagent cet utilisateur : le
     // troisième (Zulu) est écarté par la recherche.
     ctrl.setSearchQuery('shared');
+    ctrl.setFilter(EntryFilter.reused);
 
     final groups = ctrl.reusedGroups;
     expect(groups, hasLength(1));

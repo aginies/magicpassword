@@ -345,7 +345,18 @@ class VaultController extends ChangeNotifier {
 
   void setSearchQuery(String query) {
     if (_searchQuery == query) return;
+    final starting = _searchQuery.isEmpty && query.isNotEmpty;
     _searchQuery = query;
+    // Démarrer une recherche bascule sur « Tous » : rester sur « Favoris » ou
+    // « Réutilisés » restreindrait la recherche à l'onglet courant (l'onglet
+    // « Réutilisés » l'ignorait même complètement) — on cherchait quelque
+    // chose de présent et on ne le trouvait pas.
+    // Seule la *première* frappe bascule : re-choisir « Favoris » pendant une
+    // recherche permet de chercher dans ses favoris, sans être ramené de force.
+    if (starting &&
+        (_filter == EntryFilter.favorites || _filter == EntryFilter.reused)) {
+      _filter = EntryFilter.all;
+    }
     notifyListeners();
   }
 
