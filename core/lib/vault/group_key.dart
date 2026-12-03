@@ -196,9 +196,10 @@ class GroupKeyCode {
 
   static bool _bytesEqual(List<int> a, List<int> b) {
     if (a.length != b.length) return false;
+    var acc = 0;
     for (var i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
+      acc |= a[i] ^ b[i];
     }
-    return true;
+    return acc == 0;
   }
 }
