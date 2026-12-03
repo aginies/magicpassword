@@ -7,12 +7,14 @@ import 'package:provider/provider.dart';
 import '../l10n/app_localizations.dart';
 import '../platform/biometric_backend.dart';
 import '../platform/biometric_factory.dart';
+import '../state/group_controller.dart';
 import '../state/settings.dart';
 import '../state/vault_controller.dart';
 import '../sync/sync_client.dart' show SyncException, isAllowedServerUrl;
 import '../sync/sync_format.dart';
 import '../sync/sync_service.dart';
 import 'csv_export.dart';
+import 'groups_screen.dart';
 import 'import_screen.dart';
 import 'trash_screen.dart';
 import 'vault_error_text.dart';
@@ -194,7 +196,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ListTile(
         leading: const Icon(Icons.link_off),
         title: Text(l10n.syncDisconnect),
-        onTap: () => sync.disconnect(),
+        onTap: () {
+          sync.disconnect();
+          context.read<GroupController>().clear();
+        },
       ),
     ];
   }
@@ -591,6 +596,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     // Suppression réussie : la config est effacée, le UI repasse en « Connecter ».
     if (confirmed == true && context.mounted) {
+      context.read<GroupController>().clear();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(l10n.syncAccountDeleted)),
       );
@@ -893,6 +899,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   MaterialPageRoute<void>(builder: (_) => const TrashScreen()),
                 ),
               ),
+              // Groupes de partage : coffres KDBX partagés (clé par QR).
+              ListTile(
+                leading: const Icon(Icons.groups_outlined),
+                title: Text(l10n.groupsTitle),
+                subtitle: Text(l10n.groupsHint),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const GroupsScreen()),
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 12),
@@ -1124,6 +1140,9 @@ class _ConnectDialogState extends State<_ConnectDialog> {
     final l10n = AppLocalizations.of(context);
     return AlertDialog(
       title: Text(l10n.syncConnect),
+      // Contenu défilable : avec la note sur le mot de passe maître il dépasse
+      // la hauteur d'une petite fenêtre.
+      scrollable: true,
       content: SizedBox(
         width: 320,
         child: Column(
@@ -1155,6 +1174,8 @@ class _ConnectDialogState extends State<_ConnectDialog> {
               decoration: InputDecoration(labelText: l10n.syncPassword),
               obscureText: true,
             ),
+            const SizedBox(height: 12),
+            _MasterPasswordNote(l10n: l10n),
             CheckboxListTile(
               dense: true,
               contentPadding: EdgeInsets.zero,
@@ -1201,6 +1222,62 @@ class _ConnectDialogState extends State<_ConnectDialog> {
               : Text(l10n.syncConnect),
         ),
       ],
+    );
+  }
+}
+
+/// Note affichée dans le dialogue de connexion au serveur de sync.
+///
+/// Deux mots de passe cohabitent : celui du **compte serveur** (champ
+/// au-dessus, il ne sert qu'à ouvrir la session) et le **mot de passe maître**
+/// (il chiffre le coffre, le serveur ne le voit jamais). À la connexion, un
+/// coffre serveur plus récent remplace le coffre local : c'est donc *son* mot
+/// de passe maître qui déverrouille ensuite l'app — y compris s'il a été
+/// changé depuis un autre appareil. D'où l'insistance : sans lui, rien n'est
+/// récupérable.
+class _MasterPasswordNote extends StatelessWidget {
+  const _MasterPasswordNote({required this.l10n});
+
+  final AppLocalizations l10n;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.info_outline, size: 20, color: scheme.primary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  l10n.syncMasterPasswordNoteTitle,
+                  style: text.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  l10n.syncMasterPasswordNote,
+                  style: text.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

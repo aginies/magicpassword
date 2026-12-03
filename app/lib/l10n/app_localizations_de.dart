@@ -487,6 +487,12 @@ class AppLocalizationsDe extends AppLocalizations {
   String get shareScan => 'Scannen';
 
   @override
+  String get torchToggle => 'Lampe';
+
+  @override
+  String get close => 'Schließen';
+
+  @override
   String get sharePaste => 'Einfügen';
 
   @override
@@ -917,6 +923,13 @@ class AppLocalizationsDe extends AppLocalizations {
       'Synchronisieren Sie Ihren Tresor mit einem Server (Ende-zu-Ende verschlüsselt).';
 
   @override
+  String get syncMasterPasswordNote =>
+      'Zwei verschiedene Passwörter: das Passwort des Serverkontos (oben) meldet Sie an, das Master-Passwort entsperrt den Tresor. Nach der Synchronisierung ist der Tresor auf dem Server maßgeblich: es gilt sein Master-Passwort, auch nach einer Änderung auf einem anderen Gerät. Ohne es ist der Tresor nicht wiederherstellbar — auch nicht durch den Server.';
+
+  @override
+  String get syncMasterPasswordNoteTitle => 'Master-Passwort und Server';
+
+  @override
   String get syncConnected => 'Mit Server verbunden';
 
   @override
@@ -1084,4 +1097,185 @@ class AppLocalizationsDe extends AppLocalizations {
   String vaultErrorWithDetail(String message, String detail) {
     return '$message ($detail)';
   }
+
+  @override
+  String get groupsTitle => 'Geteilte Gruppen';
+
+  @override
+  String get groupsTab => 'Gruppen';
+
+  @override
+  String get groupsHint =>
+      'Eine Gruppe ist ein geteilter KDBX-Tresor: der Schlüssel kommt per QR-Code und geht nie über den Server.';
+
+  @override
+  String get groupsEmpty => 'Noch keine Gruppen.';
+
+  @override
+  String get groupCreate => 'Gruppe erstellen';
+
+  @override
+  String get groupCreateHint =>
+      'Die Gruppe wird auf dem Sync-Server erstellt; Sie sind Eigentümer.';
+
+  @override
+  String get groupNameLabel => 'Gruppenname';
+
+  @override
+  String get groupJoin => 'Gruppe beitreten';
+
+  @override
+  String get groupJoinHint =>
+      'Scannen Sie den QR-Code des Eigentümers oder fügen Sie den Freigabecode ein.';
+
+  @override
+  String get groupJoinHintPaste =>
+      'Fügen Sie den Freigabecode ein, den der Gruppeneigentümer weitergegeben hat.';
+
+  @override
+  String get groupScanQr => 'QR-Code scannen';
+
+  @override
+  String get groupScanHint =>
+      'Richten Sie die Kamera auf den QR-Code auf dem Telefon des Eigentümers.';
+
+  @override
+  String get groupCodeLabel => 'Freigabecode';
+
+  @override
+  String get groupCodeInvalid => 'Code nicht lesbar.';
+
+  @override
+  String get groupJoinAction => 'Beitreten';
+
+  @override
+  String get groupLeave => 'Gruppe verlassen';
+
+  @override
+  String get groupLeaveConfirm =>
+      'Die Gruppe bleibt für die anderen Mitglieder; Ihre lokale Schlüsselkopie wird vergessen.';
+
+  @override
+  String get groupMembers => 'Mitglieder';
+
+  @override
+  String get groupRoleOwner => 'Eigentümer';
+
+  @override
+  String get groupRoleMember => 'Mitglied';
+
+  @override
+  String get groupAddMember => 'Mitglied hinzufügen';
+
+  @override
+  String get groupAddMemberHint =>
+      'Das Konto muss bereits auf dem Sync-Server existieren.';
+
+  @override
+  String get groupEmailLabel => 'E-Mail-Adresse';
+
+  @override
+  String get groupRevoke => 'Widerrufen';
+
+  @override
+  String get groupRevokeConfirm =>
+      'Das Mitglied wird entfernt und der Schlüssel rotiert: die übrigen Mitglieder müssen den neuen QR-Code scannen.';
+
+  @override
+  String get groupShareQr => 'Freigabe-QR';
+
+  @override
+  String get groupShareQrHint =>
+      'An die Mitglieder weitergeben – niemals an den Server.';
+
+  @override
+  String get qrEnlarge => 'Vergrößern';
+
+  @override
+  String get groupNoKey =>
+      'Kein Schlüssel für diese Gruppe: Scannen Sie den QR-Code des Eigentümers.';
+
+  @override
+  String get groupRescan => 'Erneut scannen';
+
+  @override
+  String get groupEntriesEmpty => 'Keine Einträge in dieser Gruppe.';
+
+  @override
+  String get groupUnshare => 'Aus der Gruppe entfernen';
+
+  @override
+  String groupUnshareMsg(String title) {
+    return '„$title“ wird für alle Mitglieder aus der Gruppe entfernt. Der persönliche Eintrag bleibt unberührt.';
+  }
+
+  @override
+  String get groupUnshared => 'Aus der Gruppe entfernt.';
+
+  @override
+  String get groupUnshareHint =>
+      'Eintrag nach links wischen, um ihn aus der Gruppe zu entfernen.';
+
+  @override
+  String get groupOpen => 'Öffnen';
+
+  @override
+  String get groupKeyRotated =>
+      'Der Gruppenschlüssel hat sich geändert (ein Mitglied wurde widerrufen): Scannen Sie den neuen QR-Code.';
+
+  @override
+  String get groupErrNotConnected =>
+      'Verbinden Sie den Sync-Server (Einstellungen → Sync), um Gruppen zu nutzen.';
+
+  @override
+  String get groupErrNotMember =>
+      'Ihr Konto ist noch kein Mitglied: Der Eigentümer muss es zuerst hinzufügen.';
+
+  @override
+  String get groupErrNetwork => 'Server nicht erreichbar.';
+
+  @override
+  String get groupErrServer => 'Der Server hat den Vorgang abgelehnt.';
+
+  @override
+  String get groupErrWrongKey =>
+      'Der Schlüssel entschlüsselt diese Gruppe nicht: Scannen Sie den QR-Code erneut.';
+
+  @override
+  String get groupConflictReloaded =>
+      'Die Gruppe wurde anderswo geändert: die neueste Version wurde geladen.';
+
+  @override
+  String get groupNoGroupsForShare =>
+      'Erstellen Sie zuerst eine Gruppe oder treten Sie einer bei.';
+
+  @override
+  String get shareInGroup => 'In eine Gruppe teilen…';
+
+  @override
+  String get shareInGroupTotpWarning =>
+      'Dieser Eintrag enthält ein TOTP-Secret: es wird unverändert in die Gruppe kopiert.';
+
+  @override
+  String groupSharedIn(String name) {
+    return 'Geteilt in „$name“.';
+  }
+
+  @override
+  String get groupErrNoBlob =>
+      'Der Gruppentresor wurde noch nicht erstellt (Erstellung unterbrochen).';
+
+  @override
+  String get retry => 'Erneut versuchen';
+
+  @override
+  String get groupJoined => 'Gruppe beigetreten.';
+
+  @override
+  String groupCreated(String name) {
+    return 'Gruppe „$name“ erstellt – zeigen Sie den QR-Code, um Mitglieder einzuladen.';
+  }
+
+  @override
+  String get groupMemberAdded => 'Mitglied hinzugefügt.';
 }

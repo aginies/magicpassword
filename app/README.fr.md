@@ -38,12 +38,33 @@ Dart pur [`../core`](../core) ; cette app est une couche Flutter fine au-dessus
   n'existe pas (Linux, Windows), voir `lib/platform/camera.dart`.
 - **Partage de secret par QR** (sans serveur) : `mobile_scanner` (caméra) +
   `qr_flutter`, repli « Coller » (base64) sans caméra.
+- **Groupes de partage** (plats, v2) : un groupe est un coffre KDBX partagé
+  via le même serveur de sync — un blob chiffré, une version, « le plus récent
+  gagne ». La clé du groupe (`K_g`) est générée par le propriétaire et se
+  transmet par **QR code / code MPG1** : elle ne passe jamais par le serveur,
+  qui ne peut donc pas lire le groupe. Le coffre s'ouvre avec `hex(K_g)`
+  (aucun mot de passe maître à partager) ; « Partager dans un groupe… » dans le
+  menu d'une entrée **copie** l'entrée (titre, utilisateur, mot de passe, URL,
+  notes, tags, TOTP, passkey, champs perso) et tague l'entrée personnelle
+  `partagé:<groupe>`. Les membres s'ajoutent par e-mail (propriétaire
+  uniquement) ; **révoquer** un membre fait tourner la clé : le coffre du
+  groupe est re-chiffré avec le nouveau `K_g` et les membres restants scannent
+  le nouveau QR. Une clé locale plus ancienne que `key_version` côté serveur
+  refuse d'ouvrir le coffre et propose de rescanner. Gestion : **onglet
+  Groupes de la barre du bas** (à côté du coffre ; la même liste reste
+  accessible par **Réglages → Groupes de partage**). L'onglet indique quoi
+  configurer quand aucun compte de sync n'est connecté. Une entrée se retire
+  d'un groupe en la **glissant vers la gauche** dans le coffre du groupe (ou
+  depuis sa feuille de détail) : la copie partagée est supprimée pour tous les
+  membres, les entrées personnelles ne sont pas touchées.
 - **Synchronisation E2E** : le blob chiffré (enveloppe MPQ1) est poussé/tiré
   vers le [`../server`](../server) — le serveur ne voit jamais le contenu
   (« le plus récent gagne », offline-first). Chaque sauvegarde locale pousse
   le blob **immédiatement** ; le coffre est aussi téléversé à la connexion
-  quand le serveur n'a rien de plus récent. La topbar affiche le dernier sync
-  (date + heure) et un **bouton de synchronisation**. La synchro automatique
+  quand le serveur n'a rien de plus récent. La barre du haut porte le logo et
+  le **bouton Verrouiller** à gauche (les deux gestes de sortie côte à côte),
+  et l'état du sync à droite : dernier sync (date + heure) et **bouton de
+  synchronisation**. La synchro automatique
   (on/off + intervalle 1/2/5/10 min, réglable dans les Réglages) tire à
   l’ouverture, à intervalle régulier et au retour au premier plan — la
   minuterie ne fait que des pulls, jamais de push, mais un push échoué y est
@@ -85,9 +106,11 @@ app/
 │   ├── lock/auto_lock.dart    # minuterie d'inactivité + arrière-plan
 │   ├── state/
 │   │   ├── vault_controller.dart  # source de vérité : coffre, CRUD, filtre
+│   │   ├── group_controller.dart  # groupes : K_g, coffre de groupe, rotation
 │   │   └── settings.dart          # biométrie, auto-lock, thème, langue
 │   ├── sync/
 │   │   ├── sync_client.dart       # client REST du serveur de sync
+│   │   ├── group_client.dart      # client REST des routes de groupes
 │   │   ├── sync_service.dart      # orchestration push/pull (blob E2E)
 │   │   ├── sync_credentials.dart  # mot de passe du compte dans le trousseau
 │   │   └── sync_format.dart       # formatage des timestamps (i18n)
@@ -97,12 +120,16 @@ app/
 │       ├── entry_detail_screen.dart   # détail (TOTP, partage, copie)
 │       ├── entry_edit_screen.dart     # création / édition + générateur
 │       ├── share_screen.dart          # partage QR (envoyer / recevoir)
+│       ├── groups_screen.dart         # groupes : liste, création, adhésion
+│       ├── group_detail_screen.dart   # coffre du groupe, membres, révocation
+│       ├── share_in_group.dart        # « Partager dans un groupe… » (copie + tag)
 │       ├── widgets/qr_scanner_screen.dart  # écran caméra (2FA + partage)
 │       ├── import_screen.dart         # import CSV navigateur (plan + sélection)
 │       ├── csv_import.dart            # sélecteur de fichier + décodage CSV
 │       ├── csv_export.dart            # écriture du CSV (Enregistrer sous…)
 │       ├── settings_screen.dart       # réglages
 │       ├── about_screen.dart          # à propos
+│       ├── mono_font.dart             # sonde chasse fixe ('monospace' = vide sous Linux)
 │       ├── theme.dart                 # thèmes clair / sombre
 │       └── widgets/                   # EntryTile, bouton filtre par type, …
 └── test/                          # tests widget / unit (coffre, sync, import…)

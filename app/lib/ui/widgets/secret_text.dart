@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../mono_font.dart';
+
 /// Affichage d'un secret (mot de passe, clé API).
 ///
 /// Masqué : des pastilles sur **une** ligne (la fin coupée par « … » : leur
@@ -31,13 +33,11 @@ class SecretText extends StatelessWidget {
   /// Style du secret révélé : chasse fixe (caractères ambigus distinguables,
   /// l/I/1 et O/0), interligne ouvert et corps légèrement réduit pour limiter
   /// le nombre de lignes sur un écran étroit.
-  static const TextStyle revealedStyle = TextStyle(
-    fontSize: 15,
-    height: 1.4,
-    letterSpacing: 0.5,
-    fontFamily: 'monospace',
-    fontFamilyFallback: ['Menlo', 'Consolas', 'Courier New'],
-  );
+  ///
+  /// La famille vient de [MonoFont] (sonde au démarrage) : `'monospace'` en
+  /// dur laissait le texte **invisible** sur Linux — voir [MonoFont].
+  static TextStyle get revealedStyle =>
+      MonoFont.style(fontSize: 15, height: 1.4, letterSpacing: 0.5);
 
   @override
   Widget build(BuildContext context) {

@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 
 import '../l10n/app_localizations.dart';
 import '../platform/camera.dart';
+import '../platform/secure_clipboard.dart';
+import '../state/group_controller.dart';
 import '../state/otp_entry.dart';
 import '../state/vault_controller.dart';
 import 'entry_detail_screen.dart';
@@ -87,6 +89,8 @@ class _VaultScreenState extends State<VaultScreen> {
   Future<void> _lock() async {
     final vault = context.read<VaultController>();
     await vault.save();
+    if (mounted) context.read<GroupController>().lock();
+    await SecureClipboard.clearIfSecretPresent();
     vault.lock();
   }
 
@@ -283,18 +287,31 @@ class _VaultScreenState extends State<VaultScreen> {
     return Scaffold(
       appBar: AppBar(
         // Logo de l'app en haut à gauche (même pictogramme que l'écran de
-        // déblocage), avant le nom du coffre.
-        leading: Padding(
-          padding: const EdgeInsets.only(left: 12),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: Image.asset(
-              'assets/logo.png',
-              width: 32,
-              height: 32,
-              fit: BoxFit.cover,
+        // déblocage), suivi du bouton **Verrouiller** : les deux gestes de
+        // « sortie » sont groupés à gauche, la droite reste aux indicateurs de
+        // sync (qui, eux, se lisent).
+        leadingWidth: 104,
+        leading: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(left: 12),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: Image.asset(
+                  'assets/logo.png',
+                  width: 32,
+                  height: 32,
+                  fit: BoxFit.cover,
+                ),
+              ),
             ),
-          ),
+            IconButton(
+              icon: const Icon(Icons.lock_outline),
+              tooltip: l10n.lock,
+              onPressed: _lock,
+            ),
+          ],
         ),
         title: isNarrow
             ? null
@@ -302,13 +319,9 @@ class _VaultScreenState extends State<VaultScreen> {
         actions: [
           const SyncNowButton(),
           const SyncStatusIndicator(),
-          // La corbeille n'est plus dans la barre du haut : elle est accessible
-          // depuis les réglages (Réglages → Corbeille).
-          IconButton(
-            icon: const Icon(Icons.lock_outline),
-            tooltip: l10n.lock,
-            onPressed: _lock,
-          ),
+          // Plus d'icône Groupes ici : les groupes de partage ont leur onglet
+          // dans la barre du bas (voir `UnlockedShell`). La corbeille, elle,
+          // reste accessible depuis les réglages (Réglages → Corbeille).
           const SizedBox(width: 4),
         ],
       ),

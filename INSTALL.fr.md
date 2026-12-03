@@ -86,6 +86,15 @@ contient tous les comptes et tous les coffres chiffrés.
 Dans l'app (*Réglages → compte de sync*), saisir l'URL du serveur
 (`http://<hôte>:8888`, ou l'URL HTTPS derrière le proxy), puis s'enregistrer.
 
+> **Le mot de passe maître qui déverrouille le coffre est celui du coffre
+> stocké sur le serveur.** À la connexion, un coffre déjà présent sur le
+> serveur (plus récent) remplace le coffre local : le mot de passe qui ouvre
+> ensuite l'app est donc le sien — y compris s'il a été changé depuis un autre
+> appareil. Le mot de passe du compte serveur sert uniquement à ouvrir la
+> session, il ne déchiffre rien. Notez le mot de passe maître avant de vous
+> connecter : sans lui, personne ne peut récupérer le coffre, pas même le
+> serveur.
+
 ## 2. App (Android, Linux, Windows)
 
 ```sh
@@ -120,12 +129,16 @@ Dans l'app (*Réglages → compte de sync*), saisir l'URL du serveur
 ### Où est le fichier du coffre ?
 
 Le coffre est un fichier unique, **`magicpassword.mpvault`**, dans le
-répertoire documents de l'app :
+répertoire de données de l'app — pas dans `~/Documents` :
 
 | Plateforme | Emplacement |
 |---|---|
-| Linux | `~/.local/share/magicpassword/magicpassword.mpvault` |
+| Linux | `~/.local/share/magicpassword/magicpassword.mpvault` (`$XDG_DATA_HOME`) |
 | Android | `/storage/emulated/0/Android/data/com.magicpassword.magicpassword/files/magicpassword.mpvault` |
+
+Un coffre resté dans `~/Documents` (0.9.5 et antérieurs) y est déplacé
+automatiquement au démarrage suivant (l'ancien fichier disparaît, le nouveau
+apparaît ; un fichier déjà présent au nouvel emplacement n'est jamais écrasé).
 
 Sauvegarde : copier ce fichier. Restauration : le remettre en place.
 L'extension navigateur ouvre le même fichier (section 3).

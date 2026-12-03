@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app.dart';
+import 'state/group_controller.dart';
 import 'state/settings.dart';
 import 'state/vault_controller.dart';
 import 'sync/sync_service.dart';
@@ -11,7 +12,9 @@ import 'sync/sync_service.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Chemin du coffre (répertoire documents de l'app).
+  // Chemin du coffre : dossier de données de l'app (`~/.local/share/
+  // magicpassword` sous Linux), avec migration d'un coffre resté dans
+  // Documents.
   await VaultController.initVaultPath();
 
   // Pré-construit les dictionnaires zxcvbn (~30 ms, une fois) pour que le
@@ -27,6 +30,15 @@ Future<void> main() async {
   // Service de sync : opère sur le blob chiffré (E2E), avant le
   // déverrouillage. Après chaque sauvegarde locale, pousse le blob.
   final sync = SyncService(vaultPath: vault.vaultPath, prefs: prefs);
+
+  // Contrôleur des groupes de partage : un groupe est un coffre KDBX partagé
+  // (même protocole que la sync du coffre) ; la clé du groupe arrive par QR et
+  // reste dans le keystore de la plateforme.
+  final groups = GroupController(
+    clientFactory: sync.openGroupClient,
+    selfEmail: () => sync.email,
+  );
+
   vault.onSaved = sync.pushAfterSave;
 
   // Un pull a remplacé le fichier local par un coffre serveur plus récent :
@@ -55,6 +67,12 @@ Future<void> main() async {
   // saisir le mot de passe maître. À l'ouverture, un sync immédiat est lancé.
   vault.addListener(() => sync.setVaultUnlocked(vault.isUnlocked));
 
+  // Le coffre du groupe est déchiffré avec la clé du groupe : au verrouillage
+  // du coffre personnel, on efface aussi ce contenu et la clé de la mémoire.
+  vault.addListener(() {
+    if (!vault.isUnlocked) groups.closeGroup();
+  });
+
   // Restaure la session de sync (local, rapide) avant l'UI.
   await sync.restoreSession();
 
@@ -64,6 +82,7 @@ Future<void> main() async {
         ChangeNotifierProvider.value(value: settings),
         ChangeNotifierProvider.value(value: vault),
         ChangeNotifierProvider.value(value: sync),
+        ChangeNotifierProvider.value(value: groups),
       ],
       child: const MagicPasswordApp(),
     ),

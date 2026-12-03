@@ -136,6 +136,8 @@
   "shareScanSenderQr": "Scan the sender's encrypted QR",
   "shareReceivedSecret": "Received secret",
   "shareScan": "Scan",
+  "torchToggle": "Torch",
+  "close": "Close",
   "sharePaste": "Paste",
   "sharePasteHint": "QR content (base64)",
   "shareErrorInvalid": "Invalid QR",
@@ -277,6 +279,8 @@
   "syncLastSync": "Last sync",
   "sync": "Synchronization",
   "syncConnectHint": "Sync your vault to a server (end-to-end encrypted).",
+  "syncMasterPasswordNote": "Two different passwords: the server account password (above) signs you in, the master password unlocks the vault. After syncing, the vault you unlock is the one on the server: its master password applies, including after a change made on another device. Without it the vault cannot be recovered — not even by the server.",
+  "syncMasterPasswordNoteTitle": "Master password and server",
   "syncConnected": "Connected to server",
   "syncServerAddress": "Server address",
   "syncChangePassword": "Change server password",
@@ -336,5 +340,69 @@
       "message": { "type": "String" },
       "detail": { "type": "String" }
     }
-  }
+  },
+
+  "groupsTitle": "Shared groups",
+  "groupsTab": "Groups",
+  "groupsHint": "A group is a shared KDBX vault: the key comes as a QR code and never goes through the server.",
+  "groupsEmpty": "No groups yet.",
+  "groupCreate": "Create a group",
+  "groupCreateHint": "The group is created on the sync server; you own it.",
+  "groupNameLabel": "Group name",
+  "groupJoin": "Join a group",
+  "groupJoinHint": "Scan the owner's QR code, or paste the share code.",
+  "groupJoinHintPaste": "Paste the share code given by the group owner.",
+  "groupScanQr": "Scan a QR code",
+  "groupScanHint": "Point the camera at the QR code shown on the owner's phone.",
+  "groupCodeLabel": "Share code",
+  "groupCodeInvalid": "Unreadable code.",
+  "groupJoinAction": "Join",
+  "groupLeave": "Leave group",
+  "groupLeaveConfirm": "The group stays for the other members; your local copy of the key is forgotten.",
+  "groupMembers": "Members",
+  "groupRoleOwner": "owner",
+  "groupRoleMember": "member",
+  "groupAddMember": "Add a member",
+  "groupAddMemberHint": "The account must already exist on the sync server.",
+  "groupEmailLabel": "Email address",
+  "groupRevoke": "Revoke",
+  "groupRevokeConfirm": "The member is removed and the key rotates: the remaining members must scan the new QR code.",
+  "groupShareQr": "Share QR code",
+  "groupShareQrHint": "Pass it to the members — never to the server.",
+  "qrEnlarge": "Enlarge",
+  "groupNoKey": "No key for this group: scan the owner's QR code.",
+  "groupRescan": "Scan again",
+  "groupEntriesEmpty": "No entries in this group.",
+  "groupUnshare": "Remove from group",
+  "groupUnshareMsg": "“{title}” is removed from the group for every member. Your personal entry is not touched.",
+  "@groupUnshareMsg": { "placeholders": { "title": { "type": "String" } } },
+  "groupUnshared": "Removed from the group.",
+  "groupUnshareHint": "Swipe an entry to the left to remove it from the group.",
+  "groupOpen": "Open",
+  "groupKeyRotated": "The group key changed (a member was revoked): scan the new QR code.",
+  "groupErrNotConnected": "Connect the sync server (Settings → Sync) to use groups.",
+  "groupErrNotMember": "Your account is not a member yet: the owner must add it first.",
+  "groupErrNetwork": "Server unreachable.",
+  "groupErrServer": "The server refused the operation.",
+  "groupErrWrongKey": "The key does not decrypt this group: scan the QR code again.",
+  "groupConflictReloaded": "The group was modified elsewhere: the newest version was loaded.",
+  "groupNoGroupsForShare": "Create or join a group first.",
+  "shareInGroup": "Share into a group…",
+  "shareInGroupTotpWarning": "This entry holds a TOTP secret: it is copied as-is into the group.",
+  "groupSharedIn": "Shared in “{name}”.",
+  "@groupSharedIn": {
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
+  "groupErrNoBlob": "The group vault has not been created yet (interrupted creation).",
+  "retry": "Retry",
+  "groupJoined": "Group joined.",
+  "groupCreated": "Group “{name}” created — show its QR code to invite members.",
+  "@groupCreated": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "groupMemberAdded": "Member added."
 }

@@ -60,6 +60,29 @@ All responses are JSON. Auth uses `Authorization: Bearer <token>`.
 
 `blob` is base64. `timestamp` is in milliseconds.
 
+### Shared groups
+
+A group is a second, *shared* KDBX blob with its own version and a
+`key_version`. The server stores and arbitrates; the group key (`K_g`, MPG1
+code) is exchanged out of band (QR code), so group content stays unreadable to
+the server.
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/api/groups` | — | `[{id, name, key_version, role}]` |
+| POST | `/api/groups` | `{name}` | `{id}` (201; caller becomes `owner`) |
+| GET | `/api/groups/{id}` | — | `{id, name, key_version, role, members:[{user_id, email, role}]}` |
+| POST | `/api/groups/{id}/members` | `{email}` | 204 (owner only, 403 otherwise) |
+| DELETE | `/api/groups/{id}/members/{userId}` | — | 204; `key_version++` |
+| GET | `/api/groups/{id}/vault` | — | `{blob, version, timestamp, checksum}` (404 if empty) |
+| PUT | `/api/groups/{id}/vault` | `{blob, version, timestamp, checksum}` | `{stored:true}` or 409 + current blob |
+
+`403` means "not a member of this group" (or "not the owner" on member
+management) — not an authentication failure, which is `401`. Every revocation
+bumps `key_version`: the client re-encrypts the group vault with a fresh `K_g`,
+and a member whose local key is older must scan the new code. Deleting a group's
+last member drops the group and its blob (cascade).
+
 ## Conflicts
 
 "Newest wins": a `PUT` is only stored if its `timestamp` is ≥ the one already
@@ -109,6 +132,29 @@ dart run bin/admin.dart purge --all
 # Use a different database
 dart run bin/admin.dart list --db /path/to/other.db
 ```
+
+## Direct database access
+
+For low-level inspection there is a shell wrapper around `sqlite3` (no Dart
+build needed): `scripts/db.sh`. Read commands never write and never create a
+WAL file; write commands ask for confirmation (`--yes` skips it).
+
+```sh
+scripts/db.sh                   # overview: size, schema, counts, stale accounts
+scripts/db.sh users             # accounts + vault state
+scripts/db.sh users --stale 30  # only accounts idle for 30+ days
+scripts/db.sh vaults            # vault blobs (size, version, last push)
+scripts/db.sh sessions          # sessions, with active/expired flag
+scripts/db.sh groups            # shared groups + members
+scripts/db.sh sql "SELECT …"    # ad-hoc query (read-only connection)
+scripts/db.sh backup            # consistent .backup copy, timestamped
+scripts/db.sh purge-sessions    # delete expired sessions
+scripts/db.sh vacuum            # compact, truncate the WAL
+```
+
+The database is `--db PATH`, else `$DB_PATH`, else
+`server/magicpassword_server.db`. Account lifecycle (purge by email, by age,
+everything) stays in `bin/admin.dart`.
 
 ## Tests
 

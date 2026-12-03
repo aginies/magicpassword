@@ -84,6 +84,14 @@ holds every account and every encrypted vault.
 In the app (*Settings → sync account*), enter the server URL
 (`http://<host>:8888`, or the HTTPS URL behind the proxy), then register.
 
+> **The master password that unlocks the vault is the one of the vault stored
+> on the server.** On connecting, a vault already present on the server (with
+> a newer timestamp) replaces the local one, so the password that opens the app
+> afterwards is that vault's — including a change made from another device.
+> The server account password only signs you in; it never decrypts the vault.
+> Write the master password down before connecting: without it, nobody can
+> recover the vault, not even the server.
+
 ## 2. App (Android, Linux, Windows)
 
 ```sh
@@ -114,13 +122,17 @@ In the app (*Settings → sync account*), enter the server URL
 
 ### Where is the vault file?
 
-The vault is a single file, **`magicpassword.mpvault`**, in the app's
-documents directory:
+The vault is a single file, **`magicpassword.mpvault`**, in the app's data
+directory — not in `~/Documents`:
 
 | Platform | Location |
 |---|---|
-| Linux | `~/.local/share/magicpassword/magicpassword.mpvault` |
+| Linux | `~/.local/share/magicpassword/magicpassword.mpvault` (`$XDG_DATA_HOME`) |
 | Android | `/storage/emulated/0/Android/data/com.magicpassword.magicpassword/files/magicpassword.mpvault` |
+
+A vault left in `~/Documents` by 0.9.5 or earlier is moved there automatically
+on the next start (the old file is gone afterwards, the new one appears — an
+existing file at the new location is never overwritten).
 
 Back it up by copying that file; restore by putting it back. The browser
 extension opens the same file (section 3).
