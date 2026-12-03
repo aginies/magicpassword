@@ -26,7 +26,10 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   FlutterWindow window(project);
   Win32Window::Point origin(10, 10);
-  Win32Window::Size size(1280, 720);
+  // Fenêtre de bureau : l'UI est une colonne unique (liste + barre d'onglets en
+  // bas), un défaut de 1280 px étirait chaque rangée sur toute la largeur.
+  // Même gabarit que le runner Linux (640x720).
+  Win32Window::Size size(640, 720);
   if (!window.Create(L"magicpassword", origin, size)) {
     return EXIT_FAILURE;
   }
