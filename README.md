@@ -68,14 +68,14 @@ magicpassword/
 │   ├── lib/pqc/           #   primitives: hybrid KEM, X25519, HKDF, AES-GCM
 │   ├── lib/vault/         #   envelope, vault, typed model, generator, strength
 │   ├── lib/import/        #   browser CSV: parsing, merge plan, export
-│   └── test/              #   191 tests (~8 s)
-├── core/kdbx/             # GPL-3.0 fork of kdbx.dart (see below) — 271 tests
+│   └── test/              #   unit tests (dart test)
+├── core/kdbx/             # GPL-3.0 fork of kdbx.dart (see below)
 ├── app/                   # Flutter application (mobile + desktop + web)
 │   ├── lib/ui/            #   screens: list, detail, edit, settings, sharing
 │   ├── lib/state/         #   VaultController (app's source of truth)
 │   ├── lib/sync/          #   sync client + push/pull orchestration
-│   └── test/              #   169 widget / unit tests
-├── server/                # REST sync server + SQLite (E2E) — 36 tests
+│   └── test/              #   widget / unit tests (flutter test)
+├── server/                # REST sync server + SQLite (E2E)
 ├── extension/             # browser extension (Chrome + Firefox, MV3)
 └── scripts/               # version.sh (show/check/bump), check-i18n.sh
 ```
@@ -271,14 +271,14 @@ phone (adb) and launch the server and the application:
 Builds and tests per component:
 
 ```sh
-cd core      && dart pub get && dart test      # 191 tests, ~8 s
-cd core/kdbx && dart pub get && dart test      # 271 tests, ~12 s
+cd core      && dart pub get && dart test      # core package
+cd core/kdbx && dart pub get && dart test      # kdbx fork
 cd core      && dart analyze                   # 0 diagnostics (core + fork)
 
-cd app       && flutter pub get && flutter test        # 169 widget / unit tests
+cd app       && flutter pub get && flutter test        # widget / unit tests
 cd app       && flutter build linux --release          # desktop binary
 
-cd server    && dart pub get && dart test              # sync server (36 tests)
+cd server    && dart pub get && dart test              # sync server
 cd extension && npm install && npm test && npm run build # browser extension
 ```
 
