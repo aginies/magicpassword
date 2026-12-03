@@ -9,6 +9,7 @@ import 'state/settings.dart';
 import 'state/vault_controller.dart';
 import 'ui/about_screen.dart';
 import 'ui/settings_screen.dart';
+import 'ui/text_scale.dart';
 import 'ui/theme.dart';
 import 'ui/unlock_screen.dart';
 import 'ui/vault_screen.dart';
@@ -31,6 +32,19 @@ class MagicPasswordApp extends StatelessWidget {
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(amoled: settings.amoled),
       themeMode: settings.themeMode,
+      // Taille du texte des réglages (Apparence), appliquée par-dessus celle
+      // du système : elle couvre aussi les dialogues, les menus et le voile
+      // de sync, tous construits sous ce `builder`.
+      builder: (context, child) {
+        final media = MediaQuery.of(context);
+        final textScaler = settings.textScale == 1
+            ? media.textScaler
+            : ScaledTextScaler(media.textScaler, settings.textScale);
+        return MediaQuery(
+          data: media.copyWith(textScaler: textScaler),
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
       // Voile modal pendant les opérations de sync bloquantes (pull,
       // connexion) : couvre l'écran de déverrouillage comme le coffre.
       home: const SyncProgressGate(child: RootShell()),

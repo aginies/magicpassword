@@ -185,6 +185,19 @@ class AppLocalizationsDe extends AppLocalizations {
   String get languageGerman => 'Deutsch';
 
   @override
+  String get textSize => 'Textgröße';
+
+  @override
+  String get textSizeHint =>
+      'Vergrößert oder verkleinert den gesamten Text der App, zusätzlich zur Systemeinstellung.';
+
+  @override
+  String get textSizeDecrease => 'Text verkleinern';
+
+  @override
+  String get textSizeIncrease => 'Text vergrößern';
+
+  @override
   String get security => 'Sicherheit';
 
   @override

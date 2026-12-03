@@ -409,6 +409,30 @@ abstract class AppLocalizations {
   /// **'Deutsch'**
   String get languageGerman;
 
+  /// No description provided for @textSize.
+  ///
+  /// In fr, this message translates to:
+  /// **'Taille du texte'**
+  String get textSize;
+
+  /// No description provided for @textSizeHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Agrandit ou réduit tout le texte de l’app, par-dessus le réglage du système.'**
+  String get textSizeHint;
+
+  /// No description provided for @textSizeDecrease.
+  ///
+  /// In fr, this message translates to:
+  /// **'Réduire le texte'**
+  String get textSizeDecrease;
+
+  /// No description provided for @textSizeIncrease.
+  ///
+  /// In fr, this message translates to:
+  /// **'Agrandir le texte'**
+  String get textSizeIncrease;
+
   /// No description provided for @security.
   ///
   /// In fr, this message translates to:

@@ -64,8 +64,10 @@ Dart pur [`../core`](../core) ; cette app est une couche Flutter fine au-dessus
   fusion ligne à ligne (ajout / doublon / conflit) ; exporte au format CSV de
   Chrome, réimportable par les navigateurs (avertissement « en clair » inclus).
 - **Réglages** : biométrie, auto-verrouillage (inactivité + arrière-plan),
-  thème (système / clair / sombre / **sombre AMOLED**), langue (EN / FR / DE),
-  compte de sync, changement du mot de passe maître, import/export, corbeille.
+  thème (système / clair / sombre / **sombre AMOLED**), **taille du texte**
+  (80–150 %, appliquée par-dessus l'échelle du système — dialogues et menus
+  compris), langue (EN / FR / DE), compte de sync, changement du mot de passe
+  maître, import/export, corbeille.
   Le verrouillage referme aussi tout
   dialogue / feuille modale ouvert (ils vivent sur le navigateur racine,
   au-dessus de l'écran de déverrouillage).
