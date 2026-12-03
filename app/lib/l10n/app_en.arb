@@ -341,6 +341,7 @@
   },
 
   "groupsTitle": "Shared groups",
+  "groupsTab": "Groups",
   "groupsHint": "A group is a shared KDBX vault: the key comes as a QR code and never goes through the server.",
   "groupsEmpty": "No groups yet.",
   "groupCreate": "Create a group",

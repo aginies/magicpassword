@@ -119,15 +119,13 @@ void main() {
     return code;
   }
 
-  /// Monte [VaultScreen] avec un compte de sync (ou non) : c'est la seule
-  /// façon de vérifier la présence de l'icône « Groupes » dans la barre du
-  /// haut, dont l'affichage dépend de `SyncService.isConfigured`.
-  Future<SyncService> pumpVault(WidgetTester tester, {required bool sync}) async {
-    SharedPreferences.setMockInitialValues(
-      sync
-          ? {'sync.serverUrl': 'https://sync.example', 'sync.email': 'me@x.com'}
-          : <String, Object>{},
-    );
+  /// Monte [VaultScreen] dans un arbre complet (sync configurée) : nécessaire
+  /// pour inspecter la barre du haut et ses boutons.
+  Future<SyncService> pumpVault(WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues({
+      'sync.serverUrl': 'https://sync.example',
+      'sync.email': 'me@x.com',
+    });
     final prefs = await SharedPreferences.getInstance();
     final service = SyncService(vaultPath: vault.vaultPath, prefs: prefs);
     await tester.pumpWidget(
@@ -213,27 +211,26 @@ void main() {
     expect(groups.entries, isEmpty);
   });
 
-  testWidgets('VaultScreen — une icône « Groupes » dans la barre du haut', (
+  testWidgets('VaultScreen — logo + verrou à gauche, plus d\'icône Groupes', (
     tester,
   ) async {
-    await seedGroup();
-    final sync = await pumpVault(tester, sync: true);
+    final sync = await pumpVault(tester);
     addTearDown(sync.dispose);
 
-    expect(find.byIcon(Icons.groups_outlined), findsOneWidget);
-
-    await tester.tap(find.byIcon(Icons.groups_outlined));
-    await tester.pumpAndSettle();
-    expect(find.text('Family'), findsOneWidget);
-    expect(find.text('Groupes de partage'), findsOneWidget);
-  });
-
-  testWidgets('VaultScreen — pas d\'icône Groupes sans compte de sync', (
-    tester,
-  ) async {
-    final sync = await pumpVault(tester, sync: false);
-    addTearDown(sync.dispose);
-
+    // Le bouton Verrouiller est passé à gauche, collé au logo : les deux
+    // gestes de sortie sont groupés, la droite reste aux indicateurs de sync.
+    final leading = find.byType(AppBar);
+    expect(
+      find.descendant(
+        of: leading,
+        matching: find.byTooltip('Verrouiller'),
+      ),
+      findsOneWidget,
+    );
+    final lockCx = tester.getCenter(find.byTooltip('Verrouiller')).dx;
+    final logoCx = tester.getCenter(find.byType(Image)).dx;
+    expect(lockCx, greaterThan(logoCx));
+    // Les groupes sont dans la barre du bas, plus dans la barre du haut.
     expect(find.byIcon(Icons.groups_outlined), findsNothing);
   });
 

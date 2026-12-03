@@ -50,18 +50,21 @@ Dart pur [`../core`](../core) ; cette app est une couche Flutter fine au-dessus
   uniquement) ; **révoquer** un membre fait tourner la clé : le coffre du
   groupe est re-chiffré avec le nouveau `K_g` et les membres restants scannent
   le nouveau QR. Une clé locale plus ancienne que `key_version` côté serveur
-  refuse d'ouvrir le coffre et propose de rescanner. Gestion :
-  **Réglages → Groupes de partage** (aussi accessible par l'**icône Groupes de
-  la barre du haut**). Une entrée se retire d'un groupe en la **glissant vers
-  la gauche** dans le coffre du groupe (ou depuis sa feuille de détail) : la
-  copie partagée est supprimée pour tous les membres, les entrées personnelles
-  ne sont pas touchées.
+  refuse d'ouvrir le coffre et propose de rescanner. Gestion : **onglet
+  Groupes de la barre du bas** (à côté du coffre ; la même liste reste
+  accessible par **Réglages → Groupes de partage**). L'onglet indique quoi
+  configurer quand aucun compte de sync n'est connecté. Une entrée se retire
+  d'un groupe en la **glissant vers la gauche** dans le coffre du groupe (ou
+  depuis sa feuille de détail) : la copie partagée est supprimée pour tous les
+  membres, les entrées personnelles ne sont pas touchées.
 - **Synchronisation E2E** : le blob chiffré (enveloppe MPQ1) est poussé/tiré
   vers le [`../server`](../server) — le serveur ne voit jamais le contenu
   (« le plus récent gagne », offline-first). Chaque sauvegarde locale pousse
   le blob **immédiatement** ; le coffre est aussi téléversé à la connexion
-  quand le serveur n'a rien de plus récent. La topbar affiche le dernier sync
-  (date + heure) et un **bouton de synchronisation**. La synchro automatique
+  quand le serveur n'a rien de plus récent. La barre du haut porte le logo et
+  le **bouton Verrouiller** à gauche (les deux gestes de sortie côte à côte),
+  et l'état du sync à droite : dernier sync (date + heure) et **bouton de
+  synchronisation**. La synchro automatique
   (on/off + intervalle 1/2/5/10 min, réglable dans les Réglages) tire à
   l’ouverture, à intervalle régulier et au retour au premier plan — la
   minuterie ne fait que des pulls, jamais de push, mais un push échoué y est

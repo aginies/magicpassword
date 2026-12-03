@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:magicpassword/app.dart';
 import 'package:magicpassword/l10n/app_localizations.dart';
 import 'package:magicpassword/l10n/delegates.dart';
+import 'package:magicpassword/state/group_controller.dart';
 import 'package:magicpassword/state/settings.dart';
 import 'package:magicpassword/state/vault_controller.dart';
 import 'package:magicpassword/sync/sync_service.dart';
@@ -95,6 +96,7 @@ void main() {
     late VaultController vault;
     late Settings settings;
     late SyncService sync;
+    late GroupController groups;
 
     setUp(() async {
       SharedPreferences.setMockInitialValues({});
@@ -112,9 +114,18 @@ void main() {
         vaultPath: vault.vaultPath,
         prefs: await SharedPreferences.getInstance(),
       );
+      // L'onglet « Groupes » du shell construit GroupsScreen dès le premier
+      // frame (IndexedStack) : son contrôleur doit exister.
+      groups = GroupController(
+        clientFactory: sync.openGroupClient,
+        selfEmail: () => sync.email,
+      );
     });
 
-    tearDown(() async => deleteTempDir(tempDir));
+    tearDown(() async {
+      groups.dispose();
+      await deleteTempDir(tempDir);
+    });
 
     Future<void> pumpApp(WidgetTester tester) async {
       await tester.pumpWidget(
@@ -123,6 +134,7 @@ void main() {
             ChangeNotifierProvider<Settings>.value(value: settings),
             ChangeNotifierProvider<VaultController>.value(value: vault),
             ChangeNotifierProvider<SyncService>.value(value: sync),
+            ChangeNotifierProvider<GroupController>.value(value: groups),
           ],
           child: const MagicPasswordApp(),
         ),
@@ -156,6 +168,7 @@ void main() {
             ChangeNotifierProvider<Settings>.value(value: settings),
             ChangeNotifierProvider<VaultController>.value(value: vault),
             ChangeNotifierProvider<SyncService>.value(value: sync),
+            ChangeNotifierProvider<GroupController>.value(value: groups),
           ],
           child: MaterialApp(
             localizationsDelegates: appLocalizationsDelegates,

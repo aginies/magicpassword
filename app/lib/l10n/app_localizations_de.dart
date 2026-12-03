@@ -1095,6 +1095,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get groupsTitle => 'Geteilte Gruppen';
 
   @override
+  String get groupsTab => 'Gruppen';
+
+  @override
   String get groupsHint =>
       'Eine Gruppe ist ein geteilter KDBX-Tresor: der Schlüssel kommt per QR-Code und geht nie über den Server.';
 

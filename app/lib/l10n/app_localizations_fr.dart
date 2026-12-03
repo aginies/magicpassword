@@ -1100,6 +1100,9 @@ class AppLocalizationsFr extends AppLocalizations {
   String get groupsTitle => 'Groupes de partage';
 
   @override
+  String get groupsTab => 'Groupes';
+
+  @override
   String get groupsHint =>
       'Un groupe est un coffre KDBX partagé : la clé arrive par QR et ne transite jamais par le serveur.';
 

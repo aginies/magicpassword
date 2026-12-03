@@ -1963,6 +1963,12 @@ abstract class AppLocalizations {
   /// **'Groupes de partage'**
   String get groupsTitle;
 
+  /// No description provided for @groupsTab.
+  ///
+  /// In fr, this message translates to:
+  /// **'Groupes'**
+  String get groupsTab;
+
   /// No description provided for @groupsHint.
   ///
   /// In fr, this message translates to:
