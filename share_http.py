@@ -8,7 +8,7 @@ from datetime import datetime
 
 # Configuration
 PORT = int(os.environ.get("PORT", 8001))
-DEFAULT_HOST = os.environ.get("HOST", "127.0.0.1")
+DEFAULT_HOST = os.environ.get("HOST", "0.0.0.0")
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DIRECTORY = os.path.join(BASE_DIR, "app", "build", "app", "outputs", "flutter-apk")
 
