@@ -114,13 +114,17 @@ In the app (*Settings → sync account*), enter the server URL
 
 ### Where is the vault file?
 
-The vault is a single file, **`magicpassword.mpvault`**, in the app's
-documents directory:
+The vault is a single file, **`magicpassword.mpvault`**, in the app's data
+directory — not in `~/Documents`:
 
 | Platform | Location |
 |---|---|
-| Linux | `~/.local/share/magicpassword/magicpassword.mpvault` |
+| Linux | `~/.local/share/magicpassword/magicpassword.mpvault` (`$XDG_DATA_HOME`) |
 | Android | `/storage/emulated/0/Android/data/com.magicpassword.magicpassword/files/magicpassword.mpvault` |
+
+A vault left in `~/Documents` by 0.9.5 or earlier is moved there automatically
+on the next start (the old file is gone afterwards, the new one appears — an
+existing file at the new location is never overwritten).
 
 Back it up by copying that file; restore by putting it back. The browser
 extension opens the same file (section 3).

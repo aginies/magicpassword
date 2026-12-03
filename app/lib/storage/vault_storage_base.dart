@@ -10,8 +10,9 @@ import 'dart:typed_data';
 /// le cas échéant la synchro et le contrôleur lisent le blob de façon synchrone ;
 /// seules les écritures sont asynchrones.
 abstract class VaultStorage {
-  /// Prépare le stockage (résolution du répertoire Documents). À appeler dans
-  /// `main()` avant de créer le contrôleur.
+  /// Prépare le stockage : résout le répertoire du coffre et migre un coffre
+  /// resté à l'ancien emplacement. À appeler dans `main()` avant de créer le
+  /// contrôleur.
   Future<void> init();
 
   /// Chemin (identifiant) par défaut du coffre.
