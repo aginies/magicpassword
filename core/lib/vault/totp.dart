@@ -121,6 +121,25 @@ String totpCode(
   return (raw % mod).toString().padLeft(digits, '0');
 }
 
+/// Décode un composant encodé en pourcent, **en [FormatException] toujours**.
+///
+/// `Uri.decodeComponent` lève `ArgumentError` (et non `FormatException`) sur un
+/// `%` mal formé ou tronqué. Sans cette conversion, un QR contenant un `%`
+/// isolé faisait remonter une erreur non prévue : le scan ne renvoyait pas
+/// « QR invalide », le validateur du formulaire plantait au lieu d'afficher son
+/// message et l'écran de détail tombait en erreur. Contrat public de
+/// [OtpAuth.parse] : « lève [FormatException] si l'URI est invalide ».
+String _percentDecode(String value) {
+  try {
+    return Uri.decodeComponent(value);
+  } on FormatException catch (e) {
+    // Déjà une FormatException (UTF-8 tronqué, octet invalide).
+    throw FormatException('Encodage pourcent invalide : ${e.message}');
+  } on ArgumentError {
+    throw FormatException('Encodage pourcent invalide : $value');
+  }
+}
+
 /// Chaîne d'authentification TOTP au format `otpauth://` (RFC 6238,
 /// convention Google Authenticator).
 ///
@@ -190,8 +209,8 @@ class OtpAuth {
     for (final pair in query.split('&').where((p) => p.isNotEmpty)) {
       final eq = pair.indexOf('=');
       if (eq < 0) continue;
-      final k = Uri.decodeComponent(pair.substring(0, eq)).toLowerCase();
-      params[k] = Uri.decodeComponent(pair.substring(eq + 1));
+      final k = _percentDecode(pair.substring(0, eq)).toLowerCase();
+      params[k] = _percentDecode(pair.substring(eq + 1));
     }
 
     final secretB32 = params['secret'];
@@ -210,10 +229,10 @@ class OtpAuth {
     var account = label;
     final colon = label.indexOf(':');
     if (colon >= 0) {
-      issuer = Uri.decodeComponent(label.substring(0, colon));
-      account = Uri.decodeComponent(label.substring(colon + 1));
+      issuer = _percentDecode(label.substring(0, colon));
+      account = _percentDecode(label.substring(colon + 1));
     } else {
-      account = Uri.decodeComponent(label);
+      account = _percentDecode(label);
     }
     // L'issuer peut aussi venir du paramètre `issuer=` (priorité au label).
     if (issuer.isEmpty) {

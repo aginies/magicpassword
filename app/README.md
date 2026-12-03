@@ -26,11 +26,12 @@ KDBX4. The crypto core and the data model live in the pure Dart package
   countdown), URL opened in the browser, passport / ID card fields.
 - **Add from a 2FA QR code** (phone only): the **QR button** above the "+"
   scans the `otpauth://` QR a site shows when you enable two-factor auth and
-  pre-fills a **web** entry — title = issuer, username = account, URL when the
-  account is an e-mail (domain) or the issuer is already a domain, plus the OTP
-  URI. The QR never contains the password: the form opens for review, you type
-  the password and save. Hidden where `mobile_scanner` doesn't exist (web,
-  Linux, Windows), see `lib/platform/camera.dart`.
+  pre-fills a **web** entry — title = issuer, username = account, URL only when
+  it is obvious (issuer already a domain, else an e-mail account on a company
+  domain — never a public mailbox such as `gmail.com`), plus the OTP URI. The
+  QR never contains the password: the form opens for review, you type the
+  password and save. Hidden where `mobile_scanner` doesn't exist (web, Linux,
+  Windows), see `lib/platform/camera.dart`.
 - **QR secret sharing** (serverless): `mobile_scanner` (camera) + `qr_flutter`,
   with a "Paste" (base64) fallback on web / without a camera.
 - **E2E synchronisation**: the encrypted blob (MPQ1 envelope) is pushed/pulled
