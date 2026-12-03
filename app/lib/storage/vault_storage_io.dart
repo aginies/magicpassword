@@ -20,16 +20,22 @@ VaultStorage createVaultStorage() => _IoVaultStorage();
 ///
 /// [XDG_DATA_HOME] relatif est ignoré (la spec l'interdit) ; `null` si HOME
 /// manque ou n'est pas absolu.
+///
+/// Les chemins sont assemblés avec le contexte **POSIX** et non celui de
+/// l'hôte : XDG est une spécification Unix, et cette fonction est aussi
+/// exécutée là où Linux n'est pas la plateforme courante (tests unitaires sous
+/// Windows, où `p.join` produirait `\data\alice\magicpassword`).
 String? linuxDataDirFrom(Map<String, String> env) {
+  final posix = p.posix;
   final xdgDataHome = env['XDG_DATA_HOME'];
   if (xdgDataHome != null &&
       xdgDataHome.isNotEmpty &&
-      p.isAbsolute(xdgDataHome)) {
-    return p.join(xdgDataHome, _appDirName);
+      posix.isAbsolute(xdgDataHome)) {
+    return posix.join(xdgDataHome, _appDirName);
   }
   final home = env['HOME'];
-  if (home == null || home.isEmpty || !p.isAbsolute(home)) return null;
-  return p.join(home, '.local', 'share', _appDirName);
+  if (home == null || home.isEmpty || !posix.isAbsolute(home)) return null;
+  return posix.join(home, '.local', 'share', _appDirName);
 }
 
 /// Déplace le coffre hérité de [from] vers [to].
