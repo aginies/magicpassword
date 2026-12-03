@@ -12,6 +12,7 @@ import 'open_url.dart';
 import 'share_screen.dart';
 import 'widgets/entry_type_filter.dart';
 import 'widgets/section_title.dart';
+import 'widgets/secret_text.dart';
 import 'widgets/strength_meter.dart';
 
 /// Écran de détail d'une entrée : champs, mot de passe (afficher/copier),
@@ -238,13 +239,12 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Expanded(
-                          child: Text(
-                            _showPassword ? password : '•' * password.length,
-                            style: const TextStyle(fontSize: 16),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                          child: SecretText(
+                            value: password,
+                            visible: _showPassword,
                           ),
                         ),
                         IconButton(
@@ -588,16 +588,10 @@ class _SecretDisplayState extends State<_SecretDisplay> {
             ),
             const SizedBox(height: 8),
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
-                  child: Text(
-                    _show
-                        ? widget.value
-                        : '•' * widget.value.length,
-                    style: const TextStyle(fontSize: 16),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                  child: SecretText(value: widget.value, visible: _show),
                 ),
                 IconButton(
                   icon: Icon(
