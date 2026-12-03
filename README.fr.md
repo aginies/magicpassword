@@ -7,7 +7,8 @@ repos**, offline-first, dont le format interne est un **KDBX4 standard** (lisibl
 par KeePassXC, KeeWeb, pykeepass…).
 
 Le cœur est un package **Dart pur, zéro C / zéro FFI** : même surface d'attaque
-réduite, et un seul code pour Android, macOS, Linux, Windows et la CLI.
+réduite, et un seul code pour Android, macOS, Linux et Windows (CLI prévue,
+phase 5).
 
 ## État du projet
 
@@ -17,7 +18,7 @@ réduite, et un seul code pour Android, macOS, Linux, Windows et la CLI.
 | 2 (cœur) | Modèle typé, recherche, doublons, mètre de force | ✅ fait |
 | 2 (app) | App Flutter, déverrouillage, auto-verrouillage, thème | ✅ fait |
 | 3 | TOTP, partage QR | ✅ fait |
-| 4 | Synchronisation E2E | ✅ fait |
+| 4 | Synchronisation E2E, **groupes de partage** | ✅ fait |
 | 5 | Autofill, CLI, extension navigateur | 🚧 partiel (extension ✅, autofill ✅, CLI à venir) |
 
 ## Fonctionnalités
@@ -44,6 +45,16 @@ réduite, et un seul code pour Android, macOS, Linux, Windows et la CLI.
   déverrouillage et au retour au premier plan — la minuterie ne fait que des
   pulls. Un push échoué (hors ligne, session expirée) est rejoué au tick
   suivant : aucune modification n'attend la prochaine édition.
+- **Groupes de partage** (onglet *Groupes*, serveur de sync requis) : un groupe
+  est un coffre KDBX partagé, stocké chiffré sur le serveur. Sa clé (32 o) ne
+  transite jamais par le serveur : elle arrive par QR ou par le code de partage
+  `MPG1…` (base32, 69 caractères, CRC — une faute de recopie est rejetée au lieu
+  de produire une mauvaise clé). Création, ajout de membres, révocation (la clé
+  **tourne**, les autres membres re-scannent le nouveau QR), partage d'une entrée
+  vers un groupe (une copie : l'entrée personnelle n'est pas touchée), retrait
+  d'un partage par glissement, sortie du groupe. Une entrée de groupe s'ouvre
+  dans la **même vue détail** que le coffre personnel, avec les actions du
+  groupe.
 - **Réglages** : biométrie, auto-verrouillage (inactivité + arrière-plan),
   thème (système / clair / sombre / **sombre AMOLED**), langue (FR/EN/DE),
   compte de sync (connexion, mot de passe serveur, suppression du compte), mot
@@ -63,6 +74,9 @@ bundle :
   mot de passe).
 - Les copies de coffre sont mémorisées ; les entrées déchiffrées vivent dans
   `chrome.storage.session` avec un verrou après 5 min d'inactivité.
+- Pas de groupes de partage : leur clé arrive par QR/code dans l'app Flutter, et
+  l'extension ne travaille que sur le coffre personnel (fichier local ou compte
+  en ligne).
 
 ## Arborescence
 
@@ -70,14 +84,15 @@ bundle :
 magicpassword/
 ├── core/                  # package Dart pur « magicpassword_core »
 │   ├── lib/pqc/           #   primitives : KEM hybride, X25519, HKDF, AES-GCM
-│   ├── lib/vault/         #   enveloppe, coffre, modèle typé, générateur, force
+│   ├── lib/vault/         #   enveloppe, coffre, modèle typé, générateur, force,
+│   │                      #   clé de groupe (`group_key.dart`), TOTP, QR
 │   ├── lib/import/        #   CSV navigateurs : parsing, plan de fusion, export
 │   └── test/              #   tests unitaires (dart test)
 ├── core/kdbx/             # fork GPL-3.0 de kdbx.dart (voir plus bas)
 ├── app/                   # application Flutter (mobile + desktop)
-│   ├── lib/ui/            #   écrans : liste, détail, édition, réglages, partage
-│   ├── lib/state/         #   VaultController (source de vérité de l'app)
-│   ├── lib/sync/          #   client de sync + orchestration push/pull
+│   ├── lib/ui/            #   écrans : liste, détail, édition, réglages, partage, groupes
+│   ├── lib/state/         #   VaultController + GroupController (état de l'app)
+│   ├── lib/sync/          #   clients de sync (coffre, groupes) + push/pull
 │   └── test/              #   tests widget / unitaires (flutter test)
 ├── server/                # serveur de sync REST + SQLite (E2E)
 ├── extension/             # extension navigateur (Chrome + Firefox, MV3)
@@ -360,8 +375,9 @@ pré-release.
   branches dépendantes du secret et de l'arithmétique `BigInt`. C'est acceptable
   pour l'usage actuel (clé dérivée localement du mot de passe maître, aucun
   canal hostile), mais **à remplacer par une implémentation validée** si le KEM
-  hybride sert à un échange sur le réseau (partage QR en phase 3, sync en
-  phase 4).
+  hybride sert un jour à un échange **sur le réseau** — le blob de sync et la
+  clé de groupe n'y passent pas : le premier est déjà encapsulé au repos, la
+  seconde est une clé aléatoire transmise hors serveur.
 - **`zxcvbn` 1.0.0** déclare `sdk: '>=2.12.0 <3.0.0'` (jamais mis à jour pour
   Dart 3) et embarque ~774 Ko de listes de fréquences, construites au premier
   `evaluate()` — **~30 ms une fois par isolat** (mesuré sur Dart VM x64), puis

@@ -361,6 +361,9 @@ build, donc inclus.
 - Les secrets TOTP ne quittent jamais la machine et ne partent sur aucun
   serveur : le code est calculé depuis l'entrée en `chrome.storage.session`,
   dans le content script.
+- **Groupes de partage** : l'extension ne les ouvre pas. La clé d'un groupe
+  arrive par QR/code dans l'app Flutter ; l'extension ne travaille que sur le
+  coffre personnel (fichier local ou compte en ligne).
 
 ## Notes de build
 
