@@ -135,16 +135,22 @@ L'extension navigateur ouvre le même fichier (section 3).
 ```sh
 cd extension
 npm install
-npm run build       # → extension/dist/
+npm run build        # → extension/dist/firefox/
+npm run build:chrome # → extension/dist/chrome/
 ```
+
+Chaque navigateur a son **propre répertoire de sortie**, les deux manifestes
+étant incompatibles (le build Firefox retire la permission Chrome `offscreen`
+et `background.service_worker` ; un build Firefox chargé dans Chrome n'aurait
+même aucun background).
 
 La charger en mode développeur :
 
 - **Chrome / Edge / Brave** : ouvrir `chrome://extensions` → activer le
   **Mode développeur** → **Charger l'extension non empaquetée** → sélectionner
-  `extension/dist/`.
+  `extension/dist/chrome/`.
 - **Firefox ≥ 142** : ouvrir `about:debugging#/runtime/this-firefox` →
-  **Charger un module temporaire…** → sélectionner `dist/manifest.json`
+  **Charger un module temporaire…** → sélectionner `dist/firefox/manifest.json`
   (temporaire jusqu'à la fermeture du navigateur ; pour une installation
   permanente, utiliser le `.xpi` ci-dessous).
 
@@ -161,7 +167,7 @@ Depuis la racine du dépôt, les mêmes paquets s'obtiennent avec une cible
 chacune :
 
 ```sh
-./build.sh extension         # dist/ + .zip Chrome + .xpi Firefox + archive source
+./build.sh extension         # dist/firefox/ + dist/chrome/ + .zip Chrome + .xpi Firefox + archive source
 ./build.sh chrome            # .zip Chrome seul
 ./build.sh firefox           # .xpi Firefox seul
 ./build.sh extension-source  # archive source propre seule

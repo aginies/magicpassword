@@ -263,7 +263,7 @@ phone (adb) and launch the server and the application:
 ./build.sh all             # everything: app (2 platforms) + server + extension
 ./build.sh linux           # a single target (linux | android | server |
                            #   extension | chrome | firefox | extension-source | deploy)
-./build.sh extension       # extension: dist/ + Chrome .zip + Firefox .xpi + sources
+./build.sh extension       # extension: dist/firefox/ + dist/chrome/ + Chrome .zip + Firefox .xpi + sources
 ./build.sh chrome          # Chrome package only  → dist-artifacts/…-chrome.zip
 ./build.sh firefox         # Firefox package only → dist-artifacts/…-firefox.xpi
 ./build.sh extension-source  # clean source tarball → …-extension-source.tar.gz

@@ -328,12 +328,12 @@ class SyncServer {
       throw _ApiError('too many attempts, please retry later', 429);
     }
     final user = _db.userByEmail(email);
-    final bool valid = await _authSemaphore.run(() async {
+    final (valid, needsUpgrade) = await _authSemaphore.run(() async {
       if (user != null) {
-        return _auth.verifyPassword(password, user.$3, user.$2);
+        return _auth.verifyPasswordWithUpgradeCheck(password, user.$3, user.$2);
       } else {
         _auth.hashPassword(password, _dummySalt);
-        return false;
+        return (false, false);
       }
     });
     if (!valid) {
@@ -343,6 +343,12 @@ class SyncServer {
       throw _ApiError('invalid credentials', 401);
     }
     _rateLimiter.reset(email);
+    if (needsUpgrade) {
+      final newSalt = _auth.randomSalt();
+      final newHash = await _authSemaphore.run(() async => _auth.hashPassword(password, newSalt));
+      _db.updateUserPassword(user!.$1, newHash, newSalt);
+      _audit('LOGIN', email, 'upgraded password hash to Argon2id');
+    }
     final now = DateTime.now().millisecondsSinceEpoch;
     final token = _auth.randomToken();
     _db.createSession(token, user!.$1, now, now + _sessionTtl.inMilliseconds);

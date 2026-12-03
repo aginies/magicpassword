@@ -10,9 +10,12 @@ Le code est **multi-navigateurs** grâce au `webextension-polyfill` (API
 `browser.*` basée sur les Promesses) : le même bundle JS fonctionne dans
 Chrome et Firefox. Le manifeste source déclare à la fois `background.scripts`
 (Firefox) et `background.service_worker` (Chrome), comme recommandé par MDN ;
-le build copie dans `dist/` un **manifeste filtré par navigateur** (`--firefox`
-retire la permission Chrome `offscreen` et `service_worker`, qui font des
-warnings côté Firefox).
+le build écrit un **manifeste filtré par navigateur** dans un répertoire de
+sortie par navigateur — `dist/firefox/` et `dist/chrome/` — les deux manifestes
+étant incompatibles (le build Firefox retire la permission Chrome `offscreen`
+et `service_worker`, qui font des warnings côté Firefox ; à l'inverse un build
+Firefox chargé dans Chrome n'aurait aucun background, `background.scripts` y
+étant ignoré).
 
 ## Architecture
 
@@ -161,9 +164,10 @@ ci-dessous.
 
 ```bash
 npm install
-npm run build        # → dist/ pour Firefox (défaut ; manifeste sans les clés Chrome)
-npm run build:chrome # → dist/ pour Chrome (manifeste complet)
+npm run build        # → dist/firefox/ (défaut ; manifeste sans les clés Chrome)
+npm run build:chrome # → dist/chrome/  (manifeste complet)
 npm run watch        # build en continu (Firefox ; watch:chrome pour Chrome)
+npm run clean        # supprime dist/ et dist-artifacts/
 npm run icons        # redimensionne l'icône de l'app (../icon.png) → icon-{16,32,48,128}.png
 npm test             # tests url_match + totp + search + autofill + content DOM + i18n + interop
 npm run typecheck    # tsc (src + tests)
@@ -206,7 +210,7 @@ _locales/de/messages.json
 L'icône de l'app `icon.png` (racine du repo) est la source unique ;
 `npm run icons` (ImageMagick ou Pillow) la redimensionne en
 `icons/icon-{16,32,48,128}.png`, référencés par `icons` et
-`action.default_icon` du manifeste et copiés dans `dist/icons/`.
+`action.default_icon` du manifeste et copiés dans `dist/<navigateur>/icons/`.
 
 ### Épinglage de l'icône (`action.default_area` + page d'accueil)
 
@@ -229,24 +233,31 @@ couvrent le besoin :
   d'entreprise `ExtensionSettings` → `toolbar_pin: "force_pinned"` l'impose.
 
 `test/manifest_action.test.ts` verrouille les deux moitiés : `default_area`
-présent, `welcome.html` bundlé (`welcome.js`) et copié dans `dist/`, ouvert à
-l'installation seulement, et toutes ses clés `data-i18n` traduites dans toutes
-les langues.
+présent, `welcome.html` bundlé (`welcome.js`) et copié dans la sortie de build,
+ouvert à l'installation seulement, et toutes ses clés `data-i18n` traduites dans
+toutes les langues.
 
 ### Manifeste par navigateur & lint
 
 Le `manifest.json` source déclare les deux mondes, mais chaque navigateur
 rejette en warning les clés de l'autre : Firefox refuse la permission Chrome
 `offscreen` (effacement du presse-papiers sans focus) et ignore
-`background.service_worker`. Le build filtre donc le manifeste copié dans
-`dist/` :
+`background.service_worker`. Le build filtre donc le manifeste et écrit **un
+répertoire par navigateur** (deux manifestes distincts ne peuvent pas partager
+un même dossier de sortie) :
 
 - `node esbuild.config.mjs` (défaut, **Firefox** — le navigateur de dev du
-  projet) : retire `offscreen` et `background.service_worker` ; charger
-  `dist/` dans Firefox ne produit donc aucun warning. Firefox efface le
-  presse-papiers depuis sa page de fond (pas besoin de l'API offscreen).
-- `node esbuild.config.mjs --chrome` : manifeste tel quel — Chrome ≥ 121
-  ignore silencieusement `background.scripts`.
+  projet) : → `dist/firefox/`, avec `offscreen` et
+  `background.service_worker` retirés ; charger ce dossier dans Firefox ne
+  produit donc aucun warning. Firefox efface le presse-papiers depuis sa page
+  de fond (pas besoin de l'API offscreen).
+- `node esbuild.config.mjs --chrome` : → `dist/chrome/`, manifeste tel quel —
+  Chrome ≥ 121 ignore silencieusement `background.scripts`.
+
+Les deux répertoires cohabitent : rebâtir l'un ne touche pas l'autre, on peut
+donc garder les deux extensions chargées en même temps (pratique pour un test
+côte à côte). Ne pas charger le build *Firefox* dans Chrome : `background.scripts`
+y est ignoré, l'extension tournerait sans aucun script de fond.
 
 `npm run lint:firefox` construit d'abord la variante Firefox, puis lint :
 **0 erreur, 0 warning**.
@@ -297,15 +308,16 @@ build, donc inclus.
 
 ## Charger l'extension (mode développeur)
 
-1. `npm run build` (Firefox, défaut) ou `npm run build:chrome` (Chrome) — génère `dist/`
+1. `npm run build` (Firefox, défaut) ou `npm run build:chrome` (Chrome) —
+   génère respectivement `dist/firefox/` ou `dist/chrome/`
 
 **Chrome**
 2. Ouvrir `chrome://extensions` → activer le **Mode développeur**.
-3. **Charger l'extension non empaquetée** → sélectionner le dossier `dist/`.
+3. **Charger l'extension non empaquetée** → sélectionner le dossier `dist/chrome/`.
 
 **Firefox**
 2. Ouvrir `about:debugging#/runtime/this-firefox`.
-3. **Charger un module temporaire…** → sélectionner le `manifest.json` de `dist/`.
+3. **Charger un module temporaire…** → sélectionner le `manifest.json` de `dist/firefox/`.
    (Le mode temporaire se désactive à la fermeture de Firefox ; pour une
    installation permanente, empaqueter en `.xpi` via `web-ext build`.)
 

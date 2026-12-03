@@ -422,6 +422,18 @@ const wiring: Array<[boolean, string, string]> = [
     'locked badge: clicking opens the unlock window (never a dead click)',
     'content/background: clicking the badge has no answer when the vault is locked',
   ],
+  [
+    /case 'GET_STATE':[\s\S]{0,300}if \(!fromExtensionPage\)[\s\S]{0,100}name: ''[\s\S]{0,50}count: 0/.test(
+      background,
+    ),
+    'background: GET_STATE hides vault name and count from content scripts (anti-fingerprinting)',
+    'background.ts leaks vault name and count to web content scripts via GET_STATE',
+  ],
+  [
+    /case 'GET_ALL_ENTRIES':[\s\S]{0,500}sender\.frameId \?\? 0/.test(background),
+    'background: GET_ALL_ENTRIES rejects sub-frames (iframes cannot siphon vault)',
+    'background.ts allows sub-frames (iframes) to call GET_ALL_ENTRIES',
+  ],
 ];
 
 for (const [condition, success, failure] of wiring) {
