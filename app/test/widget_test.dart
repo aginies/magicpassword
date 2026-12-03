@@ -27,6 +27,8 @@ import 'package:magicpassword/app_version.dart';
 import 'package:magicpassword/ui/widgets/strength_meter.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import 'support/temp_dir.dart';
+
 /// KDF allégé pour des tests rapides (logique identique au défaut).
 final _fastConfig = const VaultConfig(kdfMemoryKiB: 16 * 1024);
 
@@ -340,7 +342,7 @@ void main() {
     });
 
     tearDown(() async {
-      await tempDir.delete(recursive: true);
+      await deleteTempDir(tempDir);
     });
 
     /// Pompe l'app complète avec les 3 providers (Settings, VaultController,
@@ -649,7 +651,7 @@ void main() {
     });
 
     tearDown(() async {
-      await tempDir.delete(recursive: true);
+      await deleteTempDir(tempDir);
     });
 
     Future<void> pumpVault(WidgetTester tester) async {
@@ -727,7 +729,7 @@ void main() {
     });
 
     tearDown(() async {
-      await tempDir.delete(recursive: true);
+      await deleteTempDir(tempDir);
     });
 
     Future<void> pumpVault(WidgetTester tester) async {
@@ -819,7 +821,7 @@ void main() {
     });
 
     tearDown(() async {
-      await tempDir.delete(recursive: true);
+      await deleteTempDir(tempDir);
     });
 
     testWidgets('affiche le nombre total d’entrées entre parenthèses',
@@ -951,7 +953,7 @@ void main() {
     });
 
     tearDown(() async {
-      await tempDir.delete(recursive: true);
+      await deleteTempDir(tempDir);
     });
 
     Future<void> pumpVault(WidgetTester tester) async {
@@ -1088,7 +1090,7 @@ void main() {
     });
 
     tearDown(() async {
-      await tempDir.delete(recursive: true);
+      await deleteTempDir(tempDir);
     });
 
     Future<void> pumpVault(WidgetTester tester) async {
@@ -1217,7 +1219,7 @@ void main() {
     });
 
     tearDown(() async {
-      await tempDir.delete(recursive: true);
+      await deleteTempDir(tempDir);
     });
 
     Future<void> pumpVault(WidgetTester tester) async {
@@ -1304,7 +1306,7 @@ void main() {
       await vault.unlock('master');
     });
 
-    tearDown(() async => tempDir.delete(recursive: true));
+    tearDown(() async => deleteTempDir(tempDir));
 
     Future<void> pumpVault(WidgetTester tester) async {
       SharedPreferences.setMockInitialValues({});

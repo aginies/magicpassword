@@ -5,6 +5,8 @@ import 'package:magicpassword/state/vault_controller.dart';
 import 'package:magicpassword_core/magicpassword_core.dart';
 import 'package:path/path.dart' as p;
 
+import 'support/temp_dir.dart';
+
 /// Tests du regroupement de l'onglet « Réutilisés » : les entrées qui
 /// partagent le même mot de passe doivent former un groupe (rendu sous un
 /// en-tête dans l'UI), et non rester dispersées dans la liste.
@@ -19,7 +21,7 @@ void main() {
     vaultPath = p.join(tempDir.path, 'vault.mpvault');
   });
 
-  tearDown(() async => tempDir.delete(recursive: true));
+  tearDown(() async => deleteTempDir(tempDir));
 
   /// Coffre : deux entrées partageant « partagé-1 », trois partageant
   /// « partagé-2 », une unique, et une sans mot de passe.

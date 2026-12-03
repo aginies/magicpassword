@@ -6,6 +6,8 @@ import 'package:path/path.dart' as p;
 
 import 'package:magicpassword/state/vault_controller.dart';
 
+import 'support/temp_dir.dart';
+
 /// Onglets de l'écran principal : ouverture sur « Favoris », et une recherche
 /// qui repasse sur « Tous » (sinon elle restait bornée à l'onglet courant).
 const _fastConfig = VaultConfig(kdfMemoryKiB: 16 * 1024);
@@ -28,7 +30,7 @@ void main() {
     await file.writeAsBytes(await created.save(), flush: true);
   });
 
-  tearDown(() async => tempDir.delete(recursive: true));
+  tearDown(() async => deleteTempDir(tempDir));
 
   test('ouvre sur « Favoris » : seules les entrées favorites sont visibles',
       () async {

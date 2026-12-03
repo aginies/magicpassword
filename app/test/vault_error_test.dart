@@ -10,6 +10,8 @@ import 'package:magicpassword/state/vault_controller.dart';
 import 'package:magicpassword/state/vault_error.dart';
 import 'package:magicpassword/ui/vault_error_text.dart';
 
+import 'support/temp_dir.dart';
+
 /// Tests des erreurs typées du coffre : le contrôleur décrit le fait
 /// ([VaultErrorKind]) sans écrire de phrase, l'UI traduit.
 ///
@@ -30,7 +32,7 @@ void main() {
     vaultPath = p.join(tempDir.path, 'vault.mpvault');
   });
 
-  tearDown(() async => tempDir.delete(recursive: true));
+  tearDown(() async => deleteTempDir(tempDir));
 
   test('coffre absent → VaultErrorKind.missing', () async {
     final ctrl = VaultController(vaultPath: vaultPath);

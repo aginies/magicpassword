@@ -14,6 +14,8 @@ import 'package:magicpassword/state/vault_controller.dart';
 import 'package:magicpassword/sync/sync_service.dart';
 import 'package:magicpassword/ui/settings_screen.dart';
 
+import 'support/temp_dir.dart';
+
 /// Écran Réglages : le thème AMOLED fait partie de la liste des thèmes (et non
 /// d'une case à cocher séparée), et le pied de page ne claironne plus
 /// « 100 % PQC ».
@@ -43,7 +45,7 @@ void main() {
     );
   });
 
-  tearDown(() async => tempDir.delete(recursive: true));
+  tearDown(() async => deleteTempDir(tempDir));
 
   Future<void> pumpSettings(WidgetTester tester) async {
     // Écran haut : tout le réglage est rendu sans défilement, donc le pied de
