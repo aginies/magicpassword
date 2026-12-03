@@ -205,7 +205,7 @@ class GroupController extends ChangeNotifier {
       } on SyncAuthException {
         rethrow;
       } on SyncException catch (e) {
-        if (e.status == 403) {
+        if (e.status == 403 || e.status == 404) {
           throw GroupException(GroupErrorKind.notMember, e.message);
         }
         rethrow;
@@ -282,6 +282,25 @@ class GroupController extends ChangeNotifier {
     _active = null;
     _key = null;
     _base = null;
+    notifyListeners();
+  }
+
+  /// Verrouille les groupes de partage : ferme tout coffre de groupe ouvert
+  /// en mémoire et vide les clés de session en RAM. Appelé au verrouillage
+  /// de l'application (auto-lock ou manuel). Les clés restent persistées de
+  /// manière sécurisée dans le keystore de la plateforme.
+  void lock() {
+    closeGroup();
+    _sessionKeys.clear();
+  }
+
+  /// Réinitialise complètement l'état des groupes de partage (ferme le coffre,
+  /// vide les clés de session, purge la liste des groupes et ferme le client).
+  /// Appelé lors de la déconnexion ou de la suppression du compte de sync.
+  void clear() {
+    lock();
+    _groups = const [];
+    resetClient();
     notifyListeners();
   }
 

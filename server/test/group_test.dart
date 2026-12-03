@@ -179,13 +179,13 @@ void main() {
       expect(detail['key_version'], 1);
     });
 
-    test('outsiders get 403, unknown groups 404', () async {
+    test('outsiders and unknown groups get 404 uniformly (anti-enumeration)', () async {
       final aliceToken = seedToken(seedUser('alice@x.com'));
       final id = await createGroup(aliceToken);
       final outsiderToken = seedToken(seedUser('eve@x.com'));
 
       expect((await call('GET', 'api/groups/$id', token: outsiderToken)).statusCode,
-          403);
+          404);
       expect((await call('GET', 'api/groups/9999', token: outsiderToken)).statusCode,
           404);
       expect(
@@ -429,8 +429,8 @@ void main() {
       final eveToken = seedToken(seedUser('eve@x.com'));
 
       expect((await call('GET', 'api/groups/$id/vault', token: eveToken)).statusCode,
-          403);
-      expect((await push(eveToken, id))['status'], 403);
+          404);
+      expect((await push(eveToken, id))['status'], 404);
     });
   });
 

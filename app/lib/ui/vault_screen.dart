@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 
 import '../l10n/app_localizations.dart';
 import '../platform/camera.dart';
+import '../platform/secure_clipboard.dart';
+import '../state/group_controller.dart';
 import '../state/otp_entry.dart';
 import '../state/vault_controller.dart';
 import 'entry_detail_screen.dart';
@@ -87,6 +89,8 @@ class _VaultScreenState extends State<VaultScreen> {
   Future<void> _lock() async {
     final vault = context.read<VaultController>();
     await vault.save();
+    if (mounted) context.read<GroupController>().lock();
+    await SecureClipboard.clearIfSecretPresent();
     vault.lock();
   }
 

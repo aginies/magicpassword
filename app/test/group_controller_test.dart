@@ -321,6 +321,30 @@ void main() {
     await controller.refresh();
     expect(controller.groups, isEmpty);
   });
+
+  test('lock closes group vault and wipes session keys from RAM', () async {
+    final id = await controller.createGroup('Family');
+    await controller.open(id);
+    expect(controller.isGroupOpen, isTrue);
+
+    controller.lock();
+
+    expect(controller.isGroupOpen, isFalse);
+    expect(controller.activeGroup, isNull);
+    expect(controller.entries, isEmpty);
+  });
+
+  test('clear closes vault, purges groups, and wipes cached client/keys', () async {
+    final id = await controller.createGroup('Family');
+    await controller.open(id);
+    expect(controller.groups, hasLength(1));
+
+    controller.clear();
+
+    expect(controller.isGroupOpen, isFalse);
+    expect(controller.groups, isEmpty);
+    expect(controller.activeGroup, isNull);
+  });
 }
 
 /// A personal vault entry used as the source of a share.
