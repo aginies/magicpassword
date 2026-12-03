@@ -8,6 +8,7 @@ import '../platform/biometric_backend.dart';
 import '../platform/biometric_factory.dart';
 import '../state/settings.dart';
 import '../state/vault_controller.dart';
+import 'vault_error_text.dart';
 
 /// Écran de déblocage : mot de passe maître, ou création du coffre si
 /// aucun fichier n'existe. Biométrie optionnelle (si disponible et activée).
@@ -91,6 +92,7 @@ class _UnlockScreenState extends State<UnlockScreen> {
           // Met à jour le mdp stocké (au cas où il a changé).
           await _storage.write(key: 'master_password', value: password);
         }
+        _showVaultError(vault);
       }
       if (mounted) {
         // Le changement d'état (isUnlocked) fait basculer la racine.
@@ -98,10 +100,32 @@ class _UnlockScreenState extends State<UnlockScreen> {
         _confirmCtrl.clear();
       }
     } on Exception catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      // `create()` relance : préférer l'erreur typée du contrôleur (traduite)
+      // au `toString()` brut de l'exception.
+      if (mounted) {
+        final error = vault.error;
+        setState(
+          () => _error = error != null
+              ? vaultErrorText(AppLocalizations.of(context), error)
+              : e.toString(),
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Affiche (traduite) l'erreur retenue par le contrôleur.
+  ///
+  /// `unlock()` ne lève pas d'exception : il stocke la raison de l'échec
+  /// (`VaultError`) — sans ce report, un mot de passe erroné ne produisait
+  /// aucun message.
+  void _showVaultError(VaultController vault) {
+    if (vault.isUnlocked || !mounted) return;
+    final error = vault.error;
+    if (error == null) return;
+    final l10n = AppLocalizations.of(context);
+    setState(() => _error = vaultErrorText(l10n, error));
   }
 
   Future<void> _biometricUnlock() async {
@@ -146,6 +170,8 @@ class _UnlockScreenState extends State<UnlockScreen> {
       if (vault.isUnlocked && mounted) {
         _hint = null;
         _passwordCtrl.clear();
+      } else {
+        _showVaultError(vault);
       }
     } on Exception catch (e) {
       if (mounted) setState(() => _error = e.toString());

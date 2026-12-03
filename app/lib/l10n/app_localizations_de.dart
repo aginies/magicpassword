@@ -996,4 +996,33 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get passwordChanged => 'Passwort geändert';
+
+  @override
+  String get vaultErrorMissing => 'Kein Tresor gefunden.';
+
+  @override
+  String get vaultErrorWrongPassword => 'Falsches Master-Passwort.';
+
+  @override
+  String get vaultErrorCorrupt => 'Beschädigter Tresor.';
+
+  @override
+  String get vaultErrorCreateFailed =>
+      'Der Tresor konnte nicht erstellt werden.';
+
+  @override
+  String get vaultErrorOpenFailed => 'Der Tresor konnte nicht geöffnet werden.';
+
+  @override
+  String get vaultErrorSaveFailed =>
+      'Der Tresor konnte nicht gespeichert werden.';
+
+  @override
+  String get vaultErrorChangePasswordFailed =>
+      'Das Master-Passwort konnte nicht geändert werden.';
+
+  @override
+  String vaultErrorWithDetail(String message, String detail) {
+    return '$message ($detail)';
+  }
 }

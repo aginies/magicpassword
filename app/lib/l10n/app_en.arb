@@ -303,5 +303,21 @@
   "changePasswordHint": "Change the vault master password",
   "newPassword": "New password",
   "confirmNewPassword": "Confirm new password",
-  "passwordChanged": "Password changed"
+
+  "passwordChanged": "Password changed",
+
+  "vaultErrorMissing": "No vault found.",
+  "vaultErrorWrongPassword": "Incorrect master password.",
+  "vaultErrorCorrupt": "Corrupted vault.",
+  "vaultErrorCreateFailed": "Vault creation failed.",
+  "vaultErrorOpenFailed": "Vault opening failed.",
+  "vaultErrorSaveFailed": "Vault saving failed.",
+  "vaultErrorChangePasswordFailed": "Changing the master password failed.",
+  "vaultErrorWithDetail": "{message} ({detail})",
+  "@vaultErrorWithDetail": {
+    "placeholders": {
+      "message": { "type": "String" },
+      "detail": { "type": "String" }
+    }
+  }
 }
