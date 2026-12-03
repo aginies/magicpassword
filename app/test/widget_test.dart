@@ -479,6 +479,53 @@ void main() {
       expect(find.text('Auto-verrouillage'), findsOneWidget);
     });
 
+    testWidgets('barre du bas compacte : icônes seules, libellés masqués', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final settings = await Settings.load();
+      settings.autoLockMinutes = 0;
+      settings.locale = const Locale('fr');
+
+      await pumpApp(tester, settings);
+
+      // Plus de texte sous les icônes : la barre ne prend plus la moitié de
+      // l'écran en hauteur.
+      final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
+      expect(bar.labelBehavior, NavigationDestinationLabelBehavior.alwaysHide);
+      expect(tester.getSize(find.byType(NavigationBar)).height, 64);
+
+      // Les libellés restent dans l'arbre (info-bulle + lecteurs d'écran)
+      // mais sont fondus à zéro : « Coffre », « Réglages », « À propos » ne
+      // s'affichent pas.
+      for (final label in ['Coffre', 'Réglages', 'À propos']) {
+        final fade = tester.widget<FadeTransition>(
+          find
+              .ancestor(
+                of: find.descendant(
+                  of: find.byType(NavigationBar),
+                  matching: find.text(label),
+                ),
+                matching: find.byType(FadeTransition),
+              )
+              .first,
+        );
+        expect(fade.opacity.value, 0, reason: label);
+      }
+      // Accessibilité conservée : chaque destination garde son libellé, pour
+      // l'info-bulle d'appui long et pour les lecteurs d'écran.
+      final tips = tester
+          .widgetList<Tooltip>(
+            find.descendant(
+              of: find.byType(NavigationBar),
+              matching: find.byType(Tooltip),
+            ),
+          )
+          .map((t) => t.message)
+          .toList();
+      expect(tips, ['Coffre', 'Réglages', 'À propos']);
+    });
+
     testWidgets('onglet « À propos » (barre du bas) ouvre la page', (
       tester,
     ) async {
