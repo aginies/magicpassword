@@ -6,9 +6,23 @@ import 'package:http/testing.dart';
 import 'package:magicpassword/state/group_controller.dart';
 import 'package:magicpassword/sync/group_client.dart';
 import 'package:magicpassword/sync/sync_client.dart';
+import 'package:magicpassword/sync/sync_credentials.dart';
 import 'package:magicpassword_core/magicpassword_core.dart';
 
 import 'support/fake_group_server.dart';
+
+/// Keystore qui perd silencieusement les écritures (`flutter_secure_storage`
+/// sur un trousseau verrouillé) : les tests vérifient que la session tient.
+class _ForgetfulStore implements SecretStore {
+  @override
+  Future<String?> read(String key) async => null;
+
+  @override
+  Future<void> write(String key, String value) async {}
+
+  @override
+  Future<void> delete(String key) async {}
+}
 
 /// Behaviour tests of [GroupController] against an in-memory group server
 /// ([FakeGroupServer], qui reflète `server/lib/src/server.dart` : rôles
@@ -129,14 +143,48 @@ void main() {
     expect(controller.entries, isEmpty);
   });
 
-  test('open without a stored key → keyMissing', () async {
-    final id = await controller.createGroup('Family');
-    store.values.clear();
+  test('open without any key → keyMissing', () async {
+    // Groupe créé par un autre compte, dont ce client est membre : il n'a
+    // jamais reçu K_g (aucun code scanné, rien dans le keystore).
+    final group = server.addGroup('Family', ownerEmail: 'bob@x.com');
+    group.roles[server.selfUserId] = 'member';
+
     await expectLater(
-      controller.open(id),
+      controller.open(group.id),
       throwsA(isA<GroupException>()
           .having((GroupException e) => e.kind, 'kind', GroupErrorKind.keyMissing)),
     );
+  });
+
+  test('the creator keeps K_g without scanning anything', () async {
+    // Régression : après `createGroup`, la clé vit en mémoire — vider le
+    // keystore (trousseau verrouillé, écriture perdue) ne doit pas transformer
+    // « ouvrir mon groupe » en « rescanner le QR du propriétaire ».
+    final id = await controller.createGroup('Family');
+    store.values.clear();
+    controller.closeGroup();
+
+    expect(await controller.storedCode(id), isNotNull);
+    await controller.open(id);
+    expect(controller.isGroupOpen, isTrue);
+  });
+
+  test('a forgetful keystore does not lock the creator out', () async {
+    // `flutter_secure_storage` peut répondre `null` (trousseau Linux
+    // verrouillé) : la clé de session suffit pour toute la session.
+    final forgetful = GroupController(
+      clientFactory: () => GroupClient('https://sync.example',
+          token: 'tok', httpClient: server.client),
+      selfEmail: () => server.selfEmail,
+      store: _ForgetfulStore(),
+      config: _fastConfig,
+    );
+    addTearDown(forgetful.dispose);
+
+    final id = await forgetful.createGroup('Family');
+    expect(await forgetful.storedCode(id), isNotNull);
+    await forgetful.open(id);
+    expect(forgetful.isGroupOpen, isTrue);
   });
 
   test('open with a stale key → keyStale (a member was revoked)', () async {
@@ -153,13 +201,21 @@ void main() {
   });
 
   test('open with the wrong key → wrongKey', () async {
-    final id = await controller.createGroup('Family');
-    // Same version, different K_g: the blob cannot be decrypted.
-    store.values['group.$id.key'] =
-        GroupKeyCode.generate(id, keyVersion: 1).encode();
+    // Le groupe existe avec un blob chiffré par K_g_A ; le keystore contient
+    // un code de même version mais une autre clé (QR d'un autre groupe).
+    final group = server.addGroup('Family', ownerEmail: 'bob@x.com');
+    group.roles[server.selfUserId] = 'member';
+    final good = GroupKeyCode.generate(group.id, keyVersion: 1);
+    final vault = await VaultFile.create(good.vaultPassword,
+        name: 'Family', config: _fastConfig);
+    group.blob = await vault.save();
+    group.version = 1;
+    group.timestamp = DateTime.now().millisecondsSinceEpoch;
+    store.values['group.${group.id}.key'] =
+        GroupKeyCode.generate(group.id, keyVersion: 1).encode();
 
     await expectLater(
-      controller.open(id),
+      controller.open(group.id),
       throwsA(isA<GroupException>()
           .having((GroupException e) => e.kind, 'kind', GroupErrorKind.wrongKey)),
     );

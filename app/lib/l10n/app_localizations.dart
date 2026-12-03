@@ -877,6 +877,18 @@ abstract class AppLocalizations {
   /// **'Scanner'**
   String get shareScan;
 
+  /// No description provided for @torchToggle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Lampe'**
+  String get torchToggle;
+
+  /// No description provided for @close.
+  ///
+  /// In fr, this message translates to:
+  /// **'Fermer'**
+  String get close;
+
   /// No description provided for @sharePaste.
   ///
   /// In fr, this message translates to:
@@ -1993,6 +2005,24 @@ abstract class AppLocalizations {
   /// **'Scannez le QR du propriétaire, ou collez le code de partage.'**
   String get groupJoinHint;
 
+  /// No description provided for @groupJoinHintPaste.
+  ///
+  /// In fr, this message translates to:
+  /// **'Collez le code de partage fourni par le propriétaire du groupe.'**
+  String get groupJoinHintPaste;
+
+  /// No description provided for @groupScanQr.
+  ///
+  /// In fr, this message translates to:
+  /// **'Scanner un QR code'**
+  String get groupScanQr;
+
+  /// No description provided for @groupScanHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Visez le QR code affiché sur le téléphone du propriétaire.'**
+  String get groupScanHint;
+
   /// No description provided for @groupCodeLabel.
   ///
   /// In fr, this message translates to:
@@ -2083,6 +2113,12 @@ abstract class AppLocalizations {
   /// **'À transmettre aux membres — jamais au serveur.'**
   String get groupShareQrHint;
 
+  /// No description provided for @qrEnlarge.
+  ///
+  /// In fr, this message translates to:
+  /// **'Agrandir'**
+  String get qrEnlarge;
+
   /// No description provided for @groupNoKey.
   ///
   /// In fr, this message translates to:
@@ -2100,6 +2136,30 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Aucune entrée dans ce groupe.'**
   String get groupEntriesEmpty;
+
+  /// No description provided for @groupUnshare.
+  ///
+  /// In fr, this message translates to:
+  /// **'Retirer du groupe'**
+  String get groupUnshare;
+
+  /// No description provided for @groupUnshareMsg.
+  ///
+  /// In fr, this message translates to:
+  /// **'« {title} » est retirée du groupe pour tous les membres. Votre entrée personnelle n\'est pas touchée.'**
+  String groupUnshareMsg(String title);
+
+  /// No description provided for @groupUnshared.
+  ///
+  /// In fr, this message translates to:
+  /// **'Retirée du groupe.'**
+  String get groupUnshared;
+
+  /// No description provided for @groupUnshareHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Glissez une entrée vers la gauche pour la retirer du groupe.'**
+  String get groupUnshareHint;
 
   /// No description provided for @groupOpen.
   ///

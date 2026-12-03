@@ -193,15 +193,18 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
     }
   }
 
-  Future<void> _deleteEntry(Entry entry) async {
+  /// Retire une entrée du groupe (pour tous les membres) : la copie est
+  /// supprimée du coffre partagé, l'entrée personnelle de chacun reste
+  /// intacte — c'est un « dés-partage », pas une mise à la corbeille.
+  Future<void> _unshare(Entry entry) async {
     final groups = context.read<GroupController>();
     final l10n = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(l10n.deleteEntryTitle),
-        content: Text(l10n.deleteEntryMsg(entry.title)),
+        title: Text(l10n.groupUnshare),
+        content: Text(l10n.groupUnshareMsg(entry.title)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
@@ -209,7 +212,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l10n.delete),
+            child: Text(l10n.groupUnshare),
           ),
         ],
       ),
@@ -217,6 +220,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
     if (confirmed != true) return;
     try {
       await groups.deleteEntry(entry);
+      messenger.showSnackBar(SnackBar(content: Text(l10n.groupUnshared)));
     } on GroupException catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(groupErrorText(l10n, e))));
     }
@@ -296,22 +300,58 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
         ),
       );
     }
+    final scheme = Theme.of(context).colorScheme;
     return ListView.builder(
       padding: const EdgeInsets.symmetric(vertical: 8),
       itemCount: groups.entries.length,
       itemBuilder: (context, i) {
         final entry = groups.entries[i];
-        return EntryTile(
-          entry: entry,
-          onTap: () => showModalBottomSheet<void>(
-            context: context,
-            showDragHandle: true,
-            builder: (_) => _GroupEntrySheet(
-              entry: entry,
-              onDelete: () => _deleteEntry(entry),
+        // Glisser vers la gauche = retirer du groupe (geste rapide, avec
+        // confirmation) ; le même retrait reste accessible depuis la feuille
+        // de détail, pour ceux qui ne devinent pas le geste.
+        return Dismissible(
+          key: ValueKey('group-entry-$i-${entry.title}'),
+          direction: DismissDirection.endToStart,
+          background: Container(
+            margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            alignment: Alignment.centerRight,
+            decoration: BoxDecoration(
+              color: scheme.errorContainer,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.link_off, color: scheme.onErrorContainer),
+                const SizedBox(width: 8),
+                Text(
+                  l10n.groupUnshare,
+                  style: TextStyle(color: scheme.onErrorContainer),
+                ),
+              ],
             ),
           ),
-          onFavorite: () => _toggleFavorite(entry),
+          // Le retrait réel est fait ici et `false` est renvoyé : c'est le
+          // contrôleur (notifyListeners après la sauvegarde) qui fait
+          // disparaître la ligne. Renvoyer `true` laisserait Dismissible
+          // avec un enfant encore présent pendant l'aller-retour réseau.
+          confirmDismiss: (_) async {
+            await _unshare(entry);
+            return false;
+          },
+          child: EntryTile(
+            entry: entry,
+            onTap: () => showModalBottomSheet<void>(
+              context: context,
+              showDragHandle: true,
+              builder: (_) => _GroupEntrySheet(
+                entry: entry,
+                onUnshare: () => _unshare(entry),
+              ),
+            ),
+            onFavorite: () => _toggleFavorite(entry),
+          ),
         );
       },
     );
@@ -321,10 +361,10 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
 /// Détail en lecture seule d'une entrée de groupe : les secrets se copient
 /// (comme dans le coffre personnel), l'édition se fait côté propriétaire.
 class _GroupEntrySheet extends StatefulWidget {
-  const _GroupEntrySheet({required this.entry, required this.onDelete});
+  const _GroupEntrySheet({required this.entry, required this.onUnshare});
 
   final Entry entry;
-  final VoidCallback onDelete;
+  final VoidCallback onUnshare;
 
   @override
   State<_GroupEntrySheet> createState() => _GroupEntrySheetState();
@@ -425,11 +465,12 @@ class _GroupEntrySheetState extends State<_GroupEntrySheet> {
               ),
             ),
           ListTile(
-            leading: const Icon(Icons.delete_outline),
-            title: Text(l10n.delete),
+            leading: const Icon(Icons.link_off),
+            title: Text(l10n.groupUnshare),
+            subtitle: Text(l10n.groupUnshareHint),
             onTap: () {
               Navigator.pop(context);
-              widget.onDelete();
+              widget.onUnshare();
             },
           ),
         ],

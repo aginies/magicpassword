@@ -45,7 +45,10 @@ KDBX4. The crypto core and the data model live in the pure Dart package
   **revoking** a member rotates the key: the group vault is re-encrypted with
   the new `K_g` and the remaining members scan the new QR code. A local key
   older than the server `key_version` refuses to open the vault and asks for a
-  rescan. Manage it in **Settings → Shared groups**.
+  rescan. Manage it in **Settings → Shared groups** (also reachable from the
+  **groups icon in the top bar**). An entry is removed from a group by
+  **swiping it left** in the group vault (or from its detail sheet): the
+  shared copy is deleted for every member, the personal entries are untouched.
 - **E2E synchronisation**: the encrypted blob (MPQ1 envelope) is pushed/pulled
   to the [`../server`](../server) — the server never sees the content
   ("latest wins", offline-first). Every local save pushes the blob
