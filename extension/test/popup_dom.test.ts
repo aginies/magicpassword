@@ -304,12 +304,34 @@ async function bundlePopup(): Promise<string> {
 async function main(): Promise<void> {
   POPUP_BUNDLE = await bundlePopup();
 
+  // ── 0. En-tête de la vue verrouillée : orange, pas bleu nuit ────────────
+  // linkedom ne calcule pas les styles : on vérifie les règles dans la feuille
+  // de style réelle, et l'état par la classe `locked` sur `<body>`.
+  console.log('en-tête verrouillé :');
+  {
+    check('couleur orange déclarée', /--locked:\s*#f97316/i.test(POPUP_HTML));
+    check(
+      'règle `body.locked header` en orange',
+      /body\.locked header\s*\{[^}]*background:\s*var\(--locked\)/.test(POPUP_HTML),
+    );
+    check(
+      'texte de l’en-tête lisible sur l’orange',
+      /body\.locked header h1\s*\{[^}]*color:\s*var\(--locked-ink\)/.test(POPUP_HTML),
+    );
+    check('le HTML démarre verrouillé', /<body class="locked">/.test(POPUP_HTML));
+  }
+
   // ── 1. Déverrouillé : code 2FA dans l'entrée ────────────────────────────
   console.log('codes 2FA (dans l’entrée) :');
   {
     const env = makeEnv({ view: 'popup', entries: [ENTRY_WEB, ENTRY_PLAIN], open: true });
     env.run();
     await tick();
+    // Coffre ouvert : en-tête bleu nuit (pas de classe `locked`).
+    check(
+      'en-tête bleu nuit une fois déverrouillé',
+      env.document.body.classList.contains('locked') === false,
+    );
     // Le code 2FA n'est plus dans un tableau en tête : il vit dans l'entrée
     // qui le porte (ENTRY_WEB). ENTRY_PLAIN n'en a pas.
     const codes = env.document.querySelectorAll('#entryList .entry .totp-code');
@@ -421,6 +443,10 @@ async function main(): Promise<void> {
     env.run();
     await tick();
     check('vue verrouillée affichée', env.document.getElementById('lockedView').hidden === false);
+    check(
+      'en-tête orange : mot de passe maître à ressaisir',
+      env.document.body.classList.contains('locked'),
+    );
     check('indice de dépôt présent', env.document.querySelector('.drop-hint') !== null);
 
     // Survol : surbrillance du bloc fichier.
@@ -694,6 +720,10 @@ async function main(): Promise<void> {
     env.document.getElementById('lockBtn').dispatchEvent(new env.window.Event('click', { bubbles: true }));
     await tick();
     check('LOCK envoyé', env.sent.some((m) => m.type === 'LOCK'));
+    check(
+      'reverrouillage → en-tête orange',
+      env.document.body.classList.contains('locked'),
+    );
     check(
       'stay connected : le champ serveur reste masqué après verrouillage (jeton persisté)',
       env.document.getElementById('onlineServerField').hidden === true,
