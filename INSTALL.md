@@ -130,16 +130,22 @@ extension opens the same file (section 3).
 ```sh
 cd extension
 npm install
-npm run build       # → extension/dist/
+npm run build        # → extension/dist/firefox/
+npm run build:chrome # → extension/dist/chrome/
 ```
+
+Each browser gets its **own output directory**, because the two manifests are
+incompatible (the Firefox build drops the Chrome-only `offscreen` permission
+and `background.service_worker`, and a Firefox build loaded in Chrome would
+have no background at all).
 
 Load it in developer mode:
 
 - **Chrome / Edge / Brave**: open `chrome://extensions` → enable
-  **Developer mode** → **Load unpacked** → select `extension/dist/`.
+  **Developer mode** → **Load unpacked** → select `extension/dist/chrome/`.
 - **Firefox ≥ 142**: open `about:debugging#/runtime/this-firefox` →
-  **Load Temporary Add-on…** → select `dist/manifest.json` (temporary until
-  the browser closes; for a permanent install, use the `.xpi` below).
+  **Load Temporary Add-on…** → select `dist/firefox/manifest.json` (temporary
+  until the browser closes; for a permanent install, use the `.xpi` below).
 
 Store packages:
 
@@ -153,7 +159,7 @@ npm run package          # all three
 From the repository root the same three packages are one target each:
 
 ```sh
-./build.sh extension         # dist/ + Chrome .zip + Firefox .xpi + source tarball
+./build.sh extension         # dist/firefox/ + dist/chrome/ + Chrome .zip + Firefox .xpi + source tarball
 ./build.sh chrome            # Chrome .zip only
 ./build.sh firefox           # Firefox .xpi only
 ./build.sh extension-source  # clean source tarball only

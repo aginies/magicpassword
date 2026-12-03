@@ -6,9 +6,13 @@ produced by the Flutter app) and **autofills** them on web pages.
 The code is **cross-browser** thanks to `webextension-polyfill` (Promise-based
 `browser.*` API): the same JS bundle runs in Chrome and Firefox. The source
 manifest declares both `background.scripts` (Firefox) and
-`background.service_worker` (Chrome), as recommended by MDN; the build copies
-a **per-browser manifest** into `dist/` (`--firefox` strips the Chrome-only
-`offscreen` permission and `service_worker`, which Firefox warns about).
+`background.service_worker` (Chrome), as recommended by MDN; the build writes a
+**per-browser manifest** into one output directory per browser —
+`dist/firefox/` and `dist/chrome/` — because the two manifests are
+incompatible (the Firefox build strips the Chrome-only `offscreen` permission
+and `service_worker`, which Firefox warns about; conversely a Firefox build
+loaded in Chrome would have no background at all, `background.scripts` being
+ignored there).
 
 **English** · [Français](README.fr.md)
 
@@ -149,9 +153,10 @@ below.
 
 ```bash
 npm install
-npm run build        # → dist/ for Firefox (default; manifest without Chrome-only keys)
-npm run build:chrome # → dist/ for Chrome (full manifest)
+npm run build        # → dist/firefox/ (default; manifest without Chrome-only keys)
+npm run build:chrome # → dist/chrome/  (full manifest)
 npm run watch        # continuous build (Firefox; watch:chrome for Chrome)
+npm run clean        # remove dist/ and dist-artifacts/
 npm run icons        # resize the app icon (../icon.png) → icon-{16,32,48,128}.png
 npm test             # url_match + totp + search + autofill + content DOM + i18n + interop
 npm run typecheck    # tsc (src + tests)
@@ -196,7 +201,7 @@ _locales/de/messages.json
 The app icon `icon.png` (repo root) is the single source; `npm run icons`
 (ImageMagick or Pillow) resizes it into `icons/icon-{16,32,48,128}.png`,
 referenced by `icons` and `action.default_icon` in the manifest and copied
-to `dist/icons/`.
+to `dist/<browser>/icons/`.
 
 ### Toolbar pinning (`action.default_area` + welcome page)
 
@@ -217,22 +222,28 @@ property or method. Two mechanisms cover it:
   `ExtensionSettings` → `toolbar_pin: "force_pinned"`.
 
 `test/manifest_action.test.ts` guards both halves: `default_area` present,
-`welcome.html` bundled (`welcome.js`) and copied to `dist/`, opened on install
-only, and every `data-i18n` key of the page translated in all locales.
+`welcome.html` bundled (`welcome.js`) and copied to the build output, opened on
+install only, and every `data-i18n` key of the page translated in all locales.
 
 ### Per-browser manifest & lint
 
 The source `manifest.json` declares both worlds, but each browser warns about
 the other's keys: Firefox rejects the Chrome-only `offscreen` permission
 (clipboard clearing without focus) and ignores `background.service_worker`.
-The build therefore filters the manifest copied into `dist/`:
+The build therefore filters the manifest and writes **one directory per
+browser** (two distinct manifests cannot share a single output folder):
 
 - `node esbuild.config.mjs` (default, **Firefox** — the project's dev browser):
-  removes `offscreen` and `background.service_worker`, so loading `dist/` in
-  Firefox produces no warning. Firefox clears the clipboard from its
-  background page instead (no offscreen API needed).
-- `node esbuild.config.mjs --chrome`: manifest as-is — Chrome ≥ 121 silently
-  ignores `background.scripts`.
+  → `dist/firefox/`, with `offscreen` and `background.service_worker` removed,
+  so loading it in Firefox produces no warning. Firefox clears the clipboard
+  from its background page instead (no offscreen API needed).
+- `node esbuild.config.mjs --chrome`: → `dist/chrome/`, manifest as-is —
+  Chrome ≥ 121 silently ignores `background.scripts`.
+
+Both directories coexist: rebuilding one leaves the other untouched, so both
+extensions can stay loaded at the same time (handy for a side-by-side test).
+Do not load the *Firefox* build in Chrome: `background.scripts` is ignored
+there, the extension would run with no background script at all.
 
 `npm run lint:firefox` builds the Firefox flavour first, then lints:
 **0 errors, 0 warnings**.
@@ -283,15 +294,16 @@ included.
 
 ## Load the extension (developer mode)
 
-1. `npm run build` (Firefox, default) or `npm run build:chrome` (Chrome) — generates `dist/`
+1. `npm run build` (Firefox, default) or `npm run build:chrome` (Chrome) —
+   generates `dist/firefox/` or `dist/chrome/` respectively
 
 **Chrome**
 2. Open `chrome://extensions` → enable **Developer mode**.
-3. **Load unpacked** → select the `dist/` folder.
+3. **Load unpacked** → select the `dist/chrome/` folder.
 
 **Firefox**
 2. Open `about:debugging#/runtime/this-firefox`.
-3. **Load Temporary Add-on…** → select the `manifest.json` in `dist/`.
+3. **Load Temporary Add-on…** → select the `manifest.json` in `dist/firefox/`.
    (Temporary mode is disabled when Firefox closes; for a permanent install,
    package as `.xpi` via `web-ext build`.)
 
