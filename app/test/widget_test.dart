@@ -824,6 +824,48 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Tous (2)'), findsOneWidget);
     });
+
+    testWidgets('saisir une recherche bascule sur l’onglet « Tous »',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final sync = SyncService(vaultPath: vault.vaultPath, prefs: prefs);
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<VaultController>.value(value: vault),
+            ChangeNotifierProvider<SyncService>.value(value: sync),
+          ],
+          child: _app(const VaultScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Écran ouvert sur « Favoris » : aucune des deux entrées n'en fait
+      // partie, la liste est vide.
+      expect(vault.filter, EntryFilter.favorites);
+      expect(find.byType(EntryTile), findsNothing);
+
+      await tester.enterText(find.byType(EditableText), 'github');
+      await tester.pumpAndSettle();
+
+      // La recherche n'est plus bornée à l'onglet courant : elle bascule sur
+      // « Tous » et trouve l'entrée.
+      expect(vault.filter, EntryFilter.all);
+      expect(
+        tester.widget<FilterChip>(
+          find.widgetWithText(FilterChip, 'Favoris'),
+        ).selected,
+        isFalse,
+      );
+      expect(
+        tester.widget<FilterChip>(
+          find.widgetWithText(FilterChip, 'Filtrés (1)'),
+        ).selected,
+        isTrue,
+      );
+      expect(find.text('GitHub'), findsOneWidget);
+    });
   });
 
   group('VaultScreen — filtre par tag', () {
