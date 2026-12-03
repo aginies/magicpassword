@@ -7,6 +7,7 @@ import '../platform/secure_clipboard.dart';
 import '../state/group_controller.dart';
 import '../sync/group_client.dart';
 import 'group_error_text.dart';
+import 'mono_font.dart';
 import 'open_url.dart';
 import 'widgets/entry_tile.dart';
 import 'widgets/group_code_dialog.dart';
@@ -415,7 +416,7 @@ class _GroupEntrySheetState extends State<_GroupEntrySheet> {
               title: Text(l10n.passwordField),
               subtitle: Text(
                 _showPassword ? password : '•' * password.length,
-                style: const TextStyle(fontFamily: 'monospace'),
+                style: MonoFont.style(fontSize: 15),
               ),
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,

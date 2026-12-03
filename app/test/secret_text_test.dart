@@ -7,6 +7,7 @@ import 'package:magicpassword/l10n/app_localizations.dart';
 import 'package:magicpassword/l10n/delegates.dart';
 import 'package:magicpassword/state/vault_controller.dart';
 import 'package:magicpassword/ui/entry_detail_screen.dart';
+import 'package:magicpassword/ui/mono_font.dart';
 import 'package:magicpassword/ui/widgets/secret_text.dart';
 
 /// Light KDF for fast tests (same logic as the default).
@@ -54,8 +55,11 @@ void main() {
       expect(text.maxLines, isNull);
       expect(text.overflow, isNot(TextOverflow.ellipsis));
       expect(text.softWrap, isNot(false));
-      // Monospace: ambiguous characters stay distinguishable.
-      expect(text.style?.fontFamily, 'monospace');
+      // Monospace: ambiguous characters stay distinguishable — via la sonde
+      // [MonoFont] et non l'alias « monospace », qui ne peint rien sur Linux
+      // (le secret révélé apparaissait vide).
+      expect(text.style?.fontFamily, MonoFont.family);
+      expect(text.style?.fontFamily, isNot('monospace'));
     });
   });
 
