@@ -73,6 +73,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const lockedView = $('lockedView');
 const unlockedView = $('unlockedView');
 const lockBtn = $('lockBtn');
+const headerConfigBtn = $('headerConfigBtn') as HTMLButtonElement;
 const fileInput = $('fileInput') as HTMLInputElement;
 const fileRow = $('fileRow');
 const fileName = $('fileName');
@@ -393,6 +394,9 @@ function showLocked(): void {
   lockedView.hidden = false;
   unlockedView.hidden = true;
   lockBtn.hidden = true;
+  // L'engrenage reste accessible ici : c'est la seule façon de changer de
+  // serveur (ou d'URL/email) sans déverrouiller un coffre d'abord.
+  headerConfigBtn.hidden = false;
   stopTotpTicker();
   renderMode();
 }
@@ -401,6 +405,9 @@ function showUnlocked(name: string): void {
   lockedView.hidden = true;
   unlockedView.hidden = false;
   lockBtn.hidden = false;
+  // Déverrouillé, l'engrenage vit dans la barre du coffre (à côté du nom) :
+  // pas de doublon dans l'en-tête.
+  headerConfigBtn.hidden = true;
   vaultName.textContent = `${name} (${entries.length})`;
   // Section Favoris repliée à chaque ouverture du coffre.
   favSection.open = false;
@@ -716,8 +723,10 @@ modeOnlineBtn.addEventListener('click', () => void setMode('online'));
 openBtn.addEventListener('click', openVault);
 openWindowBtn.addEventListener('click', () => void openVaultWindow());
 onlineUnlockBtn.addEventListener('click', onlineUnlock);
-// Serveur non configuré : la configuration doit être accessible ICI (vue
-// verrouillée) — le bouton ⚙️ de l'en-tête n'existe qu'une fois déverrouillé.
+// Configuration accessible aussi VERROUILLÉ (en-tête) : changer de serveur,
+// d'URL/email ou d'auto-lock ne doit pas exiger un coffre déverrouillé.
+headerConfigBtn.addEventListener('click', () => void openConfig());
+// Serveur non configuré : le message de la vue verrouillée renvoie aussi ici.
 onlineConfigBtn.addEventListener('click', () => void openConfig());
 configBtn.addEventListener('click', () => void openConfig());
 passwordInput.addEventListener('keydown', (e) => {
