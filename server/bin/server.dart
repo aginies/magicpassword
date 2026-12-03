@@ -108,6 +108,11 @@ Future<void> main(List<String> args) async {
   // au démarrage puis une fois par jour. Un compte est « actif » s'il a été
   // utilisé (login / pull / push) récemment ; sinon il est considéré orphelin
   // (app désinstallée, données locales effacées, …) et supprimé.
+  //
+  // Même politique pour les groupes de partage : une activité = création,
+  // ajout d'un membre ou push du blob. Un groupe que plus personne n'ouvre
+  // depuis [staleDays] jours (et dont les membres ont donc aussi des comptes
+  // inactifs) part avec son blob.
   if (staleDays > 0) {
     void purge() {
       final threshold = DateTime.now().millisecondsSinceEpoch -
@@ -116,6 +121,11 @@ Future<void> main(List<String> args) async {
       if (purged > 0) {
         stdout.writeln(
             'Nettoyage : $purged compte(s) inactif(s) depuis > $staleDays j supprimé(s).');
+      }
+      final purgedGroups = db.purgeStaleGroups(threshold);
+      if (purgedGroups > 0) {
+        stdout.writeln(
+            'Nettoyage : $purgedGroups groupe(s) inactif(s) depuis > $staleDays j supprimé(s).');
       }
     }
 
