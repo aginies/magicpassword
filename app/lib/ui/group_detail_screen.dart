@@ -3,12 +3,10 @@ import 'package:magicpassword_core/magicpassword_core.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/app_localizations.dart';
-import '../platform/secure_clipboard.dart';
 import '../state/group_controller.dart';
 import '../sync/group_client.dart';
+import 'entry_detail_screen.dart';
 import 'group_error_text.dart';
-import 'mono_font.dart';
-import 'open_url.dart';
 import 'widgets/entry_tile.dart';
 import 'widgets/group_code_dialog.dart';
 
@@ -343,12 +341,16 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
           },
           child: EntryTile(
             entry: entry,
-            onTap: () => showModalBottomSheet<void>(
-              context: context,
-              showDragHandle: true,
-              builder: (_) => _GroupEntrySheet(
-                entry: entry,
-                onUnshare: () => _unshare(entry),
+            // Même écran de détail que dans le coffre personnel : le contenu
+            // d'une entrée partagée se lit comme n'importe quelle autre
+            // (TOTP vivant, force du mot de passe, champs du type…). Seules
+            // les actions diffèrent — d'où le nom du groupe passé en plus.
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => EntryDetailScreen(
+                  entry: entry,
+                  groupName: widget.groupName,
+                ),
               ),
             ),
             onFavorite: () => _toggleFavorite(entry),
@@ -359,128 +361,6 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
   }
 }
 
-/// Détail en lecture seule d'une entrée de groupe : les secrets se copient
-/// (comme dans le coffre personnel), l'édition se fait côté propriétaire.
-class _GroupEntrySheet extends StatefulWidget {
-  const _GroupEntrySheet({required this.entry, required this.onUnshare});
-
-  final Entry entry;
-  final VoidCallback onUnshare;
-
-  @override
-  State<_GroupEntrySheet> createState() => _GroupEntrySheetState();
-}
-
-class _GroupEntrySheetState extends State<_GroupEntrySheet> {
-  bool _showPassword = false;
-
-  Future<void> _copy(String value, String label) async {
-    await SecureClipboard.copySecret(value);
-    if (!mounted) return;
-    final l10n = AppLocalizations.of(context);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(l10n.copied(label)),
-        duration: const Duration(seconds: 1),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final entry = widget.entry;
-    final password = entry.password ?? '';
-    final otpAuth = entry.otpAuth;
-    return SafeArea(
-      child: ListView(
-        shrinkWrap: true,
-        children: [
-          ListTile(
-            title: Text(entry.title.isEmpty ? l10n.noTitle : entry.title),
-            subtitle: entry.username.isEmpty ? null : Text(entry.username),
-          ),
-          if (entry.username.isNotEmpty)
-            ListTile(
-              leading: const Icon(Icons.person_outline),
-              title: Text(l10n.usernameField),
-              subtitle: Text(entry.username),
-              trailing: IconButton(
-                icon: const Icon(Icons.copy),
-                onPressed: () => _copy(entry.username, l10n.usernameField),
-              ),
-            ),
-          if (password.isNotEmpty)
-            ListTile(
-              leading: const Icon(Icons.password_outlined),
-              title: Text(l10n.passwordField),
-              subtitle: Text(
-                _showPassword ? password : '•' * password.length,
-                style: MonoFont.style(fontSize: 15),
-              ),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    icon: Icon(
-                      _showPassword ? Icons.visibility_off : Icons.visibility,
-                    ),
-                    onPressed: () =>
-                        setState(() => _showPassword = !_showPassword),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.copy),
-                    onPressed: () => _copy(password, l10n.passwordField),
-                  ),
-                ],
-              ),
-            ),
-          if (entry.url.isNotEmpty)
-            ListTile(
-              leading: const Icon(Icons.language),
-              title: Text(l10n.urlField),
-              subtitle: Text(entry.url),
-              trailing: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (openableUrl(entry.url) != null)
-                    IconButton(
-                      icon: const Icon(Icons.open_in_new),
-                      onPressed: () => openInBrowser(context, entry.url),
-                    ),
-                  IconButton(
-                    icon: const Icon(Icons.copy),
-                    onPressed: () => _copy(entry.url, l10n.urlField),
-                  ),
-                ],
-              ),
-            ),
-          if (otpAuth != null && otpAuth.isNotEmpty)
-            ListTile(
-              leading: const Icon(Icons.timer_outlined),
-              title: Text(l10n.totpSection),
-              subtitle: const Text('otpauth://…'),
-              trailing: IconButton(
-                icon: const Icon(Icons.copy),
-                onPressed: () => _copy(otpAuth, l10n.totpSection),
-              ),
-            ),
-          ListTile(
-            leading: const Icon(Icons.link_off),
-            title: Text(l10n.groupUnshare),
-            subtitle: Text(l10n.groupUnshareHint),
-            onTap: () {
-              Navigator.pop(context);
-              widget.onUnshare();
-            },
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Dialogue « e-mail du membre à ajouter ».
 class _EmailDialog extends StatefulWidget {
   const _EmailDialog();
 

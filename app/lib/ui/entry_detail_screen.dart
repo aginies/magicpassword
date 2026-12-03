@@ -6,8 +6,10 @@ import 'package:provider/provider.dart';
 
 import '../l10n/app_localizations.dart';
 import '../platform/secure_clipboard.dart';
+import '../state/group_controller.dart';
 import '../state/vault_controller.dart';
 import 'entry_edit_screen.dart';
+import 'group_error_text.dart';
 import 'open_url.dart';
 import 'share_in_group.dart';
 import 'share_screen.dart';
@@ -18,10 +20,23 @@ import 'widgets/strength_meter.dart';
 
 /// Écran de détail d'une entrée : champs, mot de passe (afficher/copier),
 /// mètre de force, champs du type, champs personnalisés.
+///
+/// La **même vue** sert au coffre personnel et aux coffres de groupes : seule
+/// la barre d'actions change (une entrée de groupe ne se modifie pas et ne
+/// s'efface pas localement — elle se retire du groupe).
 class EntryDetailScreen extends StatefulWidget {
-  const EntryDetailScreen({super.key, required this.entry});
+  const EntryDetailScreen({super.key, required this.entry, this.groupName});
 
   final Entry entry;
+
+  /// Nom du groupe quand l'entrée vient d'un **coffre de groupe**. `null` pour
+  /// une entrée du coffre personnel.
+  ///
+  /// En mode groupe, les actions passent par le [GroupController] : favori
+  /// (sauvegarde du coffre partagé) et « Retirer du groupe ». Modifier /
+  /// partager / supprimer n'ont pas de sens ici (le supprimer localement
+  /// reviendrait à vider le groupe pour tout le monde sans le dire).
+  final String? groupName;
 
   @override
   State<EntryDetailScreen> createState() => _EntryDetailScreenState();
@@ -29,6 +44,10 @@ class EntryDetailScreen extends StatefulWidget {
 
 class _EntryDetailScreenState extends State<EntryDetailScreen> {
   bool _showPassword = false;
+
+  /// `true` quand l'entrée appartient à un coffre de groupe (lecture seule,
+  /// actions côté [GroupController]).
+  bool get _inGroup => widget.groupName != null;
 
   Future<void> _copy(String value, String label) async {
     await SecureClipboard.copySecret(value);
@@ -69,12 +88,86 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
     if (mounted) Navigator.of(context).pop();
   }
 
+  /// Favori : coffre personnel, ou sauvegarde du coffre partagé en mode groupe.
+  Future<void> _toggleFavorite() async {
+    final entry = widget.entry;
+    if (!_inGroup) {
+      await context.read<VaultController>().toggleFavorite(entry);
+      return;
+    }
+    final groups = context.read<GroupController>();
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    entry.isFavorite = !entry.isFavorite;
+    setState(() {});
+    try {
+      await groups.saveGroup();
+    } on GroupException catch (e) {
+      if (!mounted) return;
+      // `conflict` : le coffre du groupe a été remplacé par la version du
+      // serveur, donc l'entrée de cet écran n'appartient plus au coffre
+      // courant — on retourne à la liste, qui affiche la version à jour.
+      if (e.kind == GroupErrorKind.conflict) {
+        messenger.showSnackBar(
+          SnackBar(content: Text(l10n.groupConflictReloaded)),
+        );
+        Navigator.of(context).pop();
+        return;
+      }
+      messenger.showSnackBar(SnackBar(content: Text(groupErrorText(l10n, e))));
+    }
+  }
+
+  /// Retire l'entrée du groupe (geste destructeur pour les autres membres :
+  /// confirmation, puis fermeture de l'écran).
+  Future<void> _unshare() async {
+    final groups = context.read<GroupController>();
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final entry = widget.entry;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(l10n.groupUnshare),
+        content: Text(l10n.groupUnshareMsg(entry.title)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(l10n.groupUnshare),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await groups.deleteEntry(entry);
+      if (!mounted) return;
+      messenger.showSnackBar(SnackBar(content: Text(l10n.groupUnshared)));
+      Navigator.of(context).pop();
+    } on GroupException catch (e) {
+      if (!mounted) return;
+      // `conflict` : le retrait a été rejoué sur la version serveur.
+      if (e.kind == GroupErrorKind.conflict) {
+        messenger.showSnackBar(
+          SnackBar(content: Text(l10n.groupConflictReloaded)),
+        );
+        Navigator.of(context).pop();
+        return;
+      }
+      messenger.showSnackBar(SnackBar(content: Text(groupErrorText(l10n, e))));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    final vault = context.watch<VaultController>();
     final scheme = Theme.of(context).colorScheme;
     final l10n = AppLocalizations.of(context);
     final e = widget.entry;
+    final groupName = widget.groupName;
     final password = e.password ?? '';
     // Type effectif (persisté ou déduit des champs) : rappelé en tête de
     // l'écran — le titre seul ne dit pas de quel type l'entrée est.
@@ -106,68 +199,107 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
             icon: Icon(e.isFavorite ? Icons.star : Icons.star_border),
             color: e.isFavorite ? Colors.amber : scheme.onSurfaceVariant,
             tooltip: l10n.favorite,
-            onPressed: () => vault.toggleFavorite(e),
+            onPressed: _toggleFavorite,
           ),
-          PopupMenuButton<String>(
-            onSelected: (v) {
-              if (v == 'edit') {
-                Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => EntryEditScreen(entry: e),
+          // Menu d'actions : deux jeux. Une entrée de groupe ne s'édite pas ici
+          // et ne se partage pas (elle est déjà partagée) — la seule action
+          // destructive est le retrait du groupe, pour tous les membres.
+          if (_inGroup)
+            PopupMenuButton<String>(
+              onSelected: (v) {
+                if (v == 'unshare') _unshare();
+              },
+              itemBuilder: (context) => [
+                PopupMenuItem(
+                  value: 'unshare',
+                  child: ListTile(
+                    leading: const Icon(Icons.link_off),
+                    title: Text(l10n.groupUnshare),
+                    contentPadding: EdgeInsets.zero,
                   ),
-                );
-              } else if (v == 'share') {
-                Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => ShareScreen(entry: e),
+                ),
+              ],
+            )
+          else
+            PopupMenuButton<String>(
+              onSelected: (v) {
+                if (v == 'edit') {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => EntryEditScreen(entry: e),
+                    ),
+                  );
+                } else if (v == 'share') {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => ShareScreen(entry: e),
+                    ),
+                  );
+                } else if (v == 'group') {
+                  shareEntryInGroup(context, e);
+                } else if (v == 'delete') {
+                  _delete();
+                }
+              },
+              itemBuilder: (context) => [
+                PopupMenuItem(
+                  value: 'edit',
+                  child: ListTile(
+                    leading: const Icon(Icons.edit),
+                    title: Text(l10n.edit),
+                    contentPadding: EdgeInsets.zero,
                   ),
-                );
-              } else if (v == 'group') {
-                shareEntryInGroup(context, e);
-              } else if (v == 'delete') {
-                _delete();
-              }
-            },
-            itemBuilder: (context) => [
-              PopupMenuItem(
-                value: 'edit',
-                child: ListTile(
-                  leading: const Icon(Icons.edit),
-                  title: Text(l10n.edit),
-                  contentPadding: EdgeInsets.zero,
                 ),
-              ),
-              PopupMenuItem(
-                value: 'share',
-                child: ListTile(
-                  leading: const Icon(Icons.near_me),
-                  title: Text(l10n.shareTitle),
-                  contentPadding: EdgeInsets.zero,
+                PopupMenuItem(
+                  value: 'share',
+                  child: ListTile(
+                    leading: const Icon(Icons.near_me),
+                    title: Text(l10n.shareTitle),
+                    contentPadding: EdgeInsets.zero,
+                  ),
                 ),
-              ),
-              PopupMenuItem(
-                value: 'group',
-                child: ListTile(
-                  leading: const Icon(Icons.groups_outlined),
-                  title: Text(l10n.shareInGroup),
-                  contentPadding: EdgeInsets.zero,
+                PopupMenuItem(
+                  value: 'group',
+                  child: ListTile(
+                    leading: const Icon(Icons.groups_outlined),
+                    title: Text(l10n.shareInGroup),
+                    contentPadding: EdgeInsets.zero,
+                  ),
                 ),
-              ),
-              PopupMenuItem(
-                value: 'delete',
-                child: ListTile(
-                  leading: const Icon(Icons.delete_outline),
-                  title: Text(l10n.delete),
-                  contentPadding: EdgeInsets.zero,
+                PopupMenuItem(
+                  value: 'delete',
+                  child: ListTile(
+                    leading: const Icon(Icons.delete_outline),
+                    title: Text(l10n.delete),
+                    contentPadding: EdgeInsets.zero,
+                  ),
                 ),
-              ),
-            ],
-          ),
+              ],
+            ),
         ],
       ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          // Entrée de groupe : d'où elle vient (et donc pourquoi elle est en
+          // lecture seule, sans les actions du coffre personnel).
+          if (groupName != null) ...[
+            Row(
+              children: [
+                Icon(Icons.groups_outlined, size: 20, color: scheme.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    groupName,
+                    style: Theme.of(context).textTheme.titleSmall
+                        ?.copyWith(color: scheme.onSurfaceVariant),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+          ],
+
           // Type d'entrée (Web, Identité, Carte, Clé API, …)
           Row(
             children: [
@@ -175,9 +307,8 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
               const SizedBox(width: 8),
               Text(
                 typeLabel,
-                style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
+                style: Theme.of(context).textTheme.titleSmall
+                    ?.copyWith(color: scheme.onSurfaceVariant),
               ),
             ],
           ),
