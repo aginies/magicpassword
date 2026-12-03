@@ -6,10 +6,8 @@ import '../l10n/app_localizations.dart';
 import '../platform/camera.dart';
 import '../state/otp_entry.dart';
 import '../state/vault_controller.dart';
-import '../sync/sync_service.dart';
 import 'entry_detail_screen.dart';
 import 'entry_edit_screen.dart';
-import 'groups_screen.dart';
 import 'widgets/entry_tile.dart';
 import 'widgets/entry_type_filter.dart';
 import 'widgets/qr_scanner_screen.dart';
@@ -90,13 +88,6 @@ class _VaultScreenState extends State<VaultScreen> {
     final vault = context.read<VaultController>();
     await vault.save();
     vault.lock();
-  }
-
-  /// Ouvre la gestion des groupes de partage (liste, création, adhésion).
-  void _openGroups() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const GroupsScreen()),
-    );
   }
 
   // -----------------------------------------------------------------
@@ -283,7 +274,6 @@ class _VaultScreenState extends State<VaultScreen> {
   @override
   Widget build(BuildContext context) {
     final vault = context.watch<VaultController>();
-    final sync = context.watch<SyncService>();
     final l10n = AppLocalizations.of(context);
     final entries = vault.visibleEntries;
     // Sur smartphone (écran étroit), on n'affiche que le logo : le nom du
@@ -293,18 +283,31 @@ class _VaultScreenState extends State<VaultScreen> {
     return Scaffold(
       appBar: AppBar(
         // Logo de l'app en haut à gauche (même pictogramme que l'écran de
-        // déblocage), avant le nom du coffre.
-        leading: Padding(
-          padding: const EdgeInsets.only(left: 12),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: Image.asset(
-              'assets/logo.png',
-              width: 32,
-              height: 32,
-              fit: BoxFit.cover,
+        // déblocage), suivi du bouton **Verrouiller** : les deux gestes de
+        // « sortie » sont groupés à gauche, la droite reste aux indicateurs de
+        // sync (qui, eux, se lisent).
+        leadingWidth: 104,
+        leading: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(left: 12),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: Image.asset(
+                  'assets/logo.png',
+                  width: 32,
+                  height: 32,
+                  fit: BoxFit.cover,
+                ),
+              ),
             ),
-          ),
+            IconButton(
+              icon: const Icon(Icons.lock_outline),
+              tooltip: l10n.lock,
+              onPressed: _lock,
+            ),
+          ],
         ),
         title: isNarrow
             ? null
@@ -312,23 +315,9 @@ class _VaultScreenState extends State<VaultScreen> {
         actions: [
           const SyncNowButton(),
           const SyncStatusIndicator(),
-          // Groupes de partage : l'entrée vit ici (là où l'on partage une
-          // entrée) plutôt qu'enfouie dans les réglages. Sans compte de sync
-          // il n'y a pas de groupe possible (le blob vit sur le serveur) :
-          // l'icône n'apparaît donc qu'une fois la sync configurée.
-          if (sync.isConfigured)
-            IconButton(
-              icon: const Icon(Icons.groups_outlined),
-              tooltip: l10n.groupsTitle,
-              onPressed: _openGroups,
-            ),
-          // La corbeille n'est plus dans la barre du haut : elle est accessible
-          // depuis les réglages (Réglages → Corbeille).
-          IconButton(
-            icon: const Icon(Icons.lock_outline),
-            tooltip: l10n.lock,
-            onPressed: _lock,
-          ),
+          // Plus d'icône Groupes ici : les groupes de partage ont leur onglet
+          // dans la barre du bas (voir `UnlockedShell`). La corbeille, elle,
+          // reste accessible depuis les réglages (Réglages → Corbeille).
           const SizedBox(width: 4),
         ],
       ),

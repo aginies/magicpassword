@@ -12,6 +12,7 @@ import 'package:magicpassword/app.dart';
 import 'package:magicpassword/l10n/app_localizations.dart';
 import 'package:magicpassword/l10n/delegates.dart';
 import 'package:magicpassword/lock/auto_lock.dart';
+import 'package:magicpassword/state/group_controller.dart';
 import 'package:magicpassword/state/otp_entry.dart';
 import 'package:magicpassword/state/settings.dart';
 import 'package:magicpassword/state/vault_controller.dart';
@@ -348,12 +349,20 @@ void main() {
     Future<void> pumpApp(WidgetTester tester, Settings settings) async {
       final prefs = await SharedPreferences.getInstance();
       final sync = SyncService(vaultPath: vault.vaultPath, prefs: prefs);
+      // Comme `main.dart` : le shell construit tous les onglets d'un coup
+      // (IndexedStack), donc l'onglet « Groupes » a besoin du contrôleur.
+      final groups = GroupController(
+        clientFactory: sync.openGroupClient,
+        selfEmail: () => sync.email,
+      );
+      addTearDown(groups.dispose);
       await tester.pumpWidget(
         MultiProvider(
           providers: [
             ChangeNotifierProvider<Settings>.value(value: settings),
             ChangeNotifierProvider<VaultController>.value(value: vault),
             ChangeNotifierProvider<SyncService>.value(value: sync),
+            ChangeNotifierProvider<GroupController>.value(value: groups),
           ],
           child: const MagicPasswordApp(),
         ),
@@ -473,6 +482,38 @@ void main() {
       expect(find.text('Auto-verrouillage'), findsOneWidget);
     });
 
+    testWidgets('Groupes : onglet entre Coffre et Réglages', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final settings = await Settings.load();
+      settings.autoLockMinutes = 0;
+      settings.locale = const Locale('fr');
+
+      await pumpApp(tester, settings);
+
+      // Position : vault, groups, settings, about (de gauche à droite).
+      double cx(String label) => tester
+          .getCenter(
+            find.descendant(
+              of: find.byType(NavigationBar),
+              matching: find.text(label),
+            ),
+          )
+          .dx;
+      expect(cx('Coffre'), lessThan(cx('Groupes')));
+      expect(cx('Groupes'), lessThan(cx('Réglages')));
+
+      // L'onglet ouvre la gestion des groupes (l'écran, pas une route).
+      await tester.tap(
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text('Groupes'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Groupes de partage'), findsOneWidget);
+      expect(find.byType(NavigationBar), findsOneWidget);
+    });
+
     testWidgets('compact bottom bar: icons only, labels hidden', (
       tester,
     ) async {
@@ -490,8 +531,8 @@ void main() {
       expect(tester.getSize(find.byType(NavigationBar)).height, 64);
 
       // The labels stay in the tree (tooltip + screen readers) but are faded
-      // to zero: "Coffre", "Réglages", "À propos" do not show.
-      for (final label in ['Coffre', 'Réglages', 'À propos']) {
+      // to zero: "Coffre", "Groupes", "Réglages", "À propos" do not show.
+      for (final label in ['Coffre', 'Groupes', 'Réglages', 'À propos']) {
         final fade = tester.widget<FadeTransition>(
           find
               .ancestor(
@@ -516,7 +557,8 @@ void main() {
           )
           .map((t) => t.message)
           .toList();
-      expect(tips, ['Coffre', 'Réglages', 'À propos']);
+      // Order: vault, groups, settings, about.
+      expect(tips, ['Coffre', 'Groupes', 'Réglages', 'À propos']);
     });
 
     testWidgets('"À propos" tab (bottom bar) opens the page', (tester) async {

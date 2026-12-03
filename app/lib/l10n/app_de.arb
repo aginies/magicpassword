@@ -341,6 +341,7 @@
   },
 
   "groupsTitle": "Geteilte Gruppen",
+  "groupsTab": "Gruppen",
   "groupsHint": "Eine Gruppe ist ein geteilter KDBX-Tresor: der Schlüssel kommt per QR-Code und geht nie über den Server.",
   "groupsEmpty": "Noch keine Gruppen.",
   "groupCreate": "Gruppe erstellen",

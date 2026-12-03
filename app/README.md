@@ -45,16 +45,19 @@ KDBX4. The crypto core and the data model live in the pure Dart package
   **revoking** a member rotates the key: the group vault is re-encrypted with
   the new `K_g` and the remaining members scan the new QR code. A local key
   older than the server `key_version` refuses to open the vault and asks for a
-  rescan. Manage it in **Settings → Shared groups** (also reachable from the
-  **groups icon in the top bar**). An entry is removed from a group by
-  **swiping it left** in the group vault (or from its detail sheet): the
-  shared copy is deleted for every member, the personal entries are untouched.
+  rescan. Manage it from the **Groups tab in the bottom bar** (next to the
+  vault; the same list is reachable in **Settings → Shared groups**). The tab
+  shows the sync configuration to do when no account is connected. An entry is
+  removed from a group by **swiping it left** in the group vault (or from its
+  detail sheet): the shared copy is deleted for every member, the personal
+  entries are untouched.
 - **E2E synchronisation**: the encrypted blob (MPQ1 envelope) is pushed/pulled
   to the [`../server`](../server) — the server never sees the content
   ("latest wins", offline-first). Every local save pushes the blob
   **immediately**; the vault is also uploaded on connect when the server has
-  nothing newer. The top bar shows the last sync (date +
-  time) plus a **sync button**. Auto-sync (on/off + 1/2/5/10 min interval,
+  nothing newer. The app bar carries the logo and the **lock button** on the
+  left (both "exit the vault" gestures together), and the sync state on the
+  right: the last sync (date + time) plus a **sync button**. Auto-sync (on/off + 1/2/5/10 min interval,
   configurable in Settings) pulls on unlock, on a timer, and when the app
   returns to the foreground — the timer only pulls, never pushes, but a push
   that failed is replayed there, so no change waits for the next edit. Sync

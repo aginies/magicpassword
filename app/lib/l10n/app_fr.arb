@@ -357,6 +357,7 @@
   },
 
   "groupsTitle": "Groupes de partage",
+  "groupsTab": "Groupes",
   "groupsHint": "Un groupe est un coffre KDBX partagé : la clé arrive par QR et ne transite jamais par le serveur.",
   "groupsEmpty": "Aucun groupe pour l'instant.",
   "groupCreate": "Créer un groupe",

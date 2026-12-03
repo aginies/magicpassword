@@ -19,7 +19,15 @@ import 'widgets/qr_scanner_screen.dart';
 /// coffre personnel) : ici on ne manipule que les métadonnées et la clé, le
 /// contenu s'ouvre dans [GroupDetailScreen].
 class GroupsScreen extends StatefulWidget {
-  const GroupsScreen({super.key});
+  const GroupsScreen({super.key, this.active = true});
+
+  /// `true` quand l'écran est réellement sous les yeux de l'utilisateur.
+  ///
+  /// C'est un onglet du shell (`IndexedStack`) : son `initState` ne s'exécute
+  /// qu'une fois, au déverrouillage. Repasser sur l'onglet doit rafraîchir la
+  /// liste (un groupe a pu être créé ailleurs, ou la sync vient d'être
+  /// configurée). Vrai par défaut : en écran poussé, il est toujours visible.
+  final bool active;
 
   @override
   State<GroupsScreen> createState() => _GroupsScreenState();
@@ -33,7 +41,15 @@ class _GroupsScreenState extends State<GroupsScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _refresh());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _refresh();
+    });
+  }
+
+  @override
+  void didUpdateWidget(GroupsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active && !oldWidget.active) _refresh();
   }
 
   Future<void> _refresh() async {

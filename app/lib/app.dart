@@ -8,6 +8,7 @@ import 'platform/secure_clipboard.dart';
 import 'state/settings.dart';
 import 'state/vault_controller.dart';
 import 'ui/about_screen.dart';
+import 'ui/groups_screen.dart';
 import 'ui/settings_screen.dart';
 import 'ui/text_scale.dart';
 import 'ui/theme.dart';
@@ -110,7 +111,7 @@ class _RootShellState extends State<RootShell> {
   }
 }
 
-/// Coffre déverrouillé : deux onglets (Coffre / Réglages).
+/// Coffre déverrouillé : quatre onglets (Coffre / Groupes / Réglages / À propos).
 class UnlockedShell extends StatefulWidget {
   const UnlockedShell({super.key});
 
@@ -145,10 +146,16 @@ class _UnlockedShellState extends State<UnlockedShell> {
           builder: (_) => Scaffold(
             body: IndexedStack(
               index: _index,
-              children: const [
-                VaultScreen(),
-                SettingsScreen(),
-                AboutScreen(),
+              children: [
+                const VaultScreen(),
+                // Groupes de partage : sa place est dans la barre du bas, à
+                // côté du coffre — on y partage des entrées, c'est un usage de
+                // tous les jours, pas un réglage. L'onglet reste visible même
+                // sans compte de sync : l'écran explique alors quoi configurer
+                // (et l'IndexedStack garde des index stables).
+                GroupsScreen(active: _index == 1),
+                const SettingsScreen(),
+                const AboutScreen(),
               ],
             ),
             bottomNavigationBar: NavigationBar(
@@ -165,6 +172,11 @@ class _UnlockedShellState extends State<UnlockedShell> {
                   icon: const Icon(Icons.lock_outline),
                   selectedIcon: const Icon(Icons.lock),
                   label: l10n.vault,
+                ),
+                NavigationDestination(
+                  icon: const Icon(Icons.groups_outlined),
+                  selectedIcon: const Icon(Icons.groups),
+                  label: l10n.groupsTab,
                 ),
                 NavigationDestination(
                   icon: const Icon(Icons.settings_outlined),

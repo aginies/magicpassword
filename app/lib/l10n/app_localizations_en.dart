@@ -1084,6 +1084,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get groupsTitle => 'Shared groups';
 
   @override
+  String get groupsTab => 'Groups';
+
+  @override
   String get groupsHint =>
       'A group is a shared KDBX vault: the key comes as a QR code and never goes through the server.';
 
