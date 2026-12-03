@@ -1,12 +1,10 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 import 'package:magicpassword_core/magicpassword_core.dart';
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
+import '../storage/vault_storage.dart';
 import 'vault_error.dart';
 
 /// Filtre de la liste du coffre.
@@ -19,7 +17,7 @@ enum EntryFilter { all, favorites, weak, reused }
 /// ([UnlockedVault]) + l'état de la liste (recherche, filtre).
 class VaultController extends ChangeNotifier {
   VaultController({String? vaultPath})
-    : _vaultPath = vaultPath ?? _defaultVaultPath();
+    : _vaultPath = vaultPath ?? vaultStorage.defaultVaultPath;
 
   /// Chemin du fichier du coffre (enveloppe MPQ1).
   final String _vaultPath;
@@ -126,8 +124,8 @@ class VaultController extends ChangeNotifier {
 
   /// Indique si un fichier de coffre existe déjà sur le disque.
   static Future<bool> vaultExists({String? path}) async {
-    final path_ = path ?? _defaultVaultPath();
-    return File(path_).existsSync();
+    final path_ = path ?? vaultStorage.defaultVaultPath;
+    return vaultStorage.exists(path_);
   }
 
   // -----------------------------------------------------------------
@@ -416,13 +414,12 @@ class VaultController extends ChangeNotifier {
     _setBusy(true);
     _setStatus('loading');
     try {
-      final file = File(_vaultPath);
-      if (!file.existsSync()) {
+      if (!vaultStorage.exists(_vaultPath)) {
         _error = const VaultError(VaultErrorKind.missing);
         notifyListeners();
         return;
       }
-      final bytes = Uint8List.fromList(file.readAsBytesSync());
+      final bytes = vaultStorage.readBytes(_vaultPath);
       _setStatus('decrypting');
       final vault = await VaultFile.open(bytes, password);
       _vault = vault;
@@ -511,7 +508,7 @@ class VaultController extends ChangeNotifier {
     if (!isUnlocked) return;
     _setBusy(true);
     try {
-      final bytes = Uint8List.fromList(File(_vaultPath).readAsBytesSync());
+      final bytes = vaultStorage.readBytes(_vaultPath);
       final vault = await VaultFile.open(bytes, password);
       _vault?.lock(); // efface la clé KDF de l'ancien coffre
       _vault = vault;
@@ -812,7 +809,7 @@ class VaultController extends ChangeNotifier {
 
   Future<Uint8List> _writeVault(UnlockedVault vault) async {
     final bytes = await vault.save();
-    await File(_vaultPath).writeAsBytes(bytes, flush: true);
+    await vaultStorage.writeBytes(_vaultPath, bytes);
     return bytes;
   }
 
@@ -827,57 +824,8 @@ class VaultController extends ChangeNotifier {
     notifyListeners();
   }
 
-  static String _defaultVaultPath() {
-    // Sur desktop/mobile, le répertoire documents de l'app. En test, on
-    // passe un chemin explicite via le constructeur.
-    try {
-      final dir = _appDocumentsDirSync();
-      return p.join(dir, 'magicpassword.mpvault');
-    } catch (_) {
-      // Fallback (test, ou plateforme non supportée) : cwd.
-      return p.join(Directory.current.path, 'magicpassword.mpvault');
-    }
-  }
-
-  // path_provider n'a pas d'API synchrone ; on le résout une fois au
-  // démarrage dans main() et on le passe au contrôleur. Ce fallback
-  // synchrone sert uniquement aux tests.
-  static String? _cachedDir;
-
   /// À appeler dans main() avant de créer le contrôleur.
-  static Future<void> initVaultPath() async {
-    try {
-      _cachedDir = (await getApplicationDocumentsDirectory()).path;
-      return;
-    } catch (_) {
-      // Repli ci-dessous.
-    }
-    // path_provider_linux >= 2.2 résout le répertoire Documents via
-    // l'exécutable `xdg-user-dir` (paquet xdg-user-dirs). S'il est absent,
-    // getApplicationDocumentsDirectory() lève MissingPlatformDirectoryException
-    // (aucun fallback ~/Documents, contrairement aux versions antérieures).
-    // Repli : ~/Documents — le même endroit que xdg-user-dir aurait retourné —
-    // créé si absent ; cwd en dernier recours (HOME indisponible ou
-    // ~/Documents non créable).
-    final home = Platform.environment['HOME'];
-    if (home != null && home.isNotEmpty) {
-      try {
-        final docs = Directory(p.join(home, 'Documents'));
-        if (!docs.existsSync()) docs.createSync(recursive: true);
-        _cachedDir = docs.path;
-        return;
-      } catch (_) {
-        // ~/Documents inaccessible → cwd.
-      }
-    }
-    _cachedDir = Directory.current.path;
-  }
-
-  static String _appDocumentsDirSync() {
-    final dir = _cachedDir;
-    if (dir == null) throw StateError('initVaultPath() not called');
-    return dir;
-  }
+  static Future<void> initVaultPath() => vaultStorage.init();
 }
 
 /// Données d'une entrée pour la création / modification (formulaire).
