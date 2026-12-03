@@ -137,6 +137,30 @@ dart run bin/admin.dart purge --all
 dart run bin/admin.dart list --db /chemin/vers/autre.db
 ```
 
+## Accès direct à la base
+
+Pour l'inspection bas niveau, un wrapper shell autour de `sqlite3` (aucun build
+Dart) : `scripts/db.sh`. Les commandes de lecture n'écrivent jamais et ne créent
+pas de fichier WAL ; les commandes d'écriture demandent confirmation (`--yes`
+pour l'éviter).
+
+```sh
+scripts/db.sh                   # vue d'ensemble : taille, schéma, compteurs
+scripts/db.sh users             # comptes + état du coffre
+scripts/db.sh users --stale 30  # seulement les comptes inactifs depuis 30 j
+scripts/db.sh vaults            # blobs des coffres (taille, version, push)
+scripts/db.sh sessions          # sessions, avec l'état actif/expiré
+scripts/db.sh groups            # groupes de partage + membres
+scripts/db.sh sql "SELECT …"    # requête libre (connexion en lecture seule)
+scripts/db.sh backup            # copie cohérente `.backup`, horodatée
+scripts/db.sh purge-sessions    # supprime les sessions expirées
+scripts/db.sh vacuum            # compacte et tronque le WAL
+```
+
+La base traitée est `--db CHEMIN`, sinon `$DB_PATH`, sinon
+`server/magicpassword_server.db`. Le cycle de vie des comptes (purge par
+e-mail, par ancienneté, totale) reste dans `bin/admin.dart`.
+
 ## Tests
 
 ```sh

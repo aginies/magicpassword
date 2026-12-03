@@ -133,6 +133,29 @@ dart run bin/admin.dart purge --all
 dart run bin/admin.dart list --db /path/to/other.db
 ```
 
+## Direct database access
+
+For low-level inspection there is a shell wrapper around `sqlite3` (no Dart
+build needed): `scripts/db.sh`. Read commands never write and never create a
+WAL file; write commands ask for confirmation (`--yes` skips it).
+
+```sh
+scripts/db.sh                   # overview: size, schema, counts, stale accounts
+scripts/db.sh users             # accounts + vault state
+scripts/db.sh users --stale 30  # only accounts idle for 30+ days
+scripts/db.sh vaults            # vault blobs (size, version, last push)
+scripts/db.sh sessions          # sessions, with active/expired flag
+scripts/db.sh groups            # shared groups + members
+scripts/db.sh sql "SELECT …"    # ad-hoc query (read-only connection)
+scripts/db.sh backup            # consistent .backup copy, timestamped
+scripts/db.sh purge-sessions    # delete expired sessions
+scripts/db.sh vacuum            # compact, truncate the WAL
+```
+
+The database is `--db PATH`, else `$DB_PATH`, else
+`server/magicpassword_server.db`. Account lifecycle (purge by email, by age,
+everything) stays in `bin/admin.dart`.
+
 ## Tests
 
 ```sh
