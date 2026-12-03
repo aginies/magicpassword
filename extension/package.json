@@ -17,6 +17,7 @@
     "lint:firefox": "node esbuild.config.mjs && web-ext lint --source-dir dist",
     "package:chrome": "PROD=1 node esbuild.config.mjs --chrome && V=$(node -p \"require('./manifest.json').version\") && mkdir -p dist-artifacts && rm -f dist-artifacts/magicpassword-$V-chrome.zip && (cd dist && zip -r -q ../dist-artifacts/magicpassword-$V-chrome.zip .) && echo \"✓ dist-artifacts/magicpassword-$V-chrome.zip\"",
     "package:firefox": "PROD=1 node esbuild.config.mjs && V=$(node -p \"require('./manifest.json').version\") && mkdir -p dist-artifacts && web-ext build --source-dir dist --artifacts-dir dist-artifacts --filename magicpassword-$V-firefox.xpi --overwrite-dest",
+    "package:amo": "PROD=1 node esbuild.config.mjs && V=$(node -p \"require('./manifest.json').version\") && mkdir -p dist-artifacts && rm -f dist-artifacts/magicpassword-$V-amo.zip && (cd dist && zip -r -q ../dist-artifacts/magicpassword-$V-amo.zip .) && echo \"✓ dist-artifacts/magicpassword-$V-amo.zip\"",
     "package:source": "node scripts/source-tarball.mjs",
     "package": "npm run package:chrome && npm run package:firefox && npm run package:source"
   },

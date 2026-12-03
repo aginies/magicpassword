@@ -256,10 +256,16 @@ rejette en warning les clés de l'autre : Firefox refuse la permission Chrome
 ```bash
 npm run package:chrome   # → dist-artifacts/magicpassword-<ver>-chrome.zip
 npm run package:firefox  # → dist-artifacts/magicpassword-<ver>-firefox.xpi (web-ext build)
+npm run package:amo      # → dist-artifacts/magicpassword-<ver>-amo.zip (à téléverser sur addons.mozilla.org)
 npm run package:source   # → dist-artifacts/magicpassword-<ver>-extension-source.tar.gz
 npm run package          # les trois
 npm run lint:firefox     # web-ext lint dist (validation du manifeste AMO)
 ```
+
+`package:amo` produit le même bundle Firefox que `package:firefox` — le `.xpi`
+*est* un zip — mais sous le nom `.zip` attendu par le formulaire de dépôt
+d'addons.mozilla.org ; AMO accepte l'un ou l'autre. Joindre au `.zip` l'archive
+source ci-dessous (le bundle est minifié, un relecteur ne peut pas le lire).
 
 Les packages sont générés en mode production (sans sourcemaps) et versionnés
 depuis le `manifest.json`. `dist-artifacts/` est ignoré par git.
