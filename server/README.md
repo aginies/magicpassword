@@ -6,6 +6,19 @@ decryption key. The blob is the vault already wrapped in PQC on the client side.
 
 **English** · [Français](README.fr.md)
 
+## Account passwords
+
+The **account** password (REST authentication) is distinct from the vault master
+password, which is never sent (end-to-end encryption). It is stored salted
+(16 B) and hashed with **Argon2id** (RFC 9106): 64 MiB, 3 iterations, 1 lane,
+32 B output; hashing runs are serialised by a semaphore (64 MB of RAM per run).
+
+Accounts created with the legacy **Argon2d** variant keep working: verification
+tries Argon2id then Argon2d, and an Argon2d hash is rehashed to Argon2id on the
+first successful login (recorded in the audit log: “upgraded password hash to
+Argon2id”). Account hashes are **not** in the vault: changing the master
+password does not touch them, and vice versa.
+
 ## Start
 
 ```sh

@@ -161,6 +161,7 @@ the tag raise `CorruptVaultException`; an unknown magic or version raises
 | HKDF-SHA256 | `core/lib/pqc/hkdf.dart` | in-house, RFC 5869, vectors tested |
 | AES-256-GCM | `pointycastle` | wrapper `core/lib/pqc/aes_gcm.dart` |
 | Argon2d | `pointycastle` | variant mandated by the KDBX4 format |
+| Argon2id | `pointycastle` (server) | hash of the **account** password, RFC 9106 — outside the vault |
 | KDBX4 | fork of `kdbx.dart` | see below |
 | Strength meter | `zxcvbn` | see "Known limitations" |
 
@@ -168,6 +169,13 @@ the tag raise `CorruptVaultException`; an unknown magic or version raises
 Using Argon2id here would make the inner KDBX4 unreadable elsewhere, or would
 require a second KDF (double cost on unlock). The choice is commented in
 `VaultFile._deriveKdf`.
+
+That constraint applies to **the vault only**. On the sync server, the
+**account** password — distinct from the master password, which never leaves the
+device — is hashed with **Argon2id** (64 MiB, 3 iterations, 1 lane, RFC 9106) in
+`server/lib/src/auth.dart`; accounts created with Argon2d before 0.9.4 still
+work and are rehashed to Argon2id on their first successful login. See
+[server/README.md](server/README.md#account-passwords).
 
 ## Typed model (Phase 2)
 
