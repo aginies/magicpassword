@@ -60,6 +60,29 @@ All responses are JSON. Auth uses `Authorization: Bearer <token>`.
 
 `blob` is base64. `timestamp` is in milliseconds.
 
+### Shared groups
+
+A group is a second, *shared* KDBX blob with its own version and a
+`key_version`. The server stores and arbitrates; the group key (`K_g`, MPG1
+code) is exchanged out of band (QR code), so group content stays unreadable to
+the server.
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/api/groups` | — | `[{id, name, key_version, role}]` |
+| POST | `/api/groups` | `{name}` | `{id}` (201; caller becomes `owner`) |
+| GET | `/api/groups/{id}` | — | `{id, name, key_version, role, members:[{user_id, email, role}]}` |
+| POST | `/api/groups/{id}/members` | `{email}` | 204 (owner only, 403 otherwise) |
+| DELETE | `/api/groups/{id}/members/{userId}` | — | 204; `key_version++` |
+| GET | `/api/groups/{id}/vault` | — | `{blob, version, timestamp, checksum}` (404 if empty) |
+| PUT | `/api/groups/{id}/vault` | `{blob, version, timestamp, checksum}` | `{stored:true}` or 409 + current blob |
+
+`403` means "not a member of this group" (or "not the owner" on member
+management) — not an authentication failure, which is `401`. Every revocation
+bumps `key_version`: the client re-encrypts the group vault with a fresh `K_g`,
+and a member whose local key is older must scan the new code. Deleting a group's
+last member drops the group and its blob (cascade).
+
 ## Conflicts
 
 "Newest wins": a `PUT` is only stored if its `timestamp` is ≥ the one already

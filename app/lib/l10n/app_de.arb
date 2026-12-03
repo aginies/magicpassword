@@ -336,5 +336,59 @@
       "message": { "type": "String" },
       "detail": { "type": "String" }
     }
-  }
+  },
+
+  "groupsTitle": "Geteilte Gruppen",
+  "groupsHint": "Eine Gruppe ist ein geteilter KDBX-Tresor: der Schlüssel kommt per QR-Code und geht nie über den Server.",
+  "groupsEmpty": "Noch keine Gruppen.",
+  "groupCreate": "Gruppe erstellen",
+  "groupCreateHint": "Die Gruppe wird auf dem Sync-Server erstellt; Sie sind Eigentümer.",
+  "groupNameLabel": "Gruppenname",
+  "groupJoin": "Gruppe beitreten",
+  "groupJoinHint": "Scannen Sie den QR-Code des Eigentümers oder fügen Sie den Freigabecode ein.",
+  "groupCodeLabel": "Freigabecode",
+  "groupCodeInvalid": "Code nicht lesbar.",
+  "groupJoinAction": "Beitreten",
+  "groupLeave": "Gruppe verlassen",
+  "groupLeaveConfirm": "Die Gruppe bleibt für die anderen Mitglieder; Ihre lokale Schlüsselkopie wird vergessen.",
+  "groupMembers": "Mitglieder",
+  "groupRoleOwner": "Eigentümer",
+  "groupRoleMember": "Mitglied",
+  "groupAddMember": "Mitglied hinzufügen",
+  "groupAddMemberHint": "Das Konto muss bereits auf dem Sync-Server existieren.",
+  "groupEmailLabel": "E-Mail-Adresse",
+  "groupRevoke": "Widerrufen",
+  "groupRevokeConfirm": "Das Mitglied wird entfernt und der Schlüssel rotiert: die übrigen Mitglieder müssen den neuen QR-Code scannen.",
+  "groupShareQr": "Freigabe-QR",
+  "groupShareQrHint": "An die Mitglieder weitergeben – niemals an den Server.",
+  "groupNoKey": "Kein Schlüssel für diese Gruppe: Scannen Sie den QR-Code des Eigentümers.",
+  "groupRescan": "Erneut scannen",
+  "groupEntriesEmpty": "Keine Einträge in dieser Gruppe.",
+  "groupOpen": "Öffnen",
+  "groupKeyRotated": "Der Gruppenschlüssel hat sich geändert (ein Mitglied wurde widerrufen): Scannen Sie den neuen QR-Code.",
+  "groupErrNotConnected": "Verbinden Sie den Sync-Server (Einstellungen → Sync), um Gruppen zu nutzen.",
+  "groupErrNotMember": "Ihr Konto ist noch kein Mitglied: Der Eigentümer muss es zuerst hinzufügen.",
+  "groupErrNetwork": "Server nicht erreichbar.",
+  "groupErrServer": "Der Server hat den Vorgang abgelehnt.",
+  "groupErrWrongKey": "Der Schlüssel entschlüsselt diese Gruppe nicht: Scannen Sie den QR-Code erneut.",
+  "groupConflictReloaded": "Die Gruppe wurde anderswo geändert: die neueste Version wurde geladen.",
+  "groupNoGroupsForShare": "Erstellen Sie zuerst eine Gruppe oder treten Sie einer bei.",
+  "shareInGroup": "In eine Gruppe teilen…",
+  "shareInGroupTotpWarning": "Dieser Eintrag enthält ein TOTP-Secret: es wird unverändert in die Gruppe kopiert.",
+  "groupSharedIn": "Geteilt in „{name}“.",
+  "@groupSharedIn": {
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
+  "groupErrNoBlob": "Der Gruppentresor wurde noch nicht erstellt (Erstellung unterbrochen).",
+  "retry": "Erneut versuchen",
+  "groupJoined": "Gruppe beigetreten.",
+  "groupCreated": "Gruppe „{name}“ erstellt – zeigen Sie den QR-Code, um Mitglieder einzuladen.",
+  "@groupCreated": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "groupMemberAdded": "Mitglied hinzugefügt."
 }
