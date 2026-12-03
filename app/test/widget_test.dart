@@ -12,6 +12,7 @@ import 'package:magicpassword/app.dart';
 import 'package:magicpassword/l10n/app_localizations.dart';
 import 'package:magicpassword/l10n/delegates.dart';
 import 'package:magicpassword/lock/auto_lock.dart';
+import 'package:magicpassword/state/otp_entry.dart';
 import 'package:magicpassword/state/settings.dart';
 import 'package:magicpassword/state/vault_controller.dart';
 import 'package:magicpassword/sync/sync_service.dart';
@@ -369,11 +370,12 @@ void main() {
 
       await pumpApp(tester, settings);
 
-      // Coffre déverrouillé → coquille avec le bouton d'ajout.
-      expect(find.byType(FloatingActionButton), findsOneWidget);
+      // Coffre déverrouillé → coquille avec le bouton d'ajout : une icône
+      // « + » (tooltip = libellé), sans texte dans le bouton.
+      expect(find.byTooltip('Nouvelle entrée'), findsOneWidget);
 
       // On pousse l'écran d'édition (sur le sous-navigateur du coffre).
-      await tester.tap(find.byType(FloatingActionButton));
+      await tester.tap(find.byIcon(Icons.add));
       await tester.pumpAndSettle();
       expect(find.text('Nouvelle entrée'), findsOneWidget);
 
@@ -512,14 +514,15 @@ void main() {
 
       await pumpApp(tester, settings);
 
-      // Français par défaut : FAB « Nouvelle entrée ».
-      expect(find.text('Nouvelle entrée'), findsOneWidget);
+      // Français par défaut : le « + » porte le libellé en tooltip (le bouton
+      // n'affiche plus de texte).
+      expect(find.byTooltip('Nouvelle entrée'), findsOneWidget);
 
       // Bascule sur l'anglais : l'interface se met à jour.
       settings.locale = const Locale('en');
       await tester.pumpAndSettle();
-      expect(find.text('New entry'), findsOneWidget);
-      expect(find.text('Nouvelle entrée'), findsNothing);
+      expect(find.byTooltip('New entry'), findsOneWidget);
+      expect(find.byTooltip('Nouvelle entrée'), findsNothing);
     });
   });
 
@@ -1175,6 +1178,121 @@ void main() {
       expect(find.text('Mot de passe partagé par 3 entrées'), findsNothing);
       expect(find.byType(EntryTile), findsOneWidget);
       expect(find.text('Zulu'), findsOneWidget);
+    });
+  });
+
+  group('VaultScreen — boutons d’ajout (« + » et QR 2FA)', () {
+    late Directory tempDir;
+    late VaultController vault;
+
+    setUp(() async {
+      tempDir = await Directory.systemTemp.createTemp('mp-add');
+      final file = File(p.join(tempDir.path, 'v.mpvault'));
+      final created = await VaultFile.create('master', config: _fastConfig);
+      created.rootGroup.createEntry()
+        ..title = 'GitHub'
+        ..password = 'pw-1234';
+      await file.writeAsBytes(await created.save(), flush: true);
+      vault = VaultController(vaultPath: file.path);
+      await vault.unlock('master');
+    });
+
+    tearDown(() async => tempDir.delete(recursive: true));
+
+    Future<void> pumpVault(WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final sync = SyncService(vaultPath: vault.vaultPath, prefs: prefs);
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<VaultController>.value(value: vault),
+            ChangeNotifierProvider<SyncService>.value(value: sync),
+          ],
+          child: _app(const VaultScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('le bouton d’ajout est une simple icône « + »', (tester) async {
+      await pumpVault(tester);
+
+      // Plus de FAB étendu : le libellé n'est plus affiché, il ne reste que
+      // l'icône (et le libellé en tooltip, pour l'accessibilité/le survol).
+      final fab = find.ancestor(
+        of: find.byIcon(Icons.add),
+        matching: find.byType(FloatingActionButton),
+      );
+      expect(fab, findsOneWidget);
+      expect(
+        find.descendant(of: fab, matching: find.byType(Text)),
+        findsNothing,
+      );
+      expect(find.byTooltip('Nouvelle entrée'), findsOneWidget);
+      expect(find.widgetWithText(FloatingActionButton, 'Nouvelle entrée'),
+          findsNothing);
+    });
+
+    testWidgets('le bouton QR 2FA est présent (plateforme à caméra)', (
+      tester,
+    ) async {
+      await pumpVault(tester);
+
+      // `flutter test` simule Android → `hasCamera` est vrai, le bouton QR
+      // est proposé au-dessus du « + ».
+      expect(find.byIcon(Icons.qr_code_scanner), findsOneWidget);
+      expect(find.byTooltip('Ajouter depuis un QR code 2FA'), findsOneWidget);
+      expect(find.byType(FloatingActionButton), findsNWidgets(2));
+    });
+
+    testWidgets('toucher le « + » ouvre le formulaire de création', (
+      tester,
+    ) async {
+      await pumpVault(tester);
+      await tester.tap(find.byIcon(Icons.add));
+      await tester.pumpAndSettle();
+      expect(find.byType(EntryEditScreen), findsOneWidget);
+      // Le formulaire de création s'ouvre, titre obligatoire en tête.
+      expect(find.text('Titre *'), findsOneWidget);
+    });
+  });
+
+  group('EntryEditScreen — création préremplie depuis un QR 2FA', () {
+    testWidgets('titre, identifiant, URL et URI OTP sont remplis', (
+      tester,
+    ) async {
+      final draft = draftFromOtpAuthUri(
+        'otpauth://totp/GitHub:alice@github.com'
+        '?secret=JBSWY3DPEHPK3PXP&issuer=GitHub',
+      );
+      expect(draft, isNotNull);
+      await tester.pumpWidget(_app(EntryEditScreen(draft: draft)));
+
+      // Champs du formulaire préremplis (l'utilisateur n'a plus qu'à saisir
+      // le mot de passe, absent du QR).
+      expect(find.text('GitHub'), findsWidgets); // titre + entrée du dropdown
+      expect(find.text('alice@github.com'), findsOneWidget);
+      expect(find.text('https://github.com'), findsOneWidget);
+      expect(
+        find.textContaining('otpauth://totp/GitHub:alice@github.com'),
+        findsOneWidget,
+      );
+      // Type « Web » sélectionné, champs de connexion affichés.
+      expect(find.text('Web'), findsOneWidget);
+      expect(find.text('Utilisateur'), findsOneWidget);
+      expect(find.text('Mot de passe'), findsOneWidget);
+    });
+
+    testWidgets('un brouillon avec entry= est refusé (assert)', (
+      tester,
+    ) async {
+      final vault = await VaultFile.create('master', config: _fastConfig);
+      final entry = vault.rootGroup.createEntry()..title = 'X';
+      expect(
+        () => EntryEditScreen(entry: entry, draft: EntryDraft()),
+        throwsAssertionError,
+      );
     });
   });
 }
