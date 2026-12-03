@@ -126,6 +126,7 @@ app/
 │       ├── csv_export.dart            # écriture du CSV (Enregistrer sous…)
 │       ├── settings_screen.dart       # réglages
 │       ├── about_screen.dart          # à propos
+│       ├── mono_font.dart             # sonde chasse fixe ('monospace' = vide sous Linux)
 │       ├── theme.dart                 # thèmes clair / sombre
 │       └── widgets/                   # EntryTile, bouton filtre par type, …
 └── test/                          # tests widget / unit (coffre, sync, import…)

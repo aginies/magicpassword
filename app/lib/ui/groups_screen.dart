@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/app_localizations.dart';
+import 'mono_font.dart';
 import '../platform/camera.dart';
 import '../state/group_controller.dart';
 import '../sync/group_client.dart';
@@ -423,7 +424,7 @@ class _JoinGroupDialogState extends State<_JoinGroupDialog> {
             autofocus: !hasCamera,
             maxLines: 3,
             minLines: 1,
-            style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+            style: MonoFont.style(fontSize: 12),
             decoration: InputDecoration(
               labelText: l10n.groupCodeLabel,
               errorText: _invalid ? l10n.groupCodeInvalid : null,

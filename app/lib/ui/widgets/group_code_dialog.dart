@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../mono_font.dart';
 import '../../platform/secure_clipboard.dart';
 
 /// QR + code texte du **code de partage** d'un groupe (MPG1, encodé base32).
@@ -91,11 +92,7 @@ class GroupCodeDialog extends StatelessWidget {
               const SizedBox(height: 4),
               SelectableText(
                 text,
-                style: const TextStyle(
-                  fontFamily: 'monospace',
-                  fontSize: 12,
-                  height: 1.4,
-                ),
+                style: MonoFont.style(fontSize: 12, height: 1.4),
               ),
               const SizedBox(height: 12),
               Row(
