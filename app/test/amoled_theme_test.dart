@@ -33,24 +33,55 @@ void main() {
     });
   });
 
-  group('Settings.amoled', () {
+  group('Settings — thème (liste unique, AMOLED inclus)', () {
     setUp(() => SharedPreferences.setMockInitialValues({}));
 
-    test('désactivé par défaut', () async {
+    test('système par défaut, AMOLED non', () async {
       final settings = await Settings.load();
+      expect(settings.theme, AppThemeMode.system);
       expect(settings.amoled, isFalse);
+      expect(settings.themeMode, ThemeMode.system);
     });
 
-    test('persisté et notifié', () async {
+    test('AMOLED est une entrée de la liste, pas un réglage séparé', () async {
       final settings = await Settings.load();
       var notified = 0;
       settings.addListener(() => notified++);
-      settings.amoled = true;
+      settings.theme = AppThemeMode.amoled;
       expect(settings.amoled, isTrue);
+      // L'AMOLED est un thème sombre : le mode Flutter suit.
+      expect(settings.themeMode, ThemeMode.dark);
       expect(notified, 1);
       // Rechargement : la valeur survit (SharedPreferences mock conservé).
       final reloaded = await Settings.load();
+      expect(reloaded.theme, AppThemeMode.amoled);
       expect(reloaded.amoled, isTrue);
+    });
+
+    test('revenir à un autre thème éteint l’AMOLED', () async {
+      final settings = await Settings.load();
+      settings.theme = AppThemeMode.amoled;
+      settings.theme = AppThemeMode.dark;
+      expect(settings.amoled, isFalse);
+      expect(settings.themeMode, ThemeMode.dark);
+      expect((await Settings.load()).theme, AppThemeMode.dark);
+    });
+
+    test('ancien réglage AMOLED séparé migré vers le thème', () async {
+      SharedPreferences.setMockInitialValues({
+        'theme_mode': 'system',
+        'amoled_dark': true,
+      });
+      final settings = await Settings.load();
+      expect(settings.theme, AppThemeMode.amoled);
+      expect(settings.amoled, isTrue);
+      // L'ancienne clé est nettoyée : un futur « système » reste « système ».
+      final reloaded = await Settings.load();
+      expect(reloaded.theme, AppThemeMode.amoled);
+      // Rien ne ré-applique la migration une fois le réglage changé.
+      reloaded.theme = AppThemeMode.system;
+      SharedPreferences.setMockInitialValues({'theme_mode': 'system'});
+      expect((await Settings.load()).theme, AppThemeMode.system);
     });
   });
 }

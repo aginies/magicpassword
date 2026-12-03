@@ -152,14 +152,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get themeLight => 'Light';
 
   @override
-  String get amoled => 'AMOLED dark';
-
-  @override
-  String get amoledHint =>
-      'Pure black surfaces (OLED screens). Applies in dark mode.';
-
-  @override
   String get themeDark => 'Dark';
+
+  @override
+  String get themeAmoled => 'AMOLED dark';
 
   @override
   String get language => 'Language';
@@ -386,7 +382,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get author => 'Author';
 
   @override
-  String get footer => '100% PQC · offline-first · GPL-3.0';
+  String get footer => 'offline-first · GPL-3.0';
 
   @override
   String get typeWeb => 'Web';

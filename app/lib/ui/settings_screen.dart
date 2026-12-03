@@ -661,23 +661,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ListTile(
                 leading: const Icon(Icons.brightness_auto),
                 title: Text(l10n.theme),
-                trailing: DropdownButton<ThemeMode>(
-                  value: settings.themeMode,
+                // Une seule liste : le mode sombre « AMOLED » (surfaces noires)
+                // y figure comme un thème, plus comme une case à part.
+                trailing: DropdownButton<AppThemeMode>(
+                  value: settings.theme,
                   onChanged: (v) {
-                    if (v != null) settings.themeMode = v;
+                    if (v != null) settings.theme = v;
                   },
                   items: [
                     DropdownMenuItem(
-                      value: ThemeMode.system,
+                      value: AppThemeMode.system,
                       child: Text(l10n.themeSystem),
                     ),
                     DropdownMenuItem(
-                      value: ThemeMode.light,
+                      value: AppThemeMode.light,
                       child: Text(l10n.themeLight),
                     ),
                     DropdownMenuItem(
-                      value: ThemeMode.dark,
+                      value: AppThemeMode.dark,
                       child: Text(l10n.themeDark),
+                    ),
+                    DropdownMenuItem(
+                      value: AppThemeMode.amoled,
+                      child: Text(l10n.themeAmoled),
                     ),
                   ],
                 ),
@@ -707,13 +713,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ],
                 ),
-              ),
-              SwitchListTile(
-                secondary: const Icon(Icons.contrast),
-                title: Text(l10n.amoled),
-                subtitle: Text(l10n.amoledHint),
-                value: settings.amoled,
-                onChanged: (v) => settings.amoled = v,
               ),
             ],
           ),
