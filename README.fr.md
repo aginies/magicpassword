@@ -273,7 +273,12 @@ sur smartphone (adb) et lancer le serveur et l'application :
 ```sh
 ./build.sh                 # build web + linux + android
 ./build.sh all             # tout : app (3 plateformes) + serveur + extension
-./build.sh web             # une seule cible (web | linux | android | server | extension | deploy)
+./build.sh web             # une seule cible (web | linux | android | server |
+                           #   extension | chrome | firefox | extension-source | deploy)
+./build.sh extension       # extension : dist/ + .zip Chrome + .xpi Firefox + sources
+./build.sh chrome          # paquet Chrome seul  → dist-artifacts/…-chrome.zip
+./build.sh firefox         # paquet Firefox seul → dist-artifacts/…-firefox.xpi
+./build.sh extension-source  # archive source propre → …-extension-source.tar.gz
 ./build.sh deploy          # APK release + installation sur smartphone (adb)
 ./build.sh run server      # lance le serveur de sync (port 8888)
 ./build.sh run app         # lance l'application Flutter
@@ -328,8 +333,9 @@ La release porte `magicpassword-v0.8.2-web.tar.gz`,
 (décompresser, lancer `magicpassword.exe`), `magicpassword-v0.8.2.apk`,
 `magicpassword-v0.8.2.aab`, `magicpassword-sync-v0.8.2-linux-x64.tar.gz` (binaire
 serveur autonome + unité systemd durcie), `magicpassword-v0.8.2-chrome.zip`,
-`magicpassword-v0.8.2-firefox.xpi` et `SHA256SUMS` (vérification :
-`sha256sum -c SHA256SUMS`). Un tag contenant un `-` (`v0.9.0-rc1`) est publié en
+`magicpassword-v0.8.2-firefox.xpi`, `magicpassword-v0.8.2-extension-source.tar.gz`
+(les sources de l'extension, pour la revue des stores — le paquet livré est
+minifié) et `SHA256SUMS` (vérification : `sha256sum -c SHA256SUMS`). Un tag contenant un `-` (`v0.9.0-rc1`) est publié en
 pré-release.
 
 ## Limites connues

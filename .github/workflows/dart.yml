@@ -362,13 +362,21 @@ jobs:
         working-directory: extension
         run: npm run package:firefox
 
+      # Archive source propre (tar.gz) : le paquet livré est groupé par esbuild,
+      # donc illisible ; cette archive accompagne la publication (dépôt AMO) et
+      # permet de reconstruire `dist/` (npm ci && npm run build:chrome).
+      - name: Package sources
+        working-directory: extension
+        run: npm run package:source
+
       # Lint du manifeste Firefox (validation AMO) — nécessite dist/.
       - name: Lint Firefox
         working-directory: extension
         run: npm run lint:firefox
 
       # ── Artefacts de publication (tag uniquement) ────────────────────────
-      # magicpassword-<version>-chrome.zip et -firefox.xpi, produits ci-dessus.
+      # magicpassword-<version>-chrome.zip, -firefox.xpi et -extension-source.tar.gz,
+      # produits ci-dessus.
       - uses: actions/upload-artifact@v4
         if: startsWith(github.ref, 'refs/tags/')
         with:
@@ -377,6 +385,7 @@ jobs:
           path: |
             extension/dist-artifacts/*.zip
             extension/dist-artifacts/*.xpi
+            extension/dist-artifacts/*.tar.gz
 
   # Création de la Release GitHub à partir des artefacts des jobs ci-dessus.
   # Ne s'exécute que si tout le reste est vert (Windows inclus), et seulement
@@ -419,6 +428,10 @@ jobs:
           for f in magicpassword-*-firefox.xpi; do
             [ "$f" = "magicpassword-${tag}-firefox.xpi" ] && continue
             mv "$f" "magicpassword-${tag}-firefox.xpi"
+          done
+          for f in magicpassword-*-extension-source.tar.gz; do
+            [ "$f" = "magicpassword-${tag}-extension-source.tar.gz" ] && continue
+            mv "$f" "magicpassword-${tag}-extension-source.tar.gz"
           done
           ls -1
 
