@@ -724,6 +724,40 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
               ),
               ListTile(
+                leading: const Icon(Icons.format_size),
+                title: Text(l10n.textSize),
+                subtitle: Text(l10n.textSizeHint),
+                // Deux boutons plutôt qu'un curseur : le pas est net et
+                // borné, et chaque tap est une action identifiable (accessibilité).
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: l10n.textSizeDecrease,
+                      icon: const Icon(Icons.remove_circle_outline),
+                      onPressed: settings.canDecreaseTextScale
+                          ? settings.decreaseTextScale
+                          : null,
+                    ),
+                    Container(
+                      constraints: const BoxConstraints(minWidth: 56),
+                      alignment: Alignment.center,
+                      child: Text(
+                        '${settings.textScalePercent} %',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: l10n.textSizeIncrease,
+                      icon: const Icon(Icons.add_circle_outline),
+                      onPressed: settings.canIncreaseTextScale
+                          ? settings.increaseTextScale
+                          : null,
+                    ),
+                  ],
+                ),
+              ),
+              ListTile(
                 leading: const Icon(Icons.translate),
                 title: Text(l10n.language),
                 trailing: DropdownButton<Locale?>(

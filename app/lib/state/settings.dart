@@ -46,6 +46,7 @@ class Settings extends ChangeNotifier {
   static const _kBiometric = 'biometric_enabled';
   static const _kAutoLockMin = 'auto_lock_minutes';
   static const _kLocale = 'locale';
+  static const _kTextScale = 'text_scale';
 
   final SharedPreferences _prefs;
 
@@ -59,6 +60,12 @@ class Settings extends ChangeNotifier {
   bool _biometricEnabled = false;
   int _autoLockMinutes = 2;
   Locale? _locale;
+  double _textScale = 1;
+
+  /// Bornes et pas du réglage « Taille du texte » (1 = taille normale).
+  static const double textScaleMin = 0.8;
+  static const double textScaleMax = 1.5;
+  static const double textScaleStep = 0.1;
 
   /// Thème sélectionné (liste unique : système / clair / sombre / AMOLED).
   AppThemeMode get theme => _theme;
@@ -73,6 +80,25 @@ class Settings extends ChangeNotifier {
 
   /// Langue choisie ; `null` = suivre la langue du système.
   Locale? get locale => _locale;
+
+  /// Facteur de taille du texte appliqué à **toute** l'app (1 = normal).
+  ///
+  /// Multiplie la mise à l'échelle du système au lieu de la remplacer : un
+  /// utilisateur qui a déjà agrandi la police d'Android garde son réglage.
+  double get textScale => _textScale;
+
+  /// Pourcentage affiché dans les réglages (`100` pour [textScale] = 1).
+  int get textScalePercent => (_textScale * 100).round();
+
+  /// Encore de la marge pour agrandir / réduire ?
+  bool get canIncreaseTextScale => _textScale < textScaleMax;
+  bool get canDecreaseTextScale => _textScale > textScaleMin;
+
+  /// Pas suivant en agrandissant (borné à [textScaleMax]).
+  void increaseTextScale() => textScale = _textScale + textScaleStep;
+
+  /// Pas suivant en réduisant (borné à [textScaleMin]).
+  void decreaseTextScale() => textScale = _textScale - textScaleStep;
 
   /// Délai d'auto-verrouillage.
   Duration get autoLockDuration => Duration(minutes: _autoLockMinutes);
@@ -115,6 +141,19 @@ class Settings extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Fixe le facteur de taille du texte, borné et arrondi au pas
+  /// [textScaleStep] (évite les `1.0000000000000002` après plusieurs pas).
+  set textScale(double value) {
+    final steps = (value / textScaleStep).round();
+    final clamped = (steps * textScaleStep).clamp(textScaleMin, textScaleMax);
+    // `clamp` renvoie `num` : on repasse en `double`.
+    final scale = (clamped as num).toDouble();
+    if (scale == _textScale) return;
+    _textScale = scale;
+    _prefs.setDouble(_kTextScale, _textScale);
+    notifyListeners();
+  }
+
   // -----------------------------------------------------------------
   // Persistance
   // -----------------------------------------------------------------
@@ -147,5 +186,11 @@ class Settings extends ChangeNotifier {
     _autoLockMinutes = _prefs.getInt(_kAutoLockMin) ?? 2;
     final lang = _prefs.getString(_kLocale);
     _locale = (lang == null || lang.isEmpty) ? null : Locale(lang);
+    // Valeur inconnue ou corrompue (réglage d'une version future) : on
+    // retombe sur la taille normale plutôt que sur une échelle absurde.
+    final scale = _prefs.getDouble(_kTextScale) ?? 1;
+    _textScale = scale.isFinite && scale >= textScaleMin && scale <= textScaleMax
+        ? scale
+        : 1;
   }
 }

@@ -58,8 +58,9 @@ KDBX4. The crypto core and the data model live in the pure Dart package
   duplicate / conflict); export back to the Chrome CSV format, re-importable
   by the browsers (plain-text warning included).
 - **Settings**: biometrics, auto-lock (inactivity + background), theme
-  (system / light / dark / **AMOLED dark**), language (EN / FR / DE), sync
-  account, master password change, import/export, recycle bin. Locking also
+  (system / light / dark / **AMOLED dark**), **text size** (80–150 %, applied on
+  top of the system scaling — dialogs and menus included), language (EN / FR /
+  DE), sync account, master password change, import/export, recycle bin. Locking also
   closes every open dialog / modal sheet
   (they live on the root navigator, above the unlock screen).
 - **i18n**: French (template), English, German.
