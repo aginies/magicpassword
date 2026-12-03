@@ -6,6 +6,8 @@ import 'package:path/path.dart' as p;
 
 import 'package:magicpassword/state/vault_controller.dart';
 
+import 'support/temp_dir.dart';
+
 /// Tests de la corbeille côté contrôleur : compteur, liste, restauration,
 /// suppression définitive et vidage (chacun sauvegarde le fichier).
 const _fastConfig = VaultConfig(kdfMemoryKiB: 16 * 1024);
@@ -19,7 +21,7 @@ void main() {
     vaultPath = p.join(tempDir.path, 'vault.mpvault');
   });
 
-  tearDown(() async => tempDir.delete(recursive: true));
+  tearDown(() async => deleteTempDir(tempDir));
 
   /// Coffre : groupe « Sites » (entrée « GitHub ») + entrée « Banque » à la
   /// racine.

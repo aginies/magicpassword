@@ -6,6 +6,8 @@ import 'package:path/path.dart' as p;
 
 import 'package:magicpassword/state/vault_controller.dart';
 
+import 'support/temp_dir.dart';
+
 /// Tests des calculs de filtres du contrôleur : le filtre « Faibles » fait
 /// son calcul zxcvbn dans un isolate de fond (un gros coffre gelait le
 /// thread UI — zxcvbn coûte 0,2–0,8 ms par mot de passe, bien plus pour les
@@ -36,7 +38,7 @@ void main() {
     vaultPath = p.join(tempDir.path, 'vault.mpvault');
   });
 
-  tearDown(() async => tempDir.delete(recursive: true));
+  tearDown(() async => deleteTempDir(tempDir));
 
   Future<VaultController> makeVault() async {
     final vault = await VaultFile.create('master', config: _fastConfig);

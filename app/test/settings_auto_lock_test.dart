@@ -14,6 +14,8 @@ import 'package:magicpassword/state/vault_controller.dart';
 import 'package:magicpassword/sync/sync_service.dart';
 import 'package:magicpassword/ui/settings_screen.dart';
 
+import 'support/temp_dir.dart';
+
 /// Réglage « Auto-verrouillage » : la liste des délais va jusqu'à l'heure
 /// (1, 2, 5, 10, 30, 60 min, puis « Jamais » en dernier).
 final _fastConfig = const VaultConfig(kdfMemoryKiB: 16 * 1024);
@@ -86,7 +88,7 @@ void main() {
       );
     });
 
-    tearDown(() async => tempDir.delete(recursive: true));
+    tearDown(() async => deleteTempDir(tempDir));
 
     Future<void> pumpSettings(WidgetTester tester) async {
       // Écran haut : la tuile « Auto-verrouillage » est atteignable sans

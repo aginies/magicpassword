@@ -16,6 +16,8 @@ import 'package:magicpassword/sync/sync_service.dart';
 import 'package:magicpassword/ui/settings_screen.dart';
 import 'package:magicpassword/ui/text_scale.dart';
 
+import 'support/temp_dir.dart';
+
 /// Réglage « Taille du texte » (Apparence) : pas de 10 %, borné, persisté, et
 /// appliqué par-dessus la mise à l'échelle du système.
 const _fastConfig = VaultConfig(kdfMemoryKiB: 16 * 1024);
@@ -109,7 +111,7 @@ void main() {
       );
     });
 
-    tearDown(() async => tempDir.delete(recursive: true));
+    tearDown(() async => deleteTempDir(tempDir));
 
     Future<void> pumpApp(WidgetTester tester) async {
       await tester.pumpWidget(

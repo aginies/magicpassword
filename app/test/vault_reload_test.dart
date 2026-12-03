@@ -6,6 +6,8 @@ import 'package:path/path.dart' as p;
 
 import 'package:magicpassword/state/vault_controller.dart';
 
+import 'support/temp_dir.dart';
+
 /// Tests de [VaultController.reloadFromDisk] : le rechargement du coffre
 /// après remplacement externe du fichier (pull de synchro). C'est le cœur du
 /// correctif « le 2e appareil ne voit pas les mises à jour » : sans reload,
@@ -23,7 +25,7 @@ void main() {
     vaultPath = p.join(tempDir.path, 'vault.mpvault');
   });
 
-  tearDown(() async => tempDir.delete(recursive: true));
+  tearDown(() async => deleteTempDir(tempDir));
 
   Future<void> writeVault(String entryTitle, String password) async {
     final vault = await VaultFile.create(password, config: _fastConfig);

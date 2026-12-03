@@ -14,6 +14,7 @@ import 'package:magicpassword/sync/sync_credentials.dart';
 import 'package:magicpassword/sync/sync_service.dart';
 
 import 'fakes/fake_secret_store.dart';
+import 'support/temp_dir.dart';
 
 /// Tests du service de sync (serveur simulé, SharedPreferences mock, fichier
 /// temporaire).
@@ -116,7 +117,7 @@ void main() {
     prefs = await SharedPreferences.getInstance();
   });
 
-  tearDown(() async => tempDir.delete(recursive: true));
+  tearDown(() async => deleteTempDir(tempDir));
 
   test('connect (register) → état configuré', () async {
     final s = makeService();

@@ -15,6 +15,8 @@ import 'package:magicpassword/ui/csv_export.dart';
 import 'package:magicpassword/ui/csv_import.dart';
 import 'package:magicpassword/ui/import_screen.dart';
 
+import 'support/temp_dir.dart';
+
 /// Tests de l'import/export CSV : décodage, écriture du fichier, écran
 /// d'import (récapitulatif, sélection, écriture dans le coffre) et export du
 /// coffre.
@@ -56,7 +58,7 @@ void main() {
     });
 
     tearDown(() async {
-      await tempDir.delete(recursive: true);
+      await deleteTempDir(tempDir);
     });
 
     test('écrit le CSV à l’emplacement choisi, en UTF-8', () async {
@@ -107,7 +109,7 @@ void main() {
     });
 
     tearDown(() async {
-      await tempDir.delete(recursive: true);
+      await deleteTempDir(tempDir);
     });
 
     Widget screen({
@@ -274,7 +276,7 @@ void main() {
     });
 
     tearDown(() async {
-      await tempDir.delete(recursive: true);
+      await deleteTempDir(tempDir);
     });
 
     test('exporte TOUTES les entrées : racine, groupe, sans mot de passe',
@@ -385,7 +387,7 @@ void main() {
     });
 
     tearDown(() async {
-      await tempDir.delete(recursive: true);
+      await deleteTempDir(tempDir);
     });
 
     test('l’import d’une ligne passkey pose les attributs KPEX', () async {

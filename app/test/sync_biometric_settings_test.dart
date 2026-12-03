@@ -18,6 +18,7 @@ import 'package:magicpassword/ui/settings_screen.dart';
 
 import 'fakes/fake_biometric_backend.dart';
 import 'fakes/fake_secret_store.dart';
+import 'support/temp_dir.dart';
 
 /// Réglages : l'interrupteur « Reconnexion par biométrie » demande le mot de
 /// passe du compte **une fois** (keystore) et l'oublie quand on le désactive.
@@ -51,7 +52,7 @@ void main() {
       prefs: await SharedPreferences.getInstance(),
       credentials: SyncCredentials(store: store),
     );
-    addTearDown(() => tempDir.delete(recursive: true));
+    addTearDown(() => deleteTempDir(tempDir));
   });
 
   Future<void> pumpSettings(WidgetTester tester) async {

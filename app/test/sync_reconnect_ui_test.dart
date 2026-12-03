@@ -19,6 +19,7 @@ import 'package:magicpassword/ui/widgets/sync_status.dart';
 
 import 'fakes/fake_biometric_backend.dart';
 import 'fakes/fake_secret_store.dart';
+import 'support/temp_dir.dart';
 
 /// Barre supérieure : l'indicateur « Hors ligne » (session expirée) est
 /// cliquable et ouvre le dialogue de reconnexion — avec la biométrie quand elle
@@ -85,7 +86,7 @@ void main() {
     });
   });
 
-  tearDown(() async => tempDir.delete(recursive: true));
+  tearDown(() async => deleteTempDir(tempDir));
 
   Future<SyncService> pumpStatus(WidgetTester tester) async {
     final sync = SyncService(
