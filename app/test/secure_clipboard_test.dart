@@ -51,6 +51,44 @@ void main() {
     expect((await Clipboard.getData(Clipboard.kTextPlain))?.text, isEmpty);
   });
 
+  // Cas du partage par QR (`share_screen.dart`) : ce qui est copié n'est pas un
+  // mot de passe mais un payload base64 long. Il doit bénéficier du même
+  // effacement automatique (et non d'un `Clipboard.setData` direct).
+  test('long share payload is wiped too', () async {
+    final payload = 'AQID' * 400; // ~1,6 kio de base64, comme un QR scellé
+
+    await SecureClipboard.copySecret(
+      payload,
+      timeout: const Duration(milliseconds: 50),
+    );
+    expect((await Clipboard.getData(Clipboard.kTextPlain))?.text, payload);
+
+    await Future<void>.delayed(const Duration(milliseconds: 70));
+
+    expect((await Clipboard.getData(Clipboard.kTextPlain))?.text, isEmpty);
+  });
+
+  test('a second copy cancels the wipe of the first one', () async {
+    await SecureClipboard.copySecret(
+      'first-secret',
+      timeout: const Duration(milliseconds: 50),
+    );
+    await SecureClipboard.copySecret(
+      'second-secret',
+      timeout: const Duration(minutes: 5),
+    );
+
+    // Le minuteur du premier secret ne doit pas effacer le second.
+    await Future<void>.delayed(const Duration(milliseconds: 70));
+
+    expect(
+      (await Clipboard.getData(Clipboard.kTextPlain))?.text,
+      'second-secret',
+    );
+
+    await SecureClipboard.clearIfSecretPresent();
+  });
+
   test('timeout does not wipe clipboard if user copied something else', () async {
     await SecureClipboard.copySecret(
       'initial-secret',
