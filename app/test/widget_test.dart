@@ -1080,4 +1080,101 @@ void main() {
       expect(find.byType(Checkbox), findsNothing);
     });
   });
+
+  group('VaultScreen — onglet « Réutilisés » (regroupement)', () {
+    late VaultController vault;
+    late Directory tempDir;
+
+    setUp(() async {
+      tempDir = await Directory.systemTemp.createTemp('magicpassword-test');
+      final file = File(p.join(tempDir.path, 'test.mpvault'));
+      final created = await VaultFile.create('master', config: _fastConfig);
+      // Trois entrées au même mot de passe (dans le désordre alphabétique) et
+      // une entrée unique : seule la première doit former un groupe.
+      for (final title in ['GitHub', 'Banque', 'Zulu']) {
+        created.rootGroup.createEntry()
+          ..title = title
+          ..url = 'https://${title.toLowerCase()}.com'
+          ..password = 'mot-de-passe-partage';
+      }
+      created.rootGroup.createEntry()
+        ..title = 'Serveur'
+        ..url = 'https://srv.com'
+        ..password = 'mot-de-passe-unique';
+      await file.writeAsBytes(await created.save(), flush: true);
+      vault = VaultController(vaultPath: file.path);
+      await vault.unlock('master');
+    });
+
+    tearDown(() async {
+      await tempDir.delete(recursive: true);
+    });
+
+    Future<void> pumpVault(WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final sync = SyncService(vaultPath: vault.vaultPath, prefs: prefs);
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<VaultController>.value(value: vault),
+            ChangeNotifierProvider<SyncService>.value(value: sync),
+          ],
+          child: _app(const VaultScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    /// Position verticale du widget [finder] dans la liste.
+    double dy(WidgetTester tester, Finder finder) =>
+        tester.getTopLeft(finder).dy;
+
+    testWidgets('entrées au même mot de passe → un groupe, côte à côte', (
+      tester,
+    ) async {
+      await pumpVault(tester);
+      await tester.tap(find.text('Réutilisés (3)'));
+      await tester.pumpAndSettle();
+
+      expect(vault.filter, EntryFilter.reused);
+      // Un seul en-tête : le groupe de 3 (« Serveur » est unique, donc absent).
+      expect(
+        find.text('Mot de passe partagé par 3 entrées'),
+        findsOneWidget,
+      );
+      expect(find.byType(EntryTile), findsNWidgets(3));
+
+      // Membres adjacents et triés par titre, juste sous l'en-tête (et non
+      // dans l'ordre du coffre).
+      final header = find.text('Mot de passe partagé par 3 entrées');
+      expect(dy(tester, header), lessThan(dy(tester, find.text('Banque'))));
+      expect(
+        dy(tester, find.text('Banque')),
+        lessThan(dy(tester, find.text('GitHub'))),
+      );
+      expect(
+        dy(tester, find.text('GitHub')),
+        lessThan(dy(tester, find.text('Zulu'))),
+      );
+    });
+
+    testWidgets('une recherche qui isole un membre retire l’en-tête', (
+      tester,
+    ) async {
+      await pumpVault(tester);
+      await tester.tap(find.text('Réutilisés (3)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Mot de passe partagé par 3 entrées'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField).first, 'zulu');
+      await tester.pumpAndSettle();
+
+      // Un seul membre visible : plus de doublon à signaler, mais l'entrée
+      // reste listée.
+      expect(find.text('Mot de passe partagé par 3 entrées'), findsNothing);
+      expect(find.byType(EntryTile), findsOneWidget);
+      expect(find.text('Zulu'), findsOneWidget);
+    });
+  });
 }

@@ -15,6 +15,8 @@
   "filterReused": "Reused",
   "filterReusedCount": "Reused ({count})",
   "@filterReusedCount": { "placeholders": { "count": { "type": "int" } } },
+  "reusedGroup": "{count, plural, =1{Password shared by 1 entry} other{Password shared by {count} entries}}",
+  "@reusedGroup": { "placeholders": { "count": { "type": "int" } } },
   "filterTag": "Tag",
   "filterType": "Filter by type",
   "filterTypeAll": "All types",

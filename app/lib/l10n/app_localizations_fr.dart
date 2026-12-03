@@ -52,6 +52,17 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
+  String reusedGroup(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Mot de passe partagé par $count entrées',
+      one: 'Mot de passe partagé par 1 entrée',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get filterTag => 'Tag';
 
   @override

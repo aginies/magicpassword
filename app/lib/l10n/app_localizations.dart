@@ -169,6 +169,12 @@ abstract class AppLocalizations {
   /// **'Réutilisés ({count})'**
   String filterReusedCount(int count);
 
+  /// No description provided for @reusedGroup.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count, plural, =1{Mot de passe partagé par 1 entrée} other{Mot de passe partagé par {count} entrées}}'**
+  String reusedGroup(int count);
+
   /// No description provided for @filterTag.
   ///
   /// In fr, this message translates to:
