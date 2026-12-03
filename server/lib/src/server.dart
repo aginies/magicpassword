@@ -65,9 +65,14 @@ class RateLimiter {
 
 /// Sémaphore asynchrone pour borner les calculs Argon2 concurrents (64 Mo par calcul).
 class _AsyncSemaphore {
-  _AsyncSemaphore(this.maxPermits, {this.maxQueue = 16});
+  _AsyncSemaphore(this.maxPermits);
+
+  /// Longueur maximale de la file d'attente : au-delà, on répond 429 tout de
+  /// suite plutôt que de laisser des requêtes attendre des minutes (chaque
+  /// calcul Argon2 réserve 64 Mo).
+  static const int maxQueue = 16;
+
   final int maxPermits;
-  final int maxQueue;
   int _currentPermits = 0;
   final List<Completer<void>> _waiters = [];
 
