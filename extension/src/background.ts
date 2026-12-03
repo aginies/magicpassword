@@ -689,6 +689,16 @@ browser.runtime.onMessage.addListener(
 
           case 'GET_STATE': {
             const vault = await getVault();
+            // Content script : ne renvoie que l'état booléen (ouvert/fermé)
+            // sans le nom du coffre ni le nombre d'entrées (anti-fingerprinting
+            // et protection contre la fuite de métadonnées vers les pages web).
+            if (!fromExtensionPage) {
+              return {
+                open: !!vault,
+                name: '',
+                count: 0,
+              };
+            }
             return {
               open: !!vault,
               name: vault?.name ?? '',
@@ -724,8 +734,14 @@ browser.runtime.onMessage.addListener(
 
           case 'GET_ALL_ENTRIES': {
             // Action explicite de l'utilisateur (panneau : « Afficher toutes
-            // les entrées » ou recherche) : liste complète, et l'activité
-            // reporte le verrouillage.
+            // les entrées » ou recherche) dans la frame principale (frame 0)
+            // ou depuis une page d'extension (popup/fenêtre dédiée).
+            // Les sous-frames (iframes tierces, pub, widgets) sont formellement
+            // exclues pour éviter qu'une iframe compromise/tierce ne puisse
+            // siphonner la totalité du coffre.
+            if (!fromExtensionPage && (sender.frameId ?? 0) !== 0) {
+              return { entries: [], othersCount: 0 };
+            }
             const vault = await getVault();
             if (vault) await touchVault(vault);
             return { entries: vault?.entries ?? [], othersCount: 0 };

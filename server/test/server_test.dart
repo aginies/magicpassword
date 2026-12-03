@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:magicpassword_server/server.dart';
+import 'package:pointycastle/key_derivators/api.dart';
+import 'package:pointycastle/key_derivators/argon2.dart';
 import 'package:shelf/shelf.dart';
 import 'package:test/test.dart';
 
@@ -486,5 +488,38 @@ void main() {
     expect((await regAttempt('user2@x.com')).statusCode, 200);
     // 3rd attempt exceeds the limit
     expect((await regAttempt('user3@x.com')).statusCode, 429);
+  });
+
+  test('auth: verifyPassword accepte les hashs Argon2id et les hashs legacy Argon2d', () {
+    final auth = Auth();
+    final salt = auth.randomSalt();
+    final hashId = auth.hashPassword('test-pw', salt, type: Argon2Parameters.ARGON2_id);
+    final hashD = auth.hashPassword('test-pw', salt, type: Argon2Parameters.ARGON2_d);
+
+    expect(auth.verifyPassword('test-pw', salt, hashId), isTrue);
+    expect(auth.verifyPassword('test-pw', salt, hashD), isTrue);
+    expect(auth.verifyPassword('wrong-pw', salt, hashId), isFalse);
+    expect(auth.verifyPassword('wrong-pw', salt, hashD), isFalse);
+  });
+
+  test('login migre automatiquement un compte legacy Argon2d vers Argon2id', () async {
+    final auth = Auth();
+    final salt = auth.randomSalt();
+    final legacyHash = auth.hashPassword('secret', salt, type: Argon2Parameters.ARGON2_d);
+    db.createUser('legacy@x.com', legacyHash, salt, DateTime.now().millisecondsSinceEpoch);
+
+    // Vérifie que le hash initial est bien Argon2d
+    final userBefore = db.userByEmail('legacy@x.com')!;
+    expect(auth.verifyPasswordWithUpgradeCheck('secret', userBefore.$3, userBefore.$2).$2, isTrue);
+
+    // Connexion réussie
+    final r = await call('POST', 'api/login', body: {'email': 'legacy@x.com', 'password': 'secret'});
+    expect(r.statusCode, 200);
+
+    // Vérifie que le hash stocké a été automatiquement migré vers Argon2id (needsUpgrade == false)
+    final userAfter = db.userByEmail('legacy@x.com')!;
+    final check = auth.verifyPasswordWithUpgradeCheck('secret', userAfter.$3, userAfter.$2);
+    expect(check.$1, isTrue);
+    expect(check.$2, isFalse);
   });
 }

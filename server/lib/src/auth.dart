@@ -30,10 +30,11 @@ class Auth {
   /// Génère un sel aléatoire de [_saltLength] octets.
   Uint8List randomSalt() => _bytes(_saltLength);
 
-  /// Hache [password] avec Argon2d + [salt] (32 octets de sortie).
-  Uint8List hashPassword(String password, Uint8List salt) {
+  /// Hache [password] avec Argon2id + [salt] (32 octets de sortie, RFC 9106).
+  Uint8List hashPassword(String password, Uint8List salt,
+      {int type = Argon2Parameters.ARGON2_id}) {
     final params = Argon2Parameters(
-      Argon2Parameters.ARGON2_d,
+      type,
       salt,
       desiredKeyLength: _hashLength,
       iterations: _iterations,
@@ -46,9 +47,28 @@ class Auth {
   }
 
   /// Vérifie [password] contre [expectedHash] (comparaison constante en temps).
+  /// Tente d'abord Argon2id (défaut actuel), avec repli transparent sur
+  /// Argon2d pour la rétrocompatibilité des comptes créés antérieurement.
   bool verifyPassword(String password, Uint8List salt, Uint8List expectedHash) {
-    final actual = hashPassword(password, salt);
-    return _constantTimeEquals(actual, expectedHash);
+    final (valid, _) =
+        verifyPasswordWithUpgradeCheck(password, salt, expectedHash);
+    return valid;
+  }
+
+  /// Vérifie [password] et indique si le hash stocké provient de l'ancienne
+  /// variante Argon2d et doit être migré vers Argon2id.
+  (bool isValid, bool needsUpgrade) verifyPasswordWithUpgradeCheck(
+    String password,
+    Uint8List salt,
+    Uint8List expectedHash,
+  ) {
+    final actualId =
+        hashPassword(password, salt, type: Argon2Parameters.ARGON2_id);
+    if (_constantTimeEquals(actualId, expectedHash)) return (true, false);
+    final actualD =
+        hashPassword(password, salt, type: Argon2Parameters.ARGON2_d);
+    if (_constantTimeEquals(actualD, expectedHash)) return (true, true);
+    return (false, false);
   }
 
   /// Compare le jeton d'inscription fourni à l'attendu (comparaison
