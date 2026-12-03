@@ -13,16 +13,18 @@ import 'package:magicpassword/state/vault_controller.dart';
 /// compteur « Réutilisés » de la puce de filtre.
 const _fastConfig = VaultConfig(kdfMemoryKiB: 16 * 1024);
 
-/// Attend la fin du calcul zxcvbn en fond (lance le calcul si besoin via
-/// [VaultController.visibleEntries], puis poll [VaultController.isFiltering]).
+/// Attend la fin du calcul zxcvbn en fond, en interrogeant
+/// [VaultController.isFiltering].
+///
+/// Le calcul est déclenché par les mutations (`setFilter`, changement de
+/// données), plus par la lecture de [VaultController.visibleEntries] : le
+/// getter est pur.
 Future<void> waitForWeakMap(VaultController ctrl) async {
   for (var i = 0; i < 500; i++) {
-    ctrl.visibleEntries; // lance le calcul si la carte n'est pas prête
-    if (!ctrl.isFiltering) break;
+    if (!ctrl.isFiltering) return;
     await Future<void>.delayed(const Duration(milliseconds: 10));
   }
-  expect(ctrl.isFiltering, isFalse,
-      reason: 'le calcul zxcvbn en fond n’a pas terminé');
+  fail('le calcul zxcvbn en fond n’a pas terminé');
 }
 
 void main() {
@@ -84,8 +86,7 @@ void main() {
     expect(ctrl.visibleEntries.map((e) => e.title), ['Faible']);
   });
 
-  test('une mutation invalide la carte (recalcul au prochain besoin)',
-      () async {
+  test('une mutation invalide la carte et relance le calcul', () async {
     final ctrl = await makeVault();
     ctrl.setFilter(EntryFilter.weak);
     await waitForWeakMap(ctrl);
@@ -97,6 +98,27 @@ void main() {
     await ctrl.deleteEntry(weak);
     await waitForWeakMap(ctrl);
     expect(ctrl.visibleEntries, isEmpty);
+  });
+
+  test('les getters de liste ne déclenchent aucun calcul ni notification',
+      () async {
+    final ctrl = await makeVault();
+    ctrl.setFilter(EntryFilter.weak);
+    await waitForWeakMap(ctrl);
+
+    var notifications = 0;
+    ctrl.addListener(() => notifications++);
+
+    // Lectures répétées : aucune ne doit lancer d'isolate ni notifier (un
+    // getter lu pendant `build` ne doit pas produire d'effet de bord).
+    for (var i = 0; i < 10; i++) {
+      ctrl.visibleEntries;
+      ctrl.reusedGroups;
+      ctrl.reusedCount;
+      ctrl.isFiltering;
+    }
+    expect(notifications, 0);
+    expect(ctrl.isFiltering, isFalse);
   });
 
   group('compteur « réutilisés » (puce de filtre)', () {

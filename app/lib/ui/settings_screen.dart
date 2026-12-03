@@ -15,6 +15,7 @@ import '../sync/sync_service.dart';
 import 'csv_export.dart';
 import 'import_screen.dart';
 import 'trash_screen.dart';
+import 'vault_error_text.dart';
 import 'widgets/pqc_info.dart';
 
 /// Écran de réglages : apparence (thème, langue), sécurité (biométrie,
@@ -264,7 +265,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         }
                         ok = true;
                       } on Exception catch (e) {
-                        err = e.toString();
+                        // Erreur typée du coffre → phrase traduite ; sinon
+                        // message brut de l'exception.
+                        final vaultError = vault.error;
+                        err = vaultError != null
+                            ? vaultErrorText(l10n, vaultError)
+                            : e.toString();
                       }
                       if (ok) {
                         if (ctx.mounted) Navigator.pop(ctx);

@@ -988,4 +988,31 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get passwordChanged => 'Password changed';
+
+  @override
+  String get vaultErrorMissing => 'No vault found.';
+
+  @override
+  String get vaultErrorWrongPassword => 'Incorrect master password.';
+
+  @override
+  String get vaultErrorCorrupt => 'Corrupted vault.';
+
+  @override
+  String get vaultErrorCreateFailed => 'Vault creation failed.';
+
+  @override
+  String get vaultErrorOpenFailed => 'Vault opening failed.';
+
+  @override
+  String get vaultErrorSaveFailed => 'Vault saving failed.';
+
+  @override
+  String get vaultErrorChangePasswordFailed =>
+      'Changing the master password failed.';
+
+  @override
+  String vaultErrorWithDetail(String message, String detail) {
+    return '$message ($detail)';
+  }
 }

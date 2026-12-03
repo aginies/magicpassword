@@ -303,5 +303,21 @@
   "changePasswordHint": "Master-Passwort des Tresors ändern",
   "newPassword": "Neues Passwort",
   "confirmNewPassword": "Neues Passwort bestätigen",
-  "passwordChanged": "Passwort geändert"
+
+  "passwordChanged": "Passwort geändert",
+
+  "vaultErrorMissing": "Kein Tresor gefunden.",
+  "vaultErrorWrongPassword": "Falsches Master-Passwort.",
+  "vaultErrorCorrupt": "Beschädigter Tresor.",
+  "vaultErrorCreateFailed": "Der Tresor konnte nicht erstellt werden.",
+  "vaultErrorOpenFailed": "Der Tresor konnte nicht geöffnet werden.",
+  "vaultErrorSaveFailed": "Der Tresor konnte nicht gespeichert werden.",
+  "vaultErrorChangePasswordFailed": "Das Master-Passwort konnte nicht geändert werden.",
+  "vaultErrorWithDetail": "{message} ({detail})",
+  "@vaultErrorWithDetail": {
+    "placeholders": {
+      "message": { "type": "String" },
+      "detail": { "type": "String" }
+    }
+  }
 }

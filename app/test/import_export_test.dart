@@ -300,12 +300,12 @@ void main() {
       // Entrée sans mot de passe (carte) → exportée quand même, champs dans la
       // colonne note.
       await vault.addEntry(
-        EntryDraft(
-          title: 'CB',
-          entryType: EntryType.card.name,
-          cardNumber: '4111111111111111',
-          cardExpirationDate: '12/29',
-        ),
+        EntryDraft.fromFields({
+          EntryField.title: 'CB',
+          EntryField.entryType: EntryType.card.name,
+          EntryField.cardNumber: '4111111111111111',
+          EntryField.cardExpirationDate: '12/29',
+        }),
       );
 
       final csv = vault.exportCsv();
@@ -354,14 +354,13 @@ void main() {
 
     test('reporter OTP et champs personnalisés dans la note', () async {
       await vault.addEntry(
-        EntryDraft(
-          title: 'Totp',
-          url: 'https://totp.example',
-          username: 'alice',
-          password: 'pw',
-          otpAuth: 'otpauth://totp/x?secret=ABC',
-          customFields: {'série': '42'},
-        ),
+        EntryDraft.fromFields({
+          EntryField.title: 'Totp',
+          EntryField.url: 'https://totp.example',
+          EntryField.username: 'alice',
+          EntryField.password: 'pw',
+          EntryField.otpAuth: 'otpauth://totp/x?secret=ABC',
+        })..customFields = {'série': '42'},
       );
       final csv = vault.exportCsv();
       expect(csv, contains('otpauth: otpauth://totp/x?secret=ABC'));
@@ -465,7 +464,7 @@ void main() {
       // depuis l'entrée, un champ est modifié, les champs personnalisés sont
       // resynchronisés.
       final draft = EntryDraft.fromEntry(e);
-      draft.notes = 'modifié';
+      draft[EntryField.notes] = 'modifié';
       draft.customFields = {'Autre': 'valeur'};
       await vault.updateEntry(e, draft);
 

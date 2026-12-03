@@ -1003,4 +1003,31 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get passwordChanged => 'Mot de passe modifié';
+
+  @override
+  String get vaultErrorMissing => 'Aucun coffre trouvé.';
+
+  @override
+  String get vaultErrorWrongPassword => 'Mot de passe incorrect.';
+
+  @override
+  String get vaultErrorCorrupt => 'Coffre corrompu.';
+
+  @override
+  String get vaultErrorCreateFailed => 'Échec de la création du coffre.';
+
+  @override
+  String get vaultErrorOpenFailed => 'Échec de l’ouverture du coffre.';
+
+  @override
+  String get vaultErrorSaveFailed => 'Échec de la sauvegarde du coffre.';
+
+  @override
+  String get vaultErrorChangePasswordFailed =>
+      'Échec du changement de mot de passe.';
+
+  @override
+  String vaultErrorWithDetail(String message, String detail) {
+    return '$message ($detail)';
+  }
 }

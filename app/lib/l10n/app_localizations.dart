@@ -1794,6 +1794,54 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Mot de passe modifié'**
   String get passwordChanged;
+
+  /// No description provided for @vaultErrorMissing.
+  ///
+  /// In fr, this message translates to:
+  /// **'Aucun coffre trouvé.'**
+  String get vaultErrorMissing;
+
+  /// No description provided for @vaultErrorWrongPassword.
+  ///
+  /// In fr, this message translates to:
+  /// **'Mot de passe incorrect.'**
+  String get vaultErrorWrongPassword;
+
+  /// No description provided for @vaultErrorCorrupt.
+  ///
+  /// In fr, this message translates to:
+  /// **'Coffre corrompu.'**
+  String get vaultErrorCorrupt;
+
+  /// No description provided for @vaultErrorCreateFailed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Échec de la création du coffre.'**
+  String get vaultErrorCreateFailed;
+
+  /// No description provided for @vaultErrorOpenFailed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Échec de l’ouverture du coffre.'**
+  String get vaultErrorOpenFailed;
+
+  /// No description provided for @vaultErrorSaveFailed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Échec de la sauvegarde du coffre.'**
+  String get vaultErrorSaveFailed;
+
+  /// No description provided for @vaultErrorChangePasswordFailed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Échec du changement de mot de passe.'**
+  String get vaultErrorChangePasswordFailed;
+
+  /// No description provided for @vaultErrorWithDetail.
+  ///
+  /// In fr, this message translates to:
+  /// **'{message} ({detail})'**
+  String vaultErrorWithDetail(String message, String detail);
 }
 
 class _AppLocalizationsDelegate
