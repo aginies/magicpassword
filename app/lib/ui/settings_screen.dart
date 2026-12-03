@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../l10n/app_localizations.dart';
 import '../platform/biometric_backend.dart';
 import '../platform/biometric_factory.dart';
+import '../state/group_controller.dart';
 import '../state/settings.dart';
 import '../state/vault_controller.dart';
 import '../sync/sync_client.dart' show SyncException, isAllowedServerUrl;
@@ -195,7 +196,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
       ListTile(
         leading: const Icon(Icons.link_off),
         title: Text(l10n.syncDisconnect),
-        onTap: () => sync.disconnect(),
+        onTap: () {
+          sync.disconnect();
+          context.read<GroupController>().clear();
+        },
       ),
     ];
   }
@@ -592,6 +596,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     // Suppression réussie : la config est effacée, le UI repasse en « Connecter ».
     if (confirmed == true && context.mounted) {
+      context.read<GroupController>().clear();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(l10n.syncAccountDeleted)),
       );

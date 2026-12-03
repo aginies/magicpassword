@@ -5,6 +5,7 @@ import 'l10n/app_localizations.dart';
 import 'l10n/delegates.dart';
 import 'lock/auto_lock.dart';
 import 'platform/secure_clipboard.dart';
+import 'state/group_controller.dart';
 import 'state/settings.dart';
 import 'state/vault_controller.dart';
 import 'ui/about_screen.dart';
@@ -133,6 +134,7 @@ class _UnlockedShellState extends State<UnlockedShell> {
       enabled: !settings.autoLockNever,
       onLock: () {
         vault.lock();
+        context.read<GroupController>().lock();
         SecureClipboard.clearIfSecretPresent();
       },
       // Sous-navigateur dédié au coffre déverrouillé : les routes poussées
