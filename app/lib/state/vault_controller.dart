@@ -77,6 +77,11 @@ class VaultController extends ChangeNotifier {
   // « Réutilisés ») : mémoïsé, invalidé avec les données.
   int? _reusedCount;
 
+  // Groupes d'entrées partageant le même mot de passe (onglet « Réutilisés ») :
+  // mémoïsés avec la liste visible, car le calcul hache tous les mots de passe.
+  List<List<Entry>>? _reusedGroupsCache;
+  String? _reusedGroupsKey;
+
   // -----------------------------------------------------------------
   // Accès
   // -----------------------------------------------------------------
@@ -224,6 +229,8 @@ class VaultController extends ChangeNotifier {
   void _invalidateListCache() {
     _listCache = null;
     _listCacheKey = null;
+    _reusedGroupsCache = null;
+    _reusedGroupsKey = null;
   }
 
   /// Invalide les caches après un changement de données : liste visible,
@@ -251,6 +258,52 @@ class VaultController extends ChangeNotifier {
     }
     _reusedCount = count;
     return count;
+  }
+
+  /// Groupes d'entrées partageant exactement le même mot de passe, pour
+  /// l'onglet « Réutilisés » : les entrées identiques sont rendues côte à
+  /// côte sous un en-tête, au lieu d'être dispersées dans la liste.
+  ///
+  /// Restreint à la liste visible (recherche / type / tag appliqués) et
+  /// **exhaustif** : l'union des groupes est exactement [visibleEntries]. Un
+  /// groupe peut donc se réduire à une seule entrée quand un filtre écarte
+  /// les autres membres — l'UI n'affiche alors pas d'en-tête (ce n'est plus
+  /// un doublon dans la vue). Groupes triés par taille décroissante puis par
+  /// titre ; membres triés par titre puis utilisateur.
+  ///
+  /// Mémoïsé avec la liste visible : le calcul hache tous les mots de passe.
+  List<List<Entry>> get reusedGroups {
+    if (!isUnlocked || _filter != EntryFilter.reused) return const [];
+    final visible = visibleEntries;
+    if (visible.isEmpty) return const [];
+    final key = _listCacheKey;
+    final cached = _reusedGroupsCache;
+    if (cached != null && key != null && _reusedGroupsKey == key) {
+      return cached;
+    }
+    final visibleSet = visible.toSet();
+    final groups = <List<Entry>>[];
+    for (final group in _vault!.duplicatePasswords()) {
+      final kept = group.where(visibleSet.contains).toList();
+      if (kept.isEmpty) continue;
+      kept.sort(_compareReusedEntries);
+      groups.add(kept);
+    }
+    groups.sort((a, b) {
+      final bySize = b.length.compareTo(a.length);
+      if (bySize != 0) return bySize;
+      return _compareReusedEntries(a.first, b.first);
+    });
+    _reusedGroupsCache = groups;
+    _reusedGroupsKey = key;
+    return groups;
+  }
+
+  /// Ordre stable dans un groupe : titre, puis utilisateur (casse ignorée).
+  static int _compareReusedEntries(Entry a, Entry b) {
+    final byTitle = a.title.toLowerCase().compareTo(b.title.toLowerCase());
+    if (byTitle != 0) return byTitle;
+    return a.username.toLowerCase().compareTo(b.username.toLowerCase());
   }
 
   /// Favoris (pour la rangée épinglée).
