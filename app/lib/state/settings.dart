@@ -104,7 +104,8 @@ class Settings extends ChangeNotifier {
   Duration get autoLockDuration => Duration(minutes: _autoLockMinutes);
 
   /// Options proposées pour l'auto-verrouillage (minutes).
-  static const List<int> autoLockOptions = [1, 2, 5, 10, 0];
+  /// Options proposées pour l'auto-verrouillage (minutes). 0 = jamais.
+  static const List<int> autoLockOptions = [1, 2, 5, 10, 30, 60, 0];
 
   /// 0 = jamais.
   bool get autoLockNever => _autoLockMinutes == 0;
@@ -124,6 +125,10 @@ class Settings extends ChangeNotifier {
   }
 
   set autoLockMinutes(int value) {
+    // Seules les options proposées sont acceptées : une valeur hors liste
+    // ferait lever une assertion au `DropdownButton` des réglages (« no item
+    // with value »). Les prefs sont nettoyées au chargement de leur côté.
+    if (!autoLockOptions.contains(value)) return;
     if (_autoLockMinutes == value) return;
     _autoLockMinutes = value;
     _prefs.setInt(_kAutoLockMin, value);
@@ -183,7 +188,11 @@ class Settings extends ChangeNotifier {
     }
     _prefs.remove(_kAmoled);
     _biometricEnabled = _prefs.getBool(_kBiometric) ?? false;
-    _autoLockMinutes = _prefs.getInt(_kAutoLockMin) ?? 2;
+    // Valeur hors liste (réglage d'une version future ou prefs corrompues) :
+    // le `DropdownButton` du réglage exigerait une entrée existante, on
+    // retombe sur le défaut plutôt que de planter à l'ouverture des réglages.
+    final autoLock = _prefs.getInt(_kAutoLockMin) ?? 2;
+    _autoLockMinutes = autoLockOptions.contains(autoLock) ? autoLock : 2;
     final lang = _prefs.getString(_kLocale);
     _locale = (lang == null || lang.isEmpty) ? null : Locale(lang);
     // Valeur inconnue ou corrompue (réglage d'une version future) : on
