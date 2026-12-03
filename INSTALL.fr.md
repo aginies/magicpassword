@@ -149,7 +149,25 @@ Paquets store :
 ```sh
 npm run package:chrome   # → dist-artifacts/magicpassword-<ver>-chrome.zip
 npm run package:firefox  # → dist-artifacts/magicpassword-<ver>-firefox.xpi
+npm run package:source   # → dist-artifacts/magicpassword-<ver>-extension-source.tar.gz
+npm run package          # les trois
 ```
+
+Depuis la racine du dépôt, les mêmes paquets s'obtiennent avec une cible
+chacune :
+
+```sh
+./build.sh extension         # dist/ + .zip Chrome + .xpi Firefox + archive source
+./build.sh chrome            # .zip Chrome seul
+./build.sh firefox           # .xpi Firefox seul
+./build.sh extension-source  # archive source propre seule
+```
+
+L'archive source est le fichier à remettre à un store qui relit le code
+(addons.mozilla.org, par exemple) : le paquet livré est minifié, donc illisible.
+Elle contient les sources, le lockfile et un `SOURCE.txt` avec la recette de
+reconstruction (`npm ci && npm run build:chrome`) — sans `node_modules/` ni
+`dist/`.
 
 ### Utiliser l'extension
 

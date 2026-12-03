@@ -142,7 +142,23 @@ Store packages:
 ```sh
 npm run package:chrome   # → dist-artifacts/magicpassword-<ver>-chrome.zip
 npm run package:firefox  # → dist-artifacts/magicpassword-<ver>-firefox.xpi
+npm run package:source   # → dist-artifacts/magicpassword-<ver>-extension-source.tar.gz
+npm run package          # all three
 ```
+
+From the repository root the same three packages are one target each:
+
+```sh
+./build.sh extension         # dist/ + Chrome .zip + Firefox .xpi + source tarball
+./build.sh chrome            # Chrome .zip only
+./build.sh firefox           # Firefox .xpi only
+./build.sh extension-source  # clean source tarball only
+```
+
+The source tarball is the archive to hand to a store that reviews code
+(addons.mozilla.org, for one): the shipped bundle is minified, so it cannot be
+read. It carries the sources, the lockfile and a `SOURCE.txt` with the rebuild
+recipe (`npm ci && npm run build:chrome`) — no `node_modules/`, no `dist/`.
 
 ### Using the extension
 

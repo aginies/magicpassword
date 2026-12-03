@@ -10,8 +10,14 @@
 # Usage :
 #   ./build.sh                  # l'app sur les trois plateformes
 #   ./build.sh all              # TOUT : app + serveur + extension
-#   ./build.sh web              # une cible (web | linux | android | server | extension | deploy)
+#   ./build.sh web              # une cible : web | linux | android | server |
+#                               #   extension | chrome | firefox |
+#                               #   extension-source | deploy
 #   ./build.sh linux android    # plusieurs cibles
+#   ./build.sh extension        # extension : dist + .zip Chrome + .xpi Firefox + sources
+#   ./build.sh chrome           # paquet Chrome seul   → dist-artifacts/…-chrome.zip
+#   ./build.sh firefox          # paquet Firefox seul  → dist-artifacts/…-firefox.xpi
+#   ./build.sh extension-source # archive source propre → …-extension-source.tar.gz
 #   ./build.sh deploy           # APK release + installe sur smartphone (adb)
 #   ./build.sh run server       # lance le serveur de sync (port 8888)
 #   ./build.sh run app          # lance l'application Flutter
@@ -36,7 +42,9 @@ EXT_DIR="${ROOT_DIR}/extension"
 # Sous-commandes : help / run (traitées avant tout build)
 # ---------------------------------------------------------------------------
 if [ "${1:-}" = "help" ] || [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
-  sed -n '2,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  # Tout le bloc de commentaires d'en-tête : aucun numéro de ligne à
+  # maintenir quand l'aide s'allonge (le prochain `set` la termine).
+  awk 'NR > 1 && /^set / { exit } NR > 1 { sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}"
   exit 0
 fi
 
@@ -99,9 +107,9 @@ fi
 # Validation des cibles.
 for t in "${targets[@]}"; do
   case "${t}" in
-    web|linux|android|server|extension|deploy) : ;;
+    web|linux|android|server|extension|chrome|firefox|extension-source|deploy) : ;;
     *)
-      echo "erreur : cible inconnue « $t » (valeurs : web linux android server extension deploy all)" >&2
+      echo "erreur : cible inconnue « $t » (valeurs : web linux android server extension chrome firefox extension-source deploy all)" >&2
       exit 2
       ;;
   esac
@@ -323,28 +331,107 @@ build_server() {
 }
 
 # ---------------------------------------------------------------------------
-# Build extension (dist + paquets Chrome / Firefox)
+# Extension : prérequis communs + derniers artefacts produits
 # ---------------------------------------------------------------------------
-build_extension() {
+ext_prepare() {
+  # ext_prepare — node/npm, plus `npm ci` seulement si node_modules est absent.
+  # Un `npm ci` systématique rendrait « ./build.sh chrome firefox » deux fois
+  # plus lent qu'utile ; `npm run build` régénère de toute façon le bundle.
   require node "node introuvable (requis pour l'extension)"
   require npm "npm introuvable (requis pour l'extension)"
-  log "Build EXTENSION (dist + paquets)"
+  if [ ! -d "${EXT_DIR}/node_modules" ]; then
+    log "Installation des dépendances de l'extension (npm ci)"
+    ( cd "${EXT_DIR}" && npm ci --no-audit --no-fund >/dev/null )
+    ok "dépendances installées"
+  fi
+}
+
+ext_artifact() {
+  # ext_artifact <motif> — artefact le plus récent correspondant (vide si aucun).
+  # Le motif est volontairement non quoté (c'est un glob) et `ls -t` donne le
+  # dernier produit : deux cibles enchaînées (chrome puis firefox) gardent leurs
+  # sorties distinctes.
+  # shellcheck disable=SC2012,SC2086
+  ls -t "${EXT_DIR}"/dist-artifacts/$1 2>/dev/null | head -1 || true
+}
+
+# ---------------------------------------------------------------------------
+# Build extension : dist + paquets Chrome/Firefox + archive source
+# ---------------------------------------------------------------------------
+build_extension() {
+  ext_prepare
+  log "Build EXTENSION (dist + paquets Chrome/Firefox + archive source)"
   (
     cd "${EXT_DIR}"
-    npm ci --no-audit --no-fund
     npm run build
     npm run package
   )
-  local zip xpi
-  zip="$(ls "${EXT_DIR}"/dist-artifacts/*-chrome.zip 2>/dev/null | head -1 || true)"
-  xpi="$(ls "${EXT_DIR}"/dist-artifacts/*-firefox.xpi 2>/dev/null | head -1 || true)"
-  if [ -d "${EXT_DIR}/dist" ] && [ -n "${zip}" ] && [ -n "${xpi}" ]; then
+  local zip xpi tgz
+  zip="$(ext_artifact '*-chrome.zip')"
+  xpi="$(ext_artifact '*-firefox.xpi')"
+  tgz="$(ext_artifact '*-extension-source.tar.gz')"
+  if [ -d "${EXT_DIR}/dist" ] && [ -n "${zip}" ] && [ -n "${xpi}" ] && [ -n "${tgz}" ]; then
     ok "extension dist → ${EXT_DIR}/dist/"
     ok "extension chrome → ${zip}"
     ok "extension firefox → ${xpi}"
+    ok "extension sources → ${tgz}"
     built[extension]="${EXT_DIR}/dist/"
   else
     fail "build extension : artefacts introuvables"
+    return 1
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# Paquet Chrome seul (.zip)
+# ---------------------------------------------------------------------------
+build_extension_chrome() {
+  ext_prepare
+  log "Paquet EXTENSION — Chrome (zip, mode production)"
+  ( cd "${EXT_DIR}" && npm run package:chrome )
+  local zip
+  zip="$(ext_artifact '*-chrome.zip')"
+  if [ -n "${zip}" ]; then
+    ok "chrome → ${zip}  (à déposer sur le Chrome Web Store)"
+    built[chrome]="${zip}"
+  else
+    fail "paquet Chrome : archive introuvable"
+    return 1
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# Paquet Firefox seul (.xpi)
+# ---------------------------------------------------------------------------
+build_extension_firefox() {
+  ext_prepare
+  log "Paquet EXTENSION — Firefox (xpi, mode production)"
+  ( cd "${EXT_DIR}" && npm run package:firefox )
+  local xpi
+  xpi="$(ext_artifact '*-firefox.xpi')"
+  if [ -n "${xpi}" ]; then
+    ok "firefox → ${xpi}  (à déposer sur addons.mozilla.org)"
+    built[firefox]="${xpi}"
+  else
+    fail "paquet Firefox : xpi introuvable"
+    return 1
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# Archive source propre (.tar.gz) : à joindre à une publication / revue AMO
+# ---------------------------------------------------------------------------
+build_extension_source() {
+  ext_prepare
+  log "Archive SOURCE de l'extension (tar.gz propre, sans node_modules/dist)"
+  ( cd "${EXT_DIR}" && npm run package:source )
+  local tgz
+  tgz="$(ext_artifact '*-extension-source.tar.gz')"
+  if [ -n "${tgz}" ]; then
+    ok "sources → ${tgz}"
+    built[extension-source]="${tgz}"
+  else
+    fail "archive source : tarball introuvable"
     return 1
   fi
 }
@@ -355,12 +442,15 @@ build_extension() {
 status=0
 for t in "${targets[@]}"; do
   case "${t}" in
-    web)        build_web        || status=1 ;;
-    linux)      build_linux      || status=1 ;;
-    android)    build_android    || status=1 ;;
-    deploy)     build_deploy     || status=1 ;;
-    server)     build_server     || status=1 ;;
-    extension)  build_extension  || status=1 ;;
+    web)              build_web               || status=1 ;;
+    linux)            build_linux             || status=1 ;;
+    android)          build_android           || status=1 ;;
+    deploy)           build_deploy            || status=1 ;;
+    server)           build_server            || status=1 ;;
+    extension)        build_extension         || status=1 ;;
+    chrome)           build_extension_chrome  || status=1 ;;
+    firefox)          build_extension_firefox || status=1 ;;
+    extension-source) build_extension_source  || status=1 ;;
   esac
 done
 
@@ -370,7 +460,7 @@ done
 log "Résumé"
 if [ "${status}" -eq 0 ]; then
   for t in "${targets[@]}"; do
-    printf '    \033[1;32m✓\033[0m %-10s %s\n' "${t}" "${built[$t]:-}"
+    printf '    \033[1;32m✓\033[0m %-16s %s\n' "${t}" "${built[$t]:-}"
   done
   ok "tous les builds demandés ont réussi"
 else
