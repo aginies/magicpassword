@@ -9,7 +9,7 @@ import '../platform/biometric_backend.dart';
 import '../platform/biometric_factory.dart';
 import '../state/settings.dart';
 import '../state/vault_controller.dart';
-import '../sync/sync_client.dart' show SyncException;
+import '../sync/sync_client.dart' show SyncException, isAllowedServerUrl;
 import '../sync/sync_format.dart';
 import '../sync/sync_service.dart';
 import 'csv_export.dart';
@@ -731,7 +731,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         BiometricAvailability.unavailable,
                 onChanged: _biometricAvailability !=
                         BiometricAvailability.unavailable
-                    ? (v) => settings.biometricEnabled = v
+                    ? (v) async {
+                        settings.biometricEnabled = v;
+                        if (!v) {
+                          await _storage.delete(key: 'master_password');
+                        } else {
+                          final pw = context.read<VaultController>().masterPassword;
+                          if (pw != null) {
+                            await _storage.write(key: 'master_password', value: pw);
+                          }
+                        }
+                      }
                     : null,
               ),
               ListTile(
@@ -984,6 +994,11 @@ class _ConnectDialogState extends State<_ConnectDialog> {
     if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
       _checkedUrl = trimmed;
       setState(() => _serverStatus = _ServerStatus.unknown);
+      return;
+    }
+    if (!isAllowedServerUrl(trimmed)) {
+      _checkedUrl = trimmed;
+      setState(() => _serverStatus = _ServerStatus.fail);
       return;
     }
     if (trimmed == _checkedUrl && _serverStatus != _ServerStatus.checking) {

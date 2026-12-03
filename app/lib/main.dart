@@ -31,29 +31,17 @@ Future<void> main() async {
   vault.onSaved = sync.pushAfterSave;
 
   // Un pull a remplacé le fichier local par un coffre serveur plus récent :
-  // si le coffre est déverrouillé, le recharger — d'abord avec le mot de passe
-  // maître retenu en mémoire (transparent, aucun re-verrouillage), sinon avec
-  // celui du stockage sécurisé (biométrie), et en dernier recours
-  // reverrouiller (le prochain déverrouillage lira le nouveau fichier). Sans
-  // ça, l'UI resterait sur les anciennes entrées et le prochain save
-  // écraserait les données tirées du serveur.
+  // si le coffre est déverrouillé, le recharger avec le mot de passe maître
+  // retenu en mémoire (transparent, aucun re-verrouillage). Si le rechargement
+  // échoue (mot de passe changé à distance sur un autre appareil), reverrouiller
+  // immédiatement pour forcer la réauthentification de l'utilisateur.
   sync.onLocalReplaced = () async {
     if (!vault.isUnlocked) return;
     try {
       if (await vault.reloadAfterExternalChange()) return;
     } catch (_) {
       // Nouveau fichier chiffré avec un autre mot de passe maître (changé sur
-      // un autre appareil) : on tombe aux replis, puis au re-verrouillage.
-    }
-    String? stored;
-    try {
-      stored = await const FlutterSecureStorage().read(key: 'master_password');
-    } catch (_) {}
-    if (stored != null && stored.isNotEmpty) {
-      try {
-        await vault.reloadFromDisk(stored);
-        return;
-      } catch (_) {}
+      // un autre appareil) : re-verrouillage immédiat.
     }
     vault.lock();
   };

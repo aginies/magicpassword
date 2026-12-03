@@ -215,6 +215,18 @@ void main() {
       expect(stillOld.rootGroup.entries.length, 2);
     });
 
+    test('le sel KDF est renouvelé lors du changement de mot de passe', () async {
+      final vault = await VaultFile.open(vaultBytes, 'correct horse battery staple');
+      final oldSalt = Uint8List.fromList(vault.envelope.outerSalt);
+      await vault.changePassword('nouveau mot de passe');
+      expect(vault.envelope.outerSalt, isNot(equals(oldSalt)));
+
+      final bytes = await vault.save();
+      final reopened = await VaultFile.open(bytes, 'nouveau mot de passe');
+      expect(reopened.envelope.outerSalt, equals(vault.envelope.outerSalt));
+      expect(reopened.envelope.outerSalt, isNot(equals(oldSalt)));
+    });
+
     test('le coffre verrouillé refuse changePassword', () async {
       final vault = await VaultFile.open(vaultBytes, 'correct horse battery staple');
       vault.lock();

@@ -79,6 +79,21 @@ class SyncNetworkException extends SyncException {
   SyncNetworkException(String message) : super(message, null);
 }
 
+/// URL de serveur acceptable : **https obligatoire** — le mot de passe serveur
+/// et le jeton Bearer transitent dans les requêtes ; en http ils seraient
+/// lisibles sur le réseau en clair. `http` n'est toléré que sur localhost (dev/tests).
+bool isAllowedServerUrl(String url) {
+  final trimmed = url.trim();
+  final uri = Uri.tryParse(trimmed);
+  if (uri == null || !uri.hasScheme || uri.host.isEmpty) return false;
+  if (uri.scheme == 'https') return true;
+  if (uri.scheme == 'http') {
+    final host = uri.host.toLowerCase();
+    return host == 'localhost' || host == '127.0.0.1' || host == '::1';
+  }
+  return false;
+}
+
 /// Client HTTP du serveur de synchronisation.
 ///
 /// Ne fait que parler à l'API (register/login/push/pull). L'orchestration
@@ -91,9 +106,15 @@ class SyncClient {
   final String serverUrl;
   final http.Client _http;
 
-  static String _normalize(String url) => url.endsWith('/')
-      ? url.substring(0, url.length - 1)
-      : url;
+  static String _normalize(String url) {
+    final trimmed = url.trim().replaceFirst(RegExp(r'/+$'), '');
+    if (!isAllowedServerUrl(trimmed)) {
+      throw SyncException(
+        'URL de serveur refusée : https:// requis (http:// toléré uniquement sur localhost)',
+      );
+    }
+    return trimmed;
+  }
 
   Uri _uri(String path) => Uri.parse('$serverUrl/$path');
 

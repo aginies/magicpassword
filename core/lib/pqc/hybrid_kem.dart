@@ -58,6 +58,9 @@ class HybridKem {
     final (ctKem, k1) = _kem.encapsulate(ek);
     final (xsk, epk) = X25519.generateKeyPair();
     final k2 = X25519.scalarMult(xsk, xpk);
+    if (X25519.isAllZero(k2)) {
+      throw ArgumentError('invalid X25519 public key: all-zero shared secret (RFC 7748)');
+    }
     final ss = _derive(k1, k2, epk);
 
     final ct = Uint8List(ciphertextLen)
@@ -68,9 +71,9 @@ class HybridKem {
 
   /// Décapsule [ct] avec [sk] : renvoie le `sharedSecret`.
   ///
-  /// Ciphertext altéré → secret différent (rejet implicite FO), jamais
-  /// d'exception : le détecteur de tamponnement est la comparaison de la
-  /// clé dérivée en aval (AES-GCM).
+  /// Ciphertext altéré → secret différent (rejet implicite FO) ou
+  /// [FormatException] si le point éphémère X25519 est de petit ordre
+  /// (secret partagé nul, RFC 7748 §6).
   static Uint8List decapsulate(Uint8List sk, Uint8List ct) {
     _checkLength(sk, secretKeyLen, 'sk');
     _checkLength(ct, ciphertextLen, 'ct');
@@ -81,6 +84,9 @@ class HybridKem {
 
     final k1 = _kem.decapsulate(dk, ctKem);
     final k2 = X25519.scalarMult(xsk, epk);
+    if (X25519.isAllZero(k2)) {
+      throw FormatException('invalid X25519 ephemeral point: all-zero shared secret (RFC 7748)');
+    }
     return _derive(k1, k2, epk);
   }
 

@@ -6,6 +6,7 @@ import 'package:magicpassword_core/magicpassword_core.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/app_localizations.dart';
+import '../platform/secure_clipboard.dart';
 import '../state/vault_controller.dart';
 import 'entry_edit_screen.dart';
 import 'open_url.dart';
@@ -29,7 +30,7 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
   bool _showPassword = false;
 
   Future<void> _copy(String value, String label) async {
-    await Clipboard.setData(ClipboardData(text: value));
+    await SecureClipboard.copySecret(value);
     if (mounted) {
       final l10n = AppLocalizations.of(context);
       ScaffoldMessenger.of(context).showSnackBar(
