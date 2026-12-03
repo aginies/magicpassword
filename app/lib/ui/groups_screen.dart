@@ -49,7 +49,25 @@ class _GroupsScreenState extends State<GroupsScreen> {
   @override
   void didUpdateWidget(GroupsScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.active && !oldWidget.active) _refresh();
+    if (widget.active && !oldWidget.active) {
+      // Pas d'appel direct : `refresh()` notifie le contrôleur, et un
+      // `markNeedsBuild` pendant la construction d'un widget est refusé par
+      // `provider` (« setState() called during build »). On attend la fin de
+      // la frame — l'écran est alors visible.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _refresh();
+      });
+    }
+  }
+
+  /// Redessine la liste après une mutation (création, adhésion, sortie).
+  ///
+  /// Le [GroupController] a déjà remplacé sa liste : ce `setState` garantit le
+  /// redessin sans dépendre du moment où sa notification arrive (reportée à la
+  /// fin de la frame si elle tombe pendant une construction), et efface une
+  /// éventuelle erreur de transport devenue caduque.
+  void _redraw() {
+    if (mounted) setState(() => _error = null);
   }
 
   Future<void> _refresh() async {
@@ -79,6 +97,7 @@ class _GroupsScreenState extends State<GroupsScreen> {
     if (name == null || !mounted) return;
     try {
       final id = await groups.createGroup(name);
+      _redraw();
       messenger.showSnackBar(SnackBar(content: Text(l10n.groupCreated(name))));
       // Le créateur est propriétaire de la clé : le QR s'affiche tout de
       // suite (c'est l'étape suivante — inviter), jamais une demande de scan.
@@ -100,6 +119,7 @@ class _GroupsScreenState extends State<GroupsScreen> {
     if (code == null || !mounted) return;
     try {
       await groups.join(code);
+      _redraw();
       messenger.showSnackBar(SnackBar(content: Text(l10n.groupJoined)));
     } on GroupException catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(groupErrorText(l10n, e))));
@@ -148,6 +168,7 @@ class _GroupsScreenState extends State<GroupsScreen> {
     if (confirmed != true) return;
     try {
       await groups.leave(group.id);
+      _redraw();
     } on GroupException catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(groupErrorText(l10n, e))));
     }

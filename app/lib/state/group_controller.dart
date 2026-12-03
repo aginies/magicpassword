@@ -1,5 +1,6 @@
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:magicpassword_core/magicpassword_core.dart';
 
 import '../sync/group_client.dart';
@@ -104,6 +105,10 @@ class GroupController extends ChangeNotifier {
   VaultMeta? _base;
   GroupClient? _client;
   bool _busy = false;
+
+  /// `true` après [dispose] : une notification reportée à la fin de la frame
+  /// ne doit pas être émise sur un contrôleur détruit.
+  bool _disposed = false;
 
   /// Groupes dont le compte est membre (vide avant le premier [refresh]).
   List<ShareGroup> get groups => List.unmodifiable(_groups);
@@ -282,7 +287,7 @@ class GroupController extends ChangeNotifier {
     _active = null;
     _key = null;
     _base = null;
-    notifyListeners();
+    _notify();
   }
 
   /// Verrouille les groupes de partage : ferme tout coffre de groupe ouvert
@@ -301,7 +306,7 @@ class GroupController extends ChangeNotifier {
     lock();
     _groups = const [];
     resetClient();
-    notifyListeners();
+    _notify();
   }
 
   /// Enregistre le coffre du groupe et le pousse. « Pull d'abord, push
@@ -516,7 +521,7 @@ class GroupController extends ChangeNotifier {
   /// transport en [GroupException] et en notifiant une fois à la fin.
   Future<void> _run(Future<void> Function() action) async {
     _busy = true;
-    notifyListeners();
+    _notify();
     try {
       await action();
     } on GroupException {
@@ -535,7 +540,48 @@ class GroupController extends ChangeNotifier {
       throw GroupException(GroupErrorKind.server, e.message);
     } finally {
       _busy = false;
+      _notify();
+    }
+  }
+
+  /// `notifyListeners()` compatible avec une phase de **construction**.
+  ///
+  /// Une opération peut démarrer depuis `didUpdateWidget` (repasser sur
+  /// l'onglet Groupes déclenche un `refresh`) : à cet instant le framework est
+  /// en train de construire, et `provider` lève alors « setState() or
+  /// markNeedsBuild() called during build ». L'opération avortait alors avant
+  /// même de s'exécuter — la liste restait celle d'avant.
+  ///
+  /// Ici la notification est reportée à la fin de la frame : l'opération suit
+  /// son cours et l'UI est redessinée juste après.
+  void _notify() {
+    if (_disposed) return;
+    final binding = _scheduler;
+    if (binding == null) {
+      // Test Dart pur (aucun binding) : rien ne peut être « en construction ».
       notifyListeners();
+      return;
+    }
+    final phase = binding.schedulerPhase;
+    final building = phase == SchedulerPhase.persistentCallbacks ||
+        phase == SchedulerPhase.midFrameMicrotasks;
+    if (!building) {
+      notifyListeners();
+      return;
+    }
+    binding.addPostFrameCallback((_) {
+      if (!_disposed) notifyListeners();
+    });
+    binding.ensureVisualUpdate();
+  }
+
+  /// Binding de scheduling, `null` quand aucun binding n'est initialisé (test
+  /// unitaire Dart pur qui exerce le contrôleur sans widget).
+  static SchedulerBinding? get _scheduler {
+    try {
+      return SchedulerBinding.instance;
+    } on FlutterError {
+      return null;
     }
   }
 
@@ -548,6 +594,7 @@ class GroupController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _sessionKeys.clear();
     _vault?.lock();
     _vault = null;
