@@ -51,9 +51,8 @@ Future<String?> writeCsvFile(
 }
 
 bool get _isMobile =>
-    !kIsWeb &&
-    (defaultTargetPlatform == TargetPlatform.android ||
-        defaultTargetPlatform == TargetPlatform.iOS);
+    defaultTargetPlatform == TargetPlatform.android ||
+    defaultTargetPlatform == TargetPlatform.iOS;
 
 Future<String?> _pickSaveLocation(String suggestedName) async {
   const typeGroup = XTypeGroup(label: 'CSV', extensions: <String>['csv']);

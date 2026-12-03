@@ -11,8 +11,8 @@ Dart pur [`../core`](../core) ; cette app est une couche Flutter fine au-dessus
 ## Fonctionnalités
 
 - **Déverrouillage** : mot de passe maître + biométrie — `local_auth` sur
-  Android/iOS/macOS/Windows, **fprintd** via D-Bus sur Linux (pas de biométrie
-  sur le web). Pour le chemin biométrique, le mot de passe maître est mis en
+  Android/iOS/macOS/Windows, **fprintd** via D-Bus sur Linux. Pour le chemin
+  biométrique, le mot de passe maître est mis en
   cache dans `flutter_secure_storage` (keystore de la plateforme / Secret
   Service) ; création du coffre au premier lancement.
 - **Liste** : recherche plein texte, onglets *Tous / Favoris / Faibles /
@@ -35,9 +35,9 @@ Dart pur [`../core`](../core) ; cette app est une couche Flutter fine au-dessus
   jamais une boîte publique type `gmail.com`), plus l'URI OTP. Le QR ne
   contient jamais le mot de passe : le formulaire s'ouvre pour vérification, on
   saisit le mot de passe et on enregistre. Masqué là où `mobile_scanner`
-  n'existe pas (web, Linux, Windows), voir `lib/platform/camera.dart`.
+  n'existe pas (Linux, Windows), voir `lib/platform/camera.dart`.
 - **Partage de secret par QR** (sans serveur) : `mobile_scanner` (caméra) +
-  `qr_flutter`, repli « Coller » (base64) sur web / sans caméra.
+  `qr_flutter`, repli « Coller » (base64) sans caméra.
 - **Synchronisation E2E** : le blob chiffré (enveloppe MPQ1) est poussé/tiré
   vers le [`../server`](../server) — le serveur ne voit jamais le contenu
   (« le plus récent gagne », offline-first). Chaque sauvegarde locale pousse
@@ -114,14 +114,13 @@ app/
 flutter pub get
 flutter analyze          # 0 diagnostic
 flutter test             # tests widget / unit
-flutter build web --release
 flutter build linux --release
 ```
 
-Le build multi-plateformes (web / linux / android) et le déploiement sur
+Le build multi-plateformes (linux / android) et le déploiement sur
 smartphone (`deploy` : APK release + `adb install`) sont centralisés dans
 [`../build.sh`](../build.sh). La CI (`.github/workflows/dart.yml`)
-lance `flutter analyze` + `flutter test` + `flutter build` (web + linux + android) à
+lance `flutter analyze` + `flutter test` + `flutter build` (linux + android) à
 chaque push.
 
 ## Déverrouillage biométrique sur Linux (fprintd)

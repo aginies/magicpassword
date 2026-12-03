@@ -3,7 +3,7 @@ name: Dart CI
 # Cinq packages sont testés séparément :
 # - `core` (le cœur MagicPassword, Dart pur),
 # - `core/kdbx` (le fork GPL-3.0 de kdbx.dart, qui a sa propre suite),
-# - `app` (l'application Flutter : analyze + test + build web/linux/android),
+# - `app` (l'application Flutter : analyze + test + build linux/android),
 # - `app-windows` (la même app compilée sur Windows, runner MSVC),
 # - `server` (le serveur de sync REST + SQLite : analyze + test),
 # - `extension` (l'extension navigateur TypeScript : typecheck + test + build
@@ -14,7 +14,7 @@ name: Dart CI
 #
 # Sur un tag `vX.Y.Z` (`git tag v0.6.0 && git push origin v0.6.0`), les mêmes
 # jobs construisent **en plus** les artefacts de publication et le job `release`
-# crée la Release GitHub et y attache tout (web, linux, windows, apk, aab,
+# crée la Release GitHub et y attache tout (linux, windows, apk, aab,
 # serveur, extension Chrome/Firefox, SHA256SUMS). Un tag contenant `-`
 # (v0.6.0-rc1) est publié en pré-release.
 on:
@@ -99,7 +99,7 @@ jobs:
         run: dart test
 
   app:
-    name: app — analyze + test + build (web, linux, android)
+    name: app — analyze + test + build (linux, android)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -135,10 +135,6 @@ jobs:
       - name: Test app
         working-directory: app
         run: flutter test
-
-      - name: Build web (release)
-        working-directory: app
-        run: flutter build web --release
 
       - name: Build linux (release)
         working-directory: app
@@ -176,11 +172,6 @@ jobs:
       # ── Artefacts de publication ────────────────────
       # Seulement sur un tag : le job `release` les télécharge tous et les
       # attache à la Release GitHub. Nommage `magicpassword-<tag>-<cible>`.
-      - name: Package web (tag)
-        if: startsWith(github.ref, 'refs/tags/')
-        working-directory: app
-        run: tar -C build/web -czf "${RUNNER_TEMP}/magicpassword-${GITHUB_REF_NAME}-web.tar.gz" .
-
       - name: Package linux (tag)
         if: startsWith(github.ref, 'refs/tags/')
         working-directory: app

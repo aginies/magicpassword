@@ -84,7 +84,7 @@ In the app (*Settings → sync account*), enter the server URL
 ```sh
 ./build.sh linux    # desktop bundle
 ./build.sh android  # release APK + AAB
-./build.sh          # both, plus web
+./build.sh          # both
 ```
 
 - **Linux**: `app/build/linux/x64/release/bundle/magicpassword` — a
@@ -116,7 +116,6 @@ documents directory:
 |---|---|
 | Linux | `~/.local/share/magicpassword/magicpassword.mpvault` |
 | Android | `/storage/emulated/0/Android/data/com.magicpassword.magicpassword/files/magicpassword.mpvault` |
-| Web | browser IndexedDB (same file name) |
 
 Back it up by copying that file; restore by putting it back. The browser
 extension opens the same file (section 3).

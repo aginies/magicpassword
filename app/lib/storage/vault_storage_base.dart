@@ -3,18 +3,15 @@ import 'dart:typed_data';
 /// Accès au coffre (blob chiffré, enveloppe MPQ1) indépendant de la plateforme.
 ///
 /// Le coffre est **toujours chiffré** au repos : ce qui est écrit ici n'est que
-/// des octets chiffrés. Deux implémentations, choisies à la compilation par
-/// `vault_storage.dart` :
-/// - desktop / mobile : un fichier sur disque (`dart:io`) ;
-/// - web : `localStorage` (pas d'accès fichier dans le navigateur).
+/// des octets chiffrés. L'implémentation est choisie dans `vault_storage.dart`
+/// (fichier sur disque, `dart:io`).
 ///
 /// L'API est volontairement **synchrone en lecture** (`exists` / `readBytes`) :
-/// le contrôleur et le service de synchro lisent le blob de façon synchrone
-/// aujourd'hui, et `localStorage` l'est aussi — pas besoin de rendre ces
-/// chemins asynchrones.
+/// le cas échéant la synchro et le contrôleur lisent le blob de façon synchrone ;
+/// seules les écritures sont asynchrones.
 abstract class VaultStorage {
-  /// Prépare le stockage (résolution du répertoire docs sur desktop/mobile ;
-  /// no-op sur le web). À appeler dans `main()` avant de créer le contrôleur.
+  /// Prépare le stockage (résolution du répertoire Documents). À appeler dans
+  /// `main()` avant de créer le contrôleur.
   Future<void> init();
 
   /// Chemin (identifiant) par défaut du coffre.

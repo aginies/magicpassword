@@ -86,7 +86,7 @@ Dans l'app (*Réglages → compte de sync*), saisir l'URL du serveur
 ```sh
 ./build.sh linux    # bundle desktop
 ./build.sh android  # APK + AAB release
-./build.sh          # les deux, plus web
+./build.sh          # les deux
 ```
 
 - **Linux** : `app/build/linux/x64/release/bundle/magicpassword` — un bundle
@@ -121,7 +121,6 @@ répertoire documents de l'app :
 |---|---|
 | Linux | `~/.local/share/magicpassword/magicpassword.mpvault` |
 | Android | `/storage/emulated/0/Android/data/com.magicpassword.magicpassword/files/magicpassword.mpvault` |
-| Web | IndexedDB du navigateur (même nom de fichier) |
 
 Sauvegarde : copier ce fichier. Restauration : le remettre en place.
 L'extension navigateur ouvre le même fichier (section 3).

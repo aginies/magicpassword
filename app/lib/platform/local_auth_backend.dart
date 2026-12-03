@@ -1,13 +1,12 @@
 import 'dart:async';
 import 'dart:io' show Platform;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:local_auth/local_auth.dart';
 
 import 'biometric_backend.dart';
 
-/// Backend biométrique basé sur `local_auth` (Android, iOS, macOS, Windows,
-/// web). Comporte l'appel système modal de la plateforme ; aucun statut
+/// Backend biométrique basé sur `local_auth` (Android, iOS, macOS, Windows).
+/// Comporte l'appel système modal de la plateforme ; aucun statut
 /// intermédiaire n'est remonté ([onHint] n'est jamais appelé).
 class LocalAuthBackend extends BiometricBackend {
   /// [authentication] est injectable pour les tests.
@@ -37,10 +36,8 @@ class LocalAuthBackend extends BiometricBackend {
   }) async {
     // Windows Hello ne supporte pas biometricOnly (le plugin lève
     // UnsupportedError) : le PIN peut servir de repli — comportement de la
-    // plateforme. Biométrie stricte ailleurs (Android/iOS/macOS/web).
-    // `kIsWeb` d'abord : `Platform.isWindows` lève `UnsupportedError` sur le
-    // web (stub `dart:io`), où `local_auth` passe par WebAuthn.
-    final isWindows = !kIsWeb && Platform.isWindows;
+    // plateforme. Biométrie stricte ailleurs (Android/iOS/macOS).
+    final isWindows = Platform.isWindows;
     final ok = await _la.authenticate(
       localizedReason: reason ?? '',
       biometricOnly: !isWindows,

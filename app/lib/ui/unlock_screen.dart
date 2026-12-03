@@ -99,9 +99,12 @@ class _UnlockScreenState extends State<UnlockScreen> {
         _passwordCtrl.clear();
         _confirmCtrl.clear();
       }
-    } on Exception catch (e) {
+    } catch (e) {
       // `create()` relance : préférer l'erreur typée du contrôleur (traduite)
-      // au `toString()` brut de l'exception.
+      // au `toString()` brut de l'exception. On attrape `Object` et non
+      // `Exception` : les échecs de plateforme (`UnsupportedError`,
+      // `RangeError`…) sont des `Error` — sans cette branche, le bouton
+      // semblait ne rien faire.
       if (mounted) {
         final error = vault.error;
         setState(
