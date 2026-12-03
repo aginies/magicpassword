@@ -3,11 +3,14 @@ import 'package:magicpassword_core/magicpassword_core.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/app_localizations.dart';
+import '../platform/camera.dart';
+import '../state/otp_entry.dart';
 import '../state/vault_controller.dart';
 import 'entry_detail_screen.dart';
 import 'entry_edit_screen.dart';
 import 'widgets/entry_tile.dart';
 import 'widgets/entry_type_filter.dart';
+import 'widgets/qr_scanner_screen.dart';
 import 'widgets/sync_status.dart';
 
 /// Écran principal du coffre : recherche, filtres, liste.
@@ -51,10 +54,34 @@ class _VaultScreenState extends State<VaultScreen> {
     );
   }
 
-  Future<void> _openEdit({Entry? entry}) async {
+  Future<void> _openEdit({Entry? entry, EntryDraft? draft}) async {
     await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => EntryEditScreen(entry: entry)),
+      MaterialPageRoute<void>(
+        builder: (_) => EntryEditScreen(entry: entry, draft: draft),
+      ),
     );
+  }
+
+  /// Ajout depuis un QR code 2FA (bouton QR, smartphones uniquement) :
+  /// scan → brouillon d'entrée web prérempli (titre, identifiant, URL, OTP) →
+  /// formulaire ouvert pour revoir et enregistrer (le mot de passe n'est pas
+  /// dans le QR).
+  Future<void> _addFromQr() async {
+    final l10n = AppLocalizations.of(context);
+    final raw = await Navigator.of(context).push<String>(
+      MaterialPageRoute<String>(
+        builder: (_) => QrScannerScreen(title: l10n.scanOtpQr),
+      ),
+    );
+    if (raw == null || !mounted) return;
+    final draft = draftFromOtpAuthUri(raw);
+    if (draft == null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(l10n.otpQrInvalid)));
+      return;
+    }
+    await _openEdit(draft: draft);
   }
 
   Future<void> _lock() async {
@@ -287,10 +314,31 @@ class _VaultScreenState extends State<VaultScreen> {
       ),
       floatingActionButton: _selecting
           ? null
-          : FloatingActionButton.extended(
-              onPressed: () => _openEdit(),
-              icon: const Icon(Icons.add),
-              label: Text(l10n.newEntry),
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                // Scan d'un QR 2FA → entrée web préremplie. Réservé aux
+                // plateformes à caméra (voir `hasCamera`) : rien sur le web
+                // ni sur desktop, où l'écran caméra n'existe pas.
+                if (hasCamera) ...[
+                  FloatingActionButton.small(
+                    heroTag: 'entry-from-qr',
+                    tooltip: l10n.addFromQr,
+                    onPressed: _addFromQr,
+                    child: const Icon(Icons.qr_code_scanner),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                // Bouton principal : un simple « + » (une icône), plus de
+                // libellé qui mange la moitié de la largeur sur smartphone.
+                FloatingActionButton(
+                  heroTag: 'new-entry',
+                  tooltip: l10n.newEntry,
+                  onPressed: () => _openEdit(),
+                  child: const Icon(Icons.add),
+                ),
+              ],
             ),
       bottomNavigationBar:
           _selecting ? _buildSelectionBar(context, vault) : null,

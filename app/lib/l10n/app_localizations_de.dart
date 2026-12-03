@@ -22,6 +22,16 @@ class AppLocalizationsDe extends AppLocalizations {
   String get newEntry => 'Neuer Eintrag';
 
   @override
+  String get addFromQr => 'Aus 2FA-QR-Code hinzufügen';
+
+  @override
+  String get scanOtpQr => '2FA-QR-Code scannen';
+
+  @override
+  String get otpQrInvalid =>
+      'Dieser QR-Code ist keine gültige 2FA-URI (otpauth://).';
+
+  @override
   String get searchHint => 'Suchen…';
 
   @override

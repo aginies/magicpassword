@@ -121,6 +121,24 @@ abstract class AppLocalizations {
   /// **'Nouvelle entrée'**
   String get newEntry;
 
+  /// No description provided for @addFromQr.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ajouter depuis un QR code 2FA'**
+  String get addFromQr;
+
+  /// No description provided for @scanOtpQr.
+  ///
+  /// In fr, this message translates to:
+  /// **'Scanner le QR code 2FA'**
+  String get scanOtpQr;
+
+  /// No description provided for @otpQrInvalid.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ce QR code n\'est pas une URI 2FA (otpauth://) valide.'**
+  String get otpQrInvalid;
+
   /// No description provided for @searchHint.
   ///
   /// In fr, this message translates to:
