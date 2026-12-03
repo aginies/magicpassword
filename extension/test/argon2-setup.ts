@@ -1,11 +1,11 @@
 /**
- * Setup Node pour argon2-browser.
+ * Node setup for argon2-browser.
  *
- * En Node, le module WASM d'argon2-browser tente de charger le binaire via
- * `fetch` (disponible en Node 18+), qui échoue sur un chemin de fichier.
- * On fournit le binaire WASM directement via `self.Module.wasmBinary`.
+ * In Node, the argon2-browser WASM module tries to load the binary through
+ * `fetch` (available in Node 18+), which fails on a file path.
+ * The WASM binary is therefore provided directly via `self.Module.wasmBinary`.
  *
- * À importer AVANT tout import d'argon2-browser (ordre des imports ESM).
+ * Must be imported BEFORE any argon2-browser import (ESM import order).
  */
 
 import * as fs from 'node:fs';
@@ -17,9 +17,9 @@ if (typeof process !== 'undefined' && process.versions?.node) {
     '../node_modules/argon2-browser/dist/argon2.wasm',
   );
   const wasmBinary = fs.readFileSync(wasmPath);
-  // En Node, `self` n'est pas défini. On le pointe vers globalThis (pour ne
-  // pas casser les outils qui l'utilisent comme objet global) et on y ajoute
-  // Module.wasmBinary (lu par le module WASM d'argon2-browser au chargement).
+  // In Node, `self` is not defined. It is pointed at globalThis (so as not to
+  // break tooling that uses it as a global object) and Module.wasmBinary is
+  // added to it (read by the argon2-browser WASM module when it loads).
   const g = globalThis as Record<string, unknown>;
   if (!('self' in g)) {
     g.self = g;

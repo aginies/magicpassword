@@ -1,34 +1,35 @@
 /**
- * Test du chargement du WASM d'argon2-browser dans un contexte « extension ».
+ * Test of the argon2-browser WASM loading in an "extension" context.
  *
- * Bug visé (3 tentatives de correctifs précédentes) : dans le service worker
- * ou une page d'extension, le binaire n'arrive pas au module WASM et l'on
- * obtient `WebAssembly.instantiate(): BufferSource argument is empty`.
+ * Targeted bug (3 previous fix attempts): in the service worker or in an
+ * extension page the binary does not reach the WASM module and one gets
+ * `WebAssembly.instantiate(): BufferSource argument is empty`.
  *
- * Le test rejoue la situation hors navigateur :
- *   1. un bundle esbuild de `src/crypto/argon2.ts` (même plugin de stub que le
- *      build de production → builtins Node et `.wasm` neutralisés),
- *   2. exécuté dans un contexte `vm` SANS `process` (comme un service worker)
- *      et avec un `fetch` qui échoue → tout chargement réseau est fatal,
- *   3. le hash obtenu est comparé à celui de la voie Node (référence), donc
- *      on vérifie à la fois le chargement et la justesse du calcul.
+ * The test replays the situation outside a browser:
+ *   1. an esbuild bundle of `src/crypto/argon2.ts` (same stub plugin as the
+ *      production build → Node builtins and `.wasm` neutralised),
+ *   2. run in a `vm` context WITHOUT `process` (like a service worker) and with
+ *      a `fetch` that fails → any network load is fatal,
+ *   3. the resulting hash is compared with the one from the Node path
+ *      (reference), so both the loading and the correctness of the computation
+ *      are checked.
  *
- * Usage : npx tsx test/argon2_loader.test.ts
+ * Usage: npx tsx test/argon2_loader.test.ts
  */
 
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import * as esbuild from 'esbuild';
-// Setup Node (self.Module.wasmBinary) — doit précéder l'import d'argon2.
+// Node setup (self.Module.wasmBinary) — must precede the argon2 import.
 import './argon2-setup.js';
 import { argon2dHash } from '../src/crypto/argon2.js';
-// @ts-expect-error — module ESM JavaScript sans types.
+// @ts-expect-error — plain JavaScript ESM module without types.
 import { argon2BrowserStubPlugin } from '../scripts/esbuild-shared.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-/** Paramètres du KDF (petits : le test doit rester rapide). */
+/** KDF parameters (small: the test must stay fast). */
 const PARAMS = { time: 1, mem: 64, hashLen: 32, parallelism: 1 };
 const PASS = new Uint8Array([1, 2, 3, 4]);
 const SALT = new Uint8Array(16).fill(7);
@@ -45,7 +46,7 @@ function check(name: string, ok: boolean, detail = ''): void {
   }
 }
 
-/** Bundle `src/crypto/argon2.ts` en IIFE (en mémoire, comme le build). */
+/** Bundles `src/crypto/argon2.ts` as an IIFE (in memory, like the build). */
 async function bundleArgon2(minify: boolean): Promise<string> {
   const result = await esbuild.build({
     stdin: {
@@ -68,17 +69,17 @@ async function bundleArgon2(minify: boolean): Promise<string> {
 }
 
 /**
- * Exécute le bundle dans un contexte sans `process` (service worker) et avec
- * un `fetch` interdit : si le WASM embarqué est bien servi via
- * `self.loadArgon2WasmBinary`, aucun fetch n'a lieu.
+ * Runs the bundle in a context without `process` (service worker) and with a
+ * forbidden `fetch`: if the embedded WASM is properly served through
+ * `self.loadArgon2WasmBinary`, no fetch takes place.
  */
 async function hashInWorkerLikeContext(code: string): Promise<string> {
   const sandbox: Record<string, unknown> = {};
   let fetchCalls = 0;
-  sandbox.self = sandbox; // `self` = global du worker
+  sandbox.self = sandbox; // `self` = the worker global
   sandbox.fetch = (url: unknown) => {
     fetchCalls++;
-    throw new Error(`fetch() interdit dans ce test (${String(url)})`);
+    throw new Error(`fetch() forbidden in this test (${String(url)})`);
   };
 
   const ctx = vm.createContext(sandbox);
@@ -101,31 +102,31 @@ async function hashInWorkerLikeContext(code: string): Promise<string> {
   };
   const hash = await mod.argon2dHash(PASS, SALT, PARAMS);
 
-  // Le hook doit avoir été posé, et aucun fetch n'a dû être tenté.
+  // The hook must have been installed, and no fetch must have been attempted.
   check(
-    'le hook self.loadArgon2WasmBinary est utilisé (aucun fetch)',
+    'the self.loadArgon2WasmBinary hook is used (no fetch)',
     fetchCalls === 0,
     `${fetchCalls} fetch`,
   );
   return toHex(hash);
 }
 
-console.log('→ référence (voie Node, self.Module.wasmBinary)');
+console.log('→ reference (Node path, self.Module.wasmBinary)');
 const reference = toHex(await argon2dHash(PASS, SALT, PARAMS));
 console.log(`  hash = ${reference}`);
 
-// Deux variantes : dev (non minifié) et production (`npm run build` minifie).
+// Two variants: dev (not minified) and production (`npm run build` minifies).
 for (const minify of [false, true]) {
-  const label = minify ? 'production (minifié)' : 'dev (non minifié)';
-  console.log(`→ contexte service worker, ${label} (sans process, fetch interdit)`);
+  const label = minify ? 'production (minified)' : 'dev (not minified)';
+  console.log(`→ service worker context, ${label} (no process, fetch forbidden)`);
   const code = await bundleArgon2(minify);
   const workerHash = await hashInWorkerLikeContext(code);
-  check('hash identique à la référence', workerHash === reference, workerHash);
+  check('hash identical to the reference', workerHash === reference, workerHash);
   console.log(`  hash = ${workerHash}`);
 }
 
 if (failures > 0) {
-  console.error(`\n✗ ${failures} problème(s) de chargement du WASM argon2`);
+  console.error(`\n✗ ${failures} argon2 WASM loading problem(s)`);
   process.exit(1);
 }
-console.log('\n✓ argon2 loader OK — WASM embarqué, aucun fetch');
+console.log('\n✓ argon2 loader OK — WASM embedded, no fetch');

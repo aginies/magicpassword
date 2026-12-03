@@ -21,9 +21,8 @@ import 'fakes/fake_biometric_backend.dart';
 import 'fakes/fake_secret_store.dart';
 import 'support/temp_dir.dart';
 
-/// Barre supérieure : l'indicateur « Hors ligne » (session expirée) est
-/// cliquable et ouvre le dialogue de reconnexion — avec la biométrie quand elle
-/// est activée et qu'un mot de passe est mémorisé.
+/// Top bar: the "Offline" indicator (expired session) is clickable and opens the
+/// reconnect dialog — with biometrics when enabled and a password is remembered.
 void main() {
   late Directory tempDir;
   late String vaultPath;
@@ -31,11 +30,11 @@ void main() {
   late FakeBiometricBackend biometric;
   bool loginAccepted = true;
 
-  /// Login en attente tant qu'il n'est pas complété : permet d'observer l'UI
-  /// *pendant* la reconnexion (voile, dialogue).
+  /// Login pending until completed: lets a test observe the UI *during* the
+  /// reconnection (veil, dialog).
   Completer<void>? loginGate;
 
-  /// Serveur simulé : login, vault (404 au premier pull) et push.
+  /// Simulated server: login, vault (404 on the first pull) and push.
   http.Client mockClient() => MockClient((request) async {
     final path = request.url.path;
     if (path == '/api/login') {
@@ -54,8 +53,11 @@ void main() {
             );
     }
     if (path == '/api/vault' && request.method == 'GET') {
-      return http.Response('{"error":"no vault"}', 404,
-          headers: {'content-type': 'application/json'});
+      return http.Response(
+        '{"error":"no vault"}',
+        404,
+        headers: {'content-type': 'application/json'},
+      );
     }
     if (path == '/api/vault' && request.method == 'PUT') {
       final body = jsonDecode(request.body) as Map<String, dynamic>;
@@ -70,8 +72,11 @@ void main() {
         headers: {'content-type': 'application/json'},
       );
     }
-    return http.Response('{"error":"not found"}', 404,
-        headers: {'content-type': 'application/json'});
+    return http.Response(
+      '{"error":"not found"}',
+      404,
+      headers: {'content-type': 'application/json'},
+    );
   });
 
   setUp(() async {
@@ -114,7 +119,7 @@ void main() {
     return sync;
   }
 
-  testWidgets('« Hors ligne » ouvre le dialogue de reconnexion', (tester) async {
+  testWidgets('"Offline" opens the reconnect dialog', (tester) async {
     await pumpStatus(tester);
     expect(find.text('Hors ligne'), findsOneWidget);
 
@@ -123,13 +128,13 @@ void main() {
 
     expect(find.byType(AlertDialog), findsOneWidget);
     expect(find.text('https://srv'), findsOneWidget);
-    // Sans réglage biométrique : saisie du mot de passe uniquement.
+    // Without the biometric setting: password entry only.
     expect(find.text('Reconnecter par biométrie'), findsNothing);
   });
 
-  testWidgets("session active : l'indicateur n'ouvre rien", (tester) async {
+  testWidgets('active session: the indicator opens nothing', (tester) async {
     await pumpStatus(tester);
-    // Session restaurée depuis le stockage : indicateur vert, pas de dialogue.
+    // Session restored from storage: green indicator, no dialog.
     SharedPreferences.setMockInitialValues({
       'sync.serverUrl': 'https://srv',
       'sync.email': 'a@b.com',
@@ -145,27 +150,28 @@ void main() {
     expect(find.byType(AlertDialog), findsNothing);
   });
 
-  testWidgets("biométrie activée : l'empreinte reconnecte sans mot de passe", (
-    tester,
-  ) async {
-    final sync = await pumpStatus(tester);
-    sync.biometricReconnect = true;
-    await sync.rememberPassword('pw');
-    await tester.pumpAndSettle();
+  testWidgets(
+    'biometrics enabled: the fingerprint reconnects without password',
+    (tester) async {
+      final sync = await pumpStatus(tester);
+      sync.biometricReconnect = true;
+      await sync.rememberPassword('pw');
+      await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Hors ligne'));
-    await tester.pumpAndSettle();
-    expect(find.text('Reconnecter par biométrie'), findsOneWidget);
+      await tester.tap(find.text('Hors ligne'));
+      await tester.pumpAndSettle();
+      expect(find.text('Reconnecter par biométrie'), findsOneWidget);
 
-    await tester.tap(find.text('Reconnecter par biométrie'));
-    await tester.pumpAndSettle();
+      await tester.tap(find.text('Reconnecter par biométrie'));
+      await tester.pumpAndSettle();
 
-    expect(biometric.authCalls, 1);
-    expect(sync.isAuthenticated, true);
-    expect(find.byType(AlertDialog), findsNothing);
-  });
+      expect(biometric.authCalls, 1);
+      expect(sync.isAuthenticated, true);
+      expect(find.byType(AlertDialog), findsNothing);
+    },
+  );
 
-  testWidgets('empreinte refusée : message, session non rétablie', (
+  testWidgets('fingerprint denied: message, session not restored', (
     tester,
   ) async {
     final sync = await pumpStatus(tester);
@@ -184,7 +190,7 @@ void main() {
     expect(find.byType(AlertDialog), findsOneWidget);
   });
 
-  testWidgets('mot de passe mémorisé périmé : nouveau message, saisie', (
+  testWidgets('remembered password expired: new message, manual entry', (
     tester,
   ) async {
     final sync = await pumpStatus(tester);
@@ -199,28 +205,30 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(sync.isAuthenticated, false);
-    expect(find.textContaining('Le mot de passe enregistré a été refusé'),
-        findsOneWidget);
-    // Le secret périmé est oublié : la saisie manuelle reste possible.
+    expect(
+      find.textContaining('Le mot de passe enregistré a été refusé'),
+      findsOneWidget,
+    );
+    // The expired secret is forgotten: manual entry stays possible.
     expect(await sync.hasStoredPassword, false);
     expect(find.byType(AlertDialog), findsOneWidget);
   });
 
-  testWidgets("sonde biométrique qui ne répond pas : le dialogue s'ouvre", (
+  testWidgets('biometric probe that never answers: the dialog still opens', (
     tester,
   ) async {
     final sync = await pumpStatus(tester);
     sync.biometricReconnect = true;
     await sync.rememberPassword('pw');
-    // fprintd muet / trousseau verrouillé : `availability()` ne rend jamais.
+    // Mute fprintd / locked keyring: `availability()` never returns.
     biometric.availabilityGate = Completer<BiometricAvailability>();
 
     await tester.tap(find.text('Hors ligne'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
 
-    // Le dialogue est là tout de suite (aucune attente de la sonde) et la
-    // saisie reste possible ; le bouton empreinte, lui, n'apparaît pas.
+    // The dialog is there right away (no wait on the probe) and manual entry
+    // stays possible; the fingerprint button, for its part, does not appear.
     expect(find.byType(AlertDialog), findsOneWidget);
     expect(find.text('Reconnecter par biométrie'), findsNothing);
     await tester.enterText(find.byType(TextField), 'pw');
@@ -228,11 +236,11 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(sync.isAuthenticated, true);
-    // Laisse expirer le délai de la sonde (2 s) : aucun timer orphelin.
+    // Let the probe timeout (2 s) expire: no orphan timer.
     await tester.pump(const Duration(seconds: 3));
   });
 
-  testWidgets('la reconnexion ne lève pas le voile plein écran', (
+  testWidgets('reconnecting does not raise the full-screen veil', (
     tester,
   ) async {
     final sync = await pumpStatus(tester);
@@ -244,9 +252,9 @@ void main() {
     await tester.tap(find.text('Se reconnecter').last);
     await tester.pump();
 
-    // Pendant le login : le dialogue porte le retour visuel (bouton en
-    // progression), pas un voile modal assombrissant toute l'app — en thème
-    // AMOLED, ce voile se confondait avec le fond et donnait un écran noir.
+    // During the login the dialog carries the visual feedback (progress
+    // button), not a modal veil dimming the whole app — in the AMOLED theme
+    // that veil blended into the background and produced a black screen.
     expect(sync.isBusy, isTrue);
     expect(sync.isSyncBlocking, isFalse);
     expect(find.byType(AlertDialog), findsOneWidget);

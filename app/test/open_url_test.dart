@@ -12,11 +12,11 @@ import 'package:magicpassword/ui/entry_detail_screen.dart';
 import 'package:magicpassword/ui/open_url.dart';
 import 'package:magicpassword/ui/widgets/entry_tile.dart';
 
-/// KDF allégé pour des tests rapides (logique identique au défaut).
+/// Light KDF for fast tests (same logic as the default).
 final _fastConfig = const VaultConfig(kdfMemoryKiB: 16 * 1024);
 
-/// Enveloppe un écran dans un MaterialApp localisé (français par défaut dans
-/// les tests), pour que `AppLocalizations.of(context)` soit disponible.
+/// Wraps a screen in a localised MaterialApp (French, the default in tests), so
+/// that `AppLocalizations.of(context)` is available.
 Widget _app(Widget home) {
   return MaterialApp(
     localizationsDelegates: appLocalizationsDelegates,
@@ -26,8 +26,8 @@ Widget _app(Widget home) {
   );
 }
 
-/// Plateforme url_launcher factice : enregistre les URLs lancées au lieu de
-/// parler au système.
+/// Fake url_launcher platform: records the launched URLs instead of talking to
+/// the system.
 class _FakeUrlLauncherPlatform extends Fake
     with MockPlatformInterfaceMixin
     implements UrlLauncherPlatform {
@@ -45,7 +45,7 @@ class _FakeUrlLauncherPlatform extends Fake
 
 void main() {
   group('openableUrl', () {
-    test('http/https : ouvrable', () {
+    test('http/https: openable', () {
       expect(
         openableUrl('https://github.com')?.toString(),
         'https://github.com',
@@ -53,25 +53,25 @@ void main() {
       expect(openableUrl('http://example.com/login?x=1')?.host, 'example.com');
     });
 
-    test('sans schéma : traitée comme https', () {
+    test('no scheme: treated as https', () {
       expect(openableUrl('example.com')?.toString(), 'https://example.com');
       expect(openableUrl('example.com/login')?.path, '/login');
     });
 
-    test('autres schémas : non ouvrable (serveur, base de données)', () {
+    test('other schemes: not openable (server, database)', () {
       expect(openableUrl('ssh://root@host'), isNull);
       expect(openableUrl('mariadb://app@db:3306/billing'), isNull);
       expect(openableUrl('mongodb://app@cluster/shop'), isNull);
     });
 
-    test('vide ou invalide : non ouvrable', () {
+    test('empty or invalid: not openable', () {
       expect(openableUrl(''), isNull);
       expect(openableUrl('   '), isNull);
       expect(openableUrl('http://'), isNull);
     });
   });
 
-  group('URL cliquable', () {
+  group('clickable URL', () {
     late _FakeUrlLauncherPlatform fakeLauncher;
 
     setUp(() {
@@ -79,7 +79,7 @@ void main() {
       UrlLauncherPlatform.instance = fakeLauncher;
     });
 
-    testWidgets('détail : le bouton ouvre l’URL dans le navigateur', (
+    testWidgets('detail: the button opens the URL in the browser', (
       tester,
     ) async {
       final vault = await VaultFile.create('master', config: _fastConfig);
@@ -99,7 +99,7 @@ void main() {
       expect(fakeLauncher.launched, [Uri.parse('https://github.com')]);
     });
 
-    testWidgets('détail : URL sans schéma ouverte en https', (tester) async {
+    testWidgets('detail: URL without scheme opened as https', (tester) async {
       final vault = await VaultFile.create('master', config: _fastConfig);
       final entry = vault.rootGroup.createEntry()
         ..title = 'Example'
@@ -115,7 +115,7 @@ void main() {
       expect(fakeLauncher.launched, [Uri.parse('https://example.com')]);
     });
 
-    testWidgets('détail : URL ssh:// sans bouton d’ouverture', (tester) async {
+    testWidgets('detail: ssh:// URL has no open button', (tester) async {
       final vault = await VaultFile.create('master', config: _fastConfig);
       final entry = vault.rootGroup.createEntry()
         ..title = 'Serveur'
@@ -129,35 +129,29 @@ void main() {
       expect(find.byIcon(Icons.open_in_new), findsNothing);
     });
 
-    testWidgets('liste : cliquer sur l’URL ouvre le navigateur', (
-      tester,
-    ) async {
+    testWidgets('list: tapping the URL opens the browser', (tester) async {
       final vault = await VaultFile.create('master', config: _fastConfig);
       final entry = vault.rootGroup.createEntry()
         ..title = 'GitHub'
         ..username = 'alice'
         ..url = 'https://github.com';
       await tester.pumpWidget(
-        _app(
-          EntryTile(entry: entry, onTap: () {}, onFavorite: () {}),
-        ),
+        _app(EntryTile(entry: entry, onTap: () {}, onFavorite: () {})),
       );
       await tester.tap(find.text('https://github.com'));
       await tester.pump();
       expect(fakeLauncher.launched, [Uri.parse('https://github.com')]);
     });
 
-    testWidgets('liste : URL ssh:// non cliquable', (tester) async {
+    testWidgets('list: ssh:// URL is not clickable', (tester) async {
       final vault = await VaultFile.create('master', config: _fastConfig);
       final entry = vault.rootGroup.createEntry()
         ..title = 'Serveur'
         ..url = 'ssh://root@host';
       await tester.pumpWidget(
-        _app(
-          EntryTile(entry: entry, onTap: () {}, onFavorite: () {}),
-        ),
+        _app(EntryTile(entry: entry, onTap: () {}, onFavorite: () {})),
       );
-      // Le texte est affiché, mais aucun lancement au tap.
+      // The text is displayed, but tapping launches nothing.
       await tester.tap(find.text('ssh://root@host'));
       await tester.pump();
       expect(fakeLauncher.launched, isEmpty);

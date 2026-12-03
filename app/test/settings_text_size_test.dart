@@ -18,15 +18,15 @@ import 'package:magicpassword/ui/text_scale.dart';
 
 import 'support/temp_dir.dart';
 
-/// Réglage « Taille du texte » (Apparence) : pas de 10 %, borné, persisté, et
-/// appliqué par-dessus la mise à l'échelle du système.
+/// "Text size" setting (Appearance): 10 % steps, clamped, persisted, and applied
+/// on top of the system scaling.
 const _fastConfig = VaultConfig(kdfMemoryKiB: 16 * 1024);
 
 void main() {
   group('Settings.textScale', () {
     setUp(() => SharedPreferences.setMockInitialValues({}));
 
-    test('part de 100 %, avance et recule par pas de 10 %', () async {
+    test('starts at 100 %, goes up and down in 10 % steps', () async {
       final settings = await Settings.load();
       expect(settings.textScale, 1);
       expect(settings.textScalePercent, 100);
@@ -38,14 +38,14 @@ void main() {
       settings.decreaseTextScale();
       expect(settings.textScalePercent, 110);
 
-      // Pas exacts : pas de 1.2000000000000002 après plusieurs allers-retours.
+      // Exact steps: no 1.2000000000000002 after several round trips.
       for (var i = 0; i < 3; i++) {
         settings.decreaseTextScale();
       }
       expect(settings.textScale, 0.8);
     });
 
-    test('borné entre 80 % et 150 %', () async {
+    test('clamped between 80 % and 150 %', () async {
       final settings = await Settings.load();
       settings.textScale = 5;
       expect(settings.textScale, Settings.textScaleMax);
@@ -60,7 +60,7 @@ void main() {
       expect(settings.textScale, Settings.textScaleMin);
     });
 
-    test('persisté, et relu (valeur corrompue → taille normale)', () async {
+    test('persisted and read back (corrupted value → normal size)', () async {
       final settings = await Settings.load();
       settings.textScale = 1.3;
       expect((await Settings.load()).textScale, 1.3);
@@ -73,17 +73,20 @@ void main() {
   });
 
   group('ScaledTextScaler', () {
-    test("multiplie l'échelle du système au lieu de la remplacer", () {
-      // Système à 130 % + réglage app à 120 % : 10 px → 15,6 px.
+    test('multiplies the system scale instead of replacing it', () {
+      // System at 130 % + app setting at 120 %: 10 px → 15.6 px.
       const scaler = ScaledTextScaler(TextScaler.linear(1.3), 1.2);
       expect(scaler.scale(10), closeTo(15.6, 1e-9));
       expect(scaler.textScaleFactor, closeTo(1.56, 1e-9));
 
-      // Identité quand le réglage est neutre.
+      // Identity when the setting is neutral.
       const neutral = ScaledTextScaler(TextScaler.linear(1.3), 1);
       expect(neutral.scale(10), closeTo(13, 1e-9));
       expect(neutral, const ScaledTextScaler(TextScaler.linear(1.3), 1));
-      expect(neutral, isNot(const ScaledTextScaler(TextScaler.linear(1.3), 1.1)));
+      expect(
+        neutral,
+        isNot(const ScaledTextScaler(TextScaler.linear(1.3), 1.1)),
+      );
     });
   });
 
@@ -127,11 +130,11 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    /// Échelle de texte effective dans le sous-arbre donné.
+    /// Effective text scale in the given subtree.
     double scale(WidgetTester tester, Finder finder) =>
         MediaQuery.textScalerOf(tester.element(finder)).scale(10);
 
-    testWidgets('la taille réglée s’applique à tout l’écran', (tester) async {
+    testWidgets('the chosen size applies to the whole screen', (tester) async {
       await pumpApp(tester);
       final probe = find.byType(Scaffold).first;
       expect(scale(tester, probe), closeTo(10, 1e-9));
@@ -141,7 +144,7 @@ void main() {
       expect(scale(tester, probe), closeTo(13, 1e-9));
     });
 
-    testWidgets('les boutons −/+ des réglages changent la taille', (
+    testWidgets('the −/+ buttons of the settings change the size', (
       tester,
     ) async {
       tester.view.physicalSize = const Size(1000, 4000);
@@ -176,7 +179,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('100 %'), findsOneWidget);
 
-      // Bornes : le bouton se désactive, il ne déborde pas du pas.
+      // Bounds: the button is disabled, it does not go past the step.
       settings.textScale = Settings.textScaleMin;
       await tester.pumpAndSettle();
       expect(find.text('80 %'), findsOneWidget);

@@ -11,16 +11,18 @@ void main() {
   setUp(() {
     mockClipboardText = null;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(SystemChannels.platform, (MethodCall methodCall) async {
-      if (methodCall.method == 'Clipboard.setData') {
-        final args = methodCall.arguments as Map<dynamic, dynamic>;
-        mockClipboardText = args['text'] as String?;
-        return null;
-      } else if (methodCall.method == 'Clipboard.getData') {
-        return {'text': mockClipboardText};
-      }
-      return null;
-    });
+        .setMockMethodCallHandler(SystemChannels.platform, (
+          MethodCall methodCall,
+        ) async {
+          if (methodCall.method == 'Clipboard.setData') {
+            final args = methodCall.arguments as Map<dynamic, dynamic>;
+            mockClipboardText = args['text'] as String?;
+            return null;
+          } else if (methodCall.method == 'Clipboard.getData') {
+            return {'text': mockClipboardText};
+          }
+          return null;
+        });
   });
 
   test('copySecret copies value and clears after timeout', () async {
@@ -44,18 +46,21 @@ void main() {
       timeout: const Duration(minutes: 5),
     );
 
-    expect((await Clipboard.getData(Clipboard.kTextPlain))?.text, 'another-secret');
+    expect(
+      (await Clipboard.getData(Clipboard.kTextPlain))?.text,
+      'another-secret',
+    );
 
     await SecureClipboard.clearIfSecretPresent();
 
     expect((await Clipboard.getData(Clipboard.kTextPlain))?.text, isEmpty);
   });
 
-  // Cas du partage par QR (`share_screen.dart`) : ce qui est copié n'est pas un
-  // mot de passe mais un payload base64 long. Il doit bénéficier du même
-  // effacement automatique (et non d'un `Clipboard.setData` direct).
+  // QR sharing case (`share_screen.dart`): what gets copied is not a password
+  // but a long base64 payload. It must benefit from the same automatic wipe
+  // (and not from a direct `Clipboard.setData`).
   test('long share payload is wiped too', () async {
-    final payload = 'AQID' * 400; // ~1,6 kio de base64, comme un QR scellé
+    final payload = 'AQID' * 400; // ~1.6 KiB of base64, like a sealed QR
 
     await SecureClipboard.copySecret(
       payload,
@@ -78,7 +83,7 @@ void main() {
       timeout: const Duration(minutes: 5),
     );
 
-    // Le minuteur du premier secret ne doit pas effacer le second.
+    // The timer of the first secret must not wipe the second one.
     await Future<void>.delayed(const Duration(milliseconds: 70));
 
     expect(
@@ -89,19 +94,22 @@ void main() {
     await SecureClipboard.clearIfSecretPresent();
   });
 
-  test('timeout does not wipe clipboard if user copied something else', () async {
-    await SecureClipboard.copySecret(
-      'initial-secret',
-      timeout: const Duration(milliseconds: 50),
-    );
+  test(
+    'timeout does not wipe clipboard if user copied something else',
+    () async {
+      await SecureClipboard.copySecret(
+        'initial-secret',
+        timeout: const Duration(milliseconds: 50),
+      );
 
-    // User copies something else in between
-    await Clipboard.setData(const ClipboardData(text: 'unrelated-text'));
+      // User copies something else in between
+      await Clipboard.setData(const ClipboardData(text: 'unrelated-text'));
 
-    await Future<void>.delayed(const Duration(milliseconds: 70));
+      await Future<void>.delayed(const Duration(milliseconds: 70));
 
-    // 'unrelated-text' should be preserved
-    final current = await Clipboard.getData(Clipboard.kTextPlain);
-    expect(current?.text, 'unrelated-text');
-  });
+      // 'unrelated-text' should be preserved
+      final current = await Clipboard.getData(Clipboard.kTextPlain);
+      expect(current?.text, 'unrelated-text');
+    },
+  );
 }

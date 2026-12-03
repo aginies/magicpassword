@@ -16,7 +16,7 @@ String hexOf(Uint8List b) =>
 
 void main() {
   group('X25519 (RFC 7748)', () {
-    test('vecteur RFC 7748 §5.2 (1)', () {
+    test('RFC 7748 §5.2 vector (1)', () {
       final k = hex(
         'a546e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2244ba449ac4',
       );
@@ -29,7 +29,7 @@ void main() {
       expect(hexOf(X25519.scalarMult(k, u)), hexOf(expected));
     });
 
-    test('vecteur RFC 7748 §5.2 (2) — bit supérieur de u posé', () {
+    test('RFC 7748 §5.2 vector (2) — high bit of u set', () {
       final k = hex(
         '4b66e9d4d1b4673c5ad22691957d6af5c11b6421e0ea01d42ca4169e7918ba0d',
       );
@@ -42,7 +42,7 @@ void main() {
       expect(hexOf(X25519.scalarMult(k, u)), hexOf(expected));
     });
 
-    test('ECDH : Alice × Bob (valeurs OpenSSL)', () {
+    test('ECDH: Alice × Bob (OpenSSL values)', () {
       final aliceSecret = hex(
         'a546e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2244ba449ac4',
       );
@@ -59,17 +59,17 @@ void main() {
         'fd0426c9dc30430757dfd5f7b03600fa1e20eb0cf49f9344d53fce313bbfe062',
       );
 
-      // Clé publique d'Alice.
+      // Alice's public key.
       expect(hexOf(X25519.publicKeyFromSecret(aliceSecret)),
           hexOf(alicePublic));
-      // Clé publique de Bob.
+      // Bob's public key.
       expect(hexOf(X25519.publicKeyFromSecret(bobSecret)), hexOf(bobPublic));
-      // Secret partagé (les deux sens).
+      // Shared secret (both directions).
       expect(hexOf(X25519.scalarMult(aliceSecret, bobPublic)), hexOf(shared));
       expect(hexOf(X25519.scalarMult(bobSecret, alicePublic)), hexOf(shared));
     });
 
-    test('génération de paire : round-trip ECDH', () {
+    test('key pair generation: ECDH round-trip', () {
       final (s1, p1) = X25519.generateKeyPair();
       final (s2, p2) = X25519.generateKeyPair();
       final k1 = X25519.scalarMult(s1, p2);
@@ -78,7 +78,7 @@ void main() {
       expect(k1.length, 32);
     });
 
-    test('point à l infini (u = 0) → 0 sans crash', () {
+    test('point at infinity (u = 0) → 0 without crashing', () {
       final scalar = Uint8List(32)..[0] = 42;
       final zeroPoint = Uint8List(32);
       final res = X25519.scalarMult(scalar, zeroPoint);
@@ -105,7 +105,7 @@ void main() {
       );
     });
 
-    test('Test Case 2 (chaînage multi-bloc)', () {
+    test('Test Case 2 (multi-block chaining)', () {
       final ikm = hex(
         '000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d'
             '1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b'
@@ -130,7 +130,7 @@ void main() {
       );
     });
 
-    test('Test Case 3 (salt et info vides)', () {
+    test('Test Case 3 (empty salt and info)', () {
       final ikm = hex('0b' * 22);
       final okm = Hkdf.derive(ikm: ikm, info: Uint8List(0), length: 42);
       expect(
@@ -142,14 +142,14 @@ void main() {
   });
 
   group('HybridKem (ML-KEM-768 + X25519)', () {
-    test('tailles des clés', () {
+    test('key sizes', () {
       expect(HybridKem.publicKeyLen, 1216);
       expect(HybridKem.secretKeyLen, 2432);
       expect(HybridKem.ciphertextLen, 1120);
       expect(HybridKem.sharedKeyLen, 32);
     });
 
-    test('encapsulate/decapsulate : même secret des deux côtés', () {
+    test('encapsulate/decapsulate: same secret on both sides', () {
       final (pk, sk) = HybridKem.generateKeyPair();
       final (ct, ssEnc) = HybridKem.encapsulate(pk);
       final ssDec = HybridKem.decapsulate(sk, ct);
@@ -157,7 +157,7 @@ void main() {
       expect(ssEnc.length, 32);
     });
 
-    test('ciphertext altéré → secret différent (rejet implicite FO)', () {
+    test('tampered ciphertext → different secret (implicit FO rejection)', () {
       final (pk, sk) = HybridKem.generateKeyPair();
       final (ct, ssEnc) = HybridKem.encapsulate(pk);
       final tampered = Uint8List.fromList(ct)..[0] ^= 0x01;
@@ -165,7 +165,7 @@ void main() {
       expect(ssTampered, isNot(ssEnc));
     });
 
-    test('encapsulation répétée : ciphertexts différents', () {
+    test('repeated encapsulation: different ciphertexts', () {
       final (pk, _) = HybridKem.generateKeyPair();
       final (ct1, ss1) = HybridKem.encapsulate(pk);
       final (ct2, ss2) = HybridKem.encapsulate(pk);
@@ -173,10 +173,10 @@ void main() {
       expect(ss1, isNot(ss2));
     });
 
-    test('point de petit ordre X25519 rejeté (RFC 7748 §6)', () {
+    test('small-order X25519 point rejected (RFC 7748 §6)', () {
       final (pk, sk) = HybridKem.generateKeyPair();
       final (ct, _) = HybridKem.encapsulate(pk);
-      // Remplace epk (premiers 32 octets) par un point nul (petit ordre)
+      // Replaces epk (first 32 bytes) with a null point (small order)
       final zeroEpk = Uint8List.fromList(ct);
       zeroEpk.fillRange(0, 32, 0);
       expect(() => HybridKem.decapsulate(sk, zeroEpk), throwsFormatException);
@@ -193,7 +193,7 @@ void main() {
       expect(AesGcm.decrypt(key, nonce, ct), plaintext);
     });
 
-    test('mauvais tag → InvalidCipherTextException', () {
+    test('wrong tag → InvalidCipherTextException', () {
       final key = Uint8List.fromList(List.generate(32, (i) => i));
       final nonce = Uint8List.fromList(List.generate(12, (i) => i + 100));
       final ct = AesGcm.encrypt(key, nonce, Uint8List.fromList([1, 2, 3]));
@@ -204,7 +204,7 @@ void main() {
       );
     });
 
-    test('mauvaise clé → échec', () {
+    test('wrong key → failure', () {
       final key = Uint8List(32);
       final other = Uint8List(32)..[0] = 1;
       final nonce = Uint8List(12);
@@ -212,7 +212,7 @@ void main() {
       expect(() => AesGcm.decrypt(other, nonce, ct), throwsA(isA<Object>()));
     });
 
-    test('round-trip avec AAD', () {
+    test('round-trip with AAD', () {
       final key = Uint8List.fromList(List.generate(32, (i) => i));
       final nonce = Uint8List.fromList(List.generate(12, (i) => i + 100));
       final aad = Uint8List.fromList('magic-aad-context'.codeUnits);
@@ -222,7 +222,7 @@ void main() {
       expect(AesGcm.decrypt(key, nonce, ct, aad: aad), plaintext);
     });
 
-    test('altération de l AAD → échec du déchiffrement', () {
+    test('tampered AAD → decryption failure', () {
       final key = Uint8List.fromList(List.generate(32, (i) => i));
       final nonce = Uint8List.fromList(List.generate(12, (i) => i + 100));
       final aad = Uint8List.fromList('magic-aad-context'.codeUnits);
@@ -235,7 +235,7 @@ void main() {
       );
     });
 
-    test('longueur de nonce invalide → ArgumentError', () {
+    test('invalid nonce length → ArgumentError', () {
       final key = Uint8List(32);
       final badNonce = Uint8List(16); // 16 != 12
       expect(

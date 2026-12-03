@@ -7,9 +7,9 @@ import 'package:path/path.dart' as p;
 
 import 'support/temp_dir.dart';
 
-/// Tests du regroupement de l'onglet « Réutilisés » : les entrées qui
-/// partagent le même mot de passe doivent former un groupe (rendu sous un
-/// en-tête dans l'UI), et non rester dispersées dans la liste.
+/// Tests of the grouping in the "Reused" tab: entries sharing the same password
+/// must form one group (rendered under a header in the UI) instead of staying
+/// scattered across the list.
 const _fastConfig = VaultConfig(kdfMemoryKiB: 16 * 1024);
 
 void main() {
@@ -23,8 +23,8 @@ void main() {
 
   tearDown(() async => deleteTempDir(tempDir));
 
-  /// Coffre : deux entrées partageant « partagé-1 », trois partageant
-  /// « partagé-2 », une unique, et une sans mot de passe.
+  /// Vault: two entries sharing "shared-1", three sharing "shared-2", one
+  /// unique, and one without a password.
   Future<VaultController> makeVault() async {
     final vault = await VaultFile.create('master', config: _fastConfig);
     void add(String title, String? password, {String user = ''}) {
@@ -35,42 +35,43 @@ void main() {
         ..password = password;
     }
 
-    add('Delta', 'partagé-1');
-    add('Alpha', 'partagé-1');
-    add('Zulu', 'partagé-2');
-    add('Bravo', 'partagé-2', user: 'shared@example.com');
-    add('Mike', 'partagé-2', user: 'shared@example.com');
+    add('Delta', 'shared-1');
+    add('Alpha', 'shared-1');
+    add('Zulu', 'shared-2');
+    add('Bravo', 'shared-2', user: 'shared@example.com');
+    add('Mike', 'shared-2', user: 'shared@example.com');
     add('Unique', 'unique-654321');
-    add('SansMdp', null);
+    add('NoPassword', null);
     await File(vaultPath).writeAsBytes(await vault.save(), flush: true);
     final ctrl = VaultController(vaultPath: vaultPath);
     await ctrl.unlock('master');
     return ctrl;
   }
 
-  test('hors filtre « réutilisés » : aucun groupe', () async {
+  test('outside the "reused" filter: no group', () async {
     final ctrl = await makeVault();
     expect(ctrl.reusedGroups, isEmpty);
     ctrl.setFilter(EntryFilter.favorites);
     expect(ctrl.reusedGroups, isEmpty);
   });
 
-  test('groupes triés par taille décroissante, membres par titre', () async {
+  test('groups sorted by decreasing size, members by title', () async {
     final ctrl = await makeVault();
     ctrl.setFilter(EntryFilter.reused);
 
     final groups = ctrl.reusedGroups;
-    expect(groups, hasLength(2), reason: 'seuls les mots de passe partagés');
-    // Groupe de 3 d'abord, membres triés par titre (casse ignorée).
+    expect(groups, hasLength(2), reason: 'only the shared passwords');
+    // Group of 3 first, members sorted by title (case ignored).
     expect(groups[0].map((e) => e.title), ['Bravo', 'Mike', 'Zulu']);
     expect(groups[1].map((e) => e.title), ['Alpha', 'Delta']);
-    // L'entrée au mot de passe unique et celle sans mot de passe sont exclues.
+    // The entry with a unique password and the one without a password are
+    // excluded.
     final titles = groups.expand((g) => g).map((e) => e.title).toList();
     expect(titles, isNot(contains('Unique')));
-    expect(titles, isNot(contains('SansMdp')));
+    expect(titles, isNot(contains('NoPassword')));
   });
 
-  test('un groupe couvre exactement la liste visible', () async {
+  test('a group covers exactly the visible list', () async {
     final ctrl = await makeVault();
     ctrl.setFilter(EntryFilter.reused);
 
@@ -78,24 +79,24 @@ void main() {
     expect(grouped, ctrl.visibleEntries.toSet());
   });
 
-  test('une recherche qui isole une entrée la laisse sans groupe', () async {
+  test('a search isolating one entry leaves it without a group', () async {
     final ctrl = await makeVault();
-    // Une recherche bascule sur « Tous » (cf. default_tab_test) : on la saisit
-    // d'abord, puis on revient sur l'onglet « Réutilisés » pour la filtrer.
-    ctrl.setSearchQuery('zulu'); // seul membre visible de son groupe
+    // A search switches to "All" (see default_tab_test): type it first, then
+    // go back to the "Reused" tab to filter with it.
+    ctrl.setSearchQuery('zulu'); // only visible member of its group
     ctrl.setFilter(EntryFilter.reused);
 
     final groups = ctrl.reusedGroups;
     expect(groups, hasLength(1));
     expect(groups.single.map((e) => e.title), ['Zulu']);
-    // Un seul membre : l'UI n'affiche pas d'en-tête (« partagé par 1 »).
+    // A single member: the UI shows no header ("shared by 1").
     expect(groups.single.length, 1);
   });
 
-  test('une recherche sur deux membres garde un vrai groupe', () async {
+  test('a search on two members keeps a real group', () async {
     final ctrl = await makeVault();
-    // Les deux membres du groupe de 3 partagent cet utilisateur : le
-    // troisième (Zulu) est écarté par la recherche.
+    // Both members of the group of 3 share this username: the third one (Zulu)
+    // is filtered out by the search.
     ctrl.setSearchQuery('shared');
     ctrl.setFilter(EntryFilter.reused);
 
@@ -104,12 +105,12 @@ void main() {
     expect(groups.single.map((e) => e.title), ['Bravo', 'Mike']);
   });
 
-  test('une mutation recompose les groupes (cache invalidé)', () async {
+  test('a mutation rebuilds the groups (cache invalidated)', () async {
     final ctrl = await makeVault();
     ctrl.setFilter(EntryFilter.reused);
     expect(ctrl.reusedGroups, hasLength(2));
 
-    // Supprimer un membre du groupe de 2 : le mot de passe n'est plus partagé.
+    // Deleting one member of the group of 2: the password is no longer shared.
     await ctrl.deleteEntry(
       ctrl.allEntries.firstWhere((e) => e.title == 'Alpha'),
     );
@@ -121,7 +122,7 @@ void main() {
     ]);
   });
 
-  test('verrouillé : aucun groupe', () async {
+  test('locked: no group', () async {
     final ctrl = await makeVault();
     ctrl.setFilter(EntryFilter.reused);
     ctrl.lock();

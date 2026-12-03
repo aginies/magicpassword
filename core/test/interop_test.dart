@@ -9,20 +9,20 @@ import 'package:pointycastle/key_derivators/api.dart';
 import 'package:pointycastle/key_derivators/argon2.dart';
 import 'package:test/test.dart';
 
-/// Test d'interopérabilité : le KDBX4 interne d'un coffre MagicPassword doit
-/// être un fichier KDBX4 standard, ouvrable avec le mot de passe maître par
-/// n'importe quel lecteur KDBX4 (KeePassXC, KeeWeb, …).
+/// Interoperability test: the inner KDBX4 of a MagicPassword vault must be a
+/// standard KDBX4 file, openable with the master password by any KDBX4 reader
+/// (KeePassXC, KeeWeb, …).
 ///
-/// On extrait le KDBX4 interne en rejouant la dérivation avec les primitives
-/// publiques (HKDF, ML-KEM-768, X25519, AES-GCM), puis on l'ouvre avec
-/// `KdbxFormat.read` + `PasswordCredentials` — le chemin KDF standard du
-/// fork, identique à ce qu'un logiciel tiers exécuterait.
+/// The inner KDBX4 is extracted by replaying the derivation with the public
+/// primitives (HKDF, ML-KEM-768, X25519, AES-GCM), then opened with
+/// `KdbxFormat.read` + `PasswordCredentials` — the fork's standard KDF path,
+/// identical to what third-party software would run.
 void main() {
   const password = 'interop master password';
   const config = VaultConfig(kdfMemoryKiB: 16 * 1024);
   late Uint8List vaultBytes;
 
-  // Reproduction de la dérivation documentée (VaultFile._deriveKemKeyPair).
+  // Replays the documented derivation (VaultFile._deriveKemKeyPair).
   (Uint8List, Uint8List) deriveKemKeyPair(Uint8List argon) {
     final zeros = Uint8List(32);
     final seed64 = Hkdf.derive(
@@ -48,11 +48,11 @@ void main() {
     return (pk, sk);
   }
 
-  /// Argon2d(clé composite KDBX4, sel, m, t, p, v) — recalculé ici avec
-  /// pointycastle, indépendamment de l'implémentation interne de VaultFile.
+  /// Argon2d(composite KDBX4 key, salt, m, t, p, v) — recomputed here with
+  /// pointycastle, independently of VaultFile's internal implementation.
   ///
-  /// L'entrée du KDF est la clé composite KDBX4 : `SHA-256(SHA-256(pw))`
-  /// (KeyData = SHA-256 du mot de passe, composite = SHA-256(KeyData)).
+  /// The KDF input is the composite KDBX4 key: `SHA-256(SHA-256(pw))`
+  /// (KeyData = SHA-256 of the password, composite = SHA-256(KeyData)).
   Uint8List argonOf(EnvelopeHeader header) {
     final keyData = crypto.sha256.convert(utf8.encode(password)).bytes;
     final input =
@@ -75,7 +75,7 @@ void main() {
   Uint8List extractInnerKdbx4(Uint8List bytes) {
     final (header, kemCt, nonce, ciphertext, aad) = Envelope.parse(bytes);
     final (pk, sk) = deriveKemKeyPair(argonOf(header));
-    // La clé publique dérivée doit correspondre (sinon mauvais mot de passe).
+    // The derived public key must match (otherwise wrong password).
     expect(pk, header.kemPublicKey);
     final ss = HybridKem.decapsulate(sk, kemCt);
     return AesGcm.decrypt(ss, nonce, ciphertext, aad: aad);
@@ -87,9 +87,9 @@ void main() {
       name: 'Interop Vault',
       config: config,
     );
-    // Écriture volontairement via l'API brute du package kdbx (échappatoire
-    // documentée : Group.kdbxGroup) — ce test vérifie le chemin qu'un logiciel
-    // tiers parcourt, pas notre modèle typé.
+    // Deliberately written through the raw kdbx package API (documented
+    // escape hatch: Group.kdbxGroup) — this test checks the path third-party
+    // software walks, not our typed model.
     final root = vault.rootGroup.kdbxGroup;
     final entry = KdbxEntry.create(vault.file, root);
     root.addEntry(entry);
@@ -98,11 +98,11 @@ void main() {
     vaultBytes = await vault.save();
   });
 
-  test('le KDBX4 interne est un KDBX4 standard (signature + version)', () {
+  test('the inner KDBX4 is a standard KDBX4 (signature + version)', () {
     final inner = extractInnerKdbx4(vaultBytes);
-    // En-tête KDBX4 : sig1 = 0x9AA2D903, sig2 = 0xB54BFB67 (LE), puis
-    // minor (u16) et major (u16) — disposition KeePass 2.x `KdbxFile`.
-    // Le fork écrit du KDBX 4.0 (pas 4.1) : aucune donnée 4.1 n'est produite.
+    // KDBX4 header: sig1 = 0x9AA2D903, sig2 = 0xB54BFB67 (LE), then minor
+    // (u16) and major (u16) — the KeePass 2.x `KdbxFile` layout.
+    // The fork writes KDBX 4.0 (not 4.1): no 4.1 data is produced.
     expect(inner.sublist(0, 4), [0x03, 0xD9, 0xA2, 0x9A]);
     expect(inner.sublist(4, 8), [0x67, 0xFB, 0x4B, 0xB5]);
     expect(inner[8], 0); // minor = 0 → KDBX 4.0
@@ -111,10 +111,10 @@ void main() {
     expect(inner[11], 0);
   });
 
-  test('le KDBX4 interne s ouvre avec le mot de passe (KDF standard)', () async {
+  test('the inner KDBX4 opens with the password (standard KDF)', () async {
     final inner = extractInnerKdbx4(vaultBytes);
-    // Chemin standard : KdbxFormat.read + PasswordCredentials (Argon2d
-    // exécuté par le fork à partir des paramètres du header).
+    // Standard path: KdbxFormat.read + PasswordCredentials (Argon2d run by the
+    // fork from the header parameters).
     final file = await KdbxFormat().read(
       inner,
       Credentials(ProtectedValue.fromString(password)),
@@ -125,11 +125,11 @@ void main() {
     expect(pwd, 'pw!');
   });
 
-  test('les paramètres KDF de l enveloppe sont spec-compliant (M en KiB)', () {
-    // Les paramètres du KDF du KDBX4 interne sont ceux de l'enveloppe
-    // (sel et valeurs partagés) : M en KiB selon la spec KDBX4.
+  test('the envelope KDF parameters are spec-compliant (M in KiB)', () {
+    // The inner KDBX4 KDF parameters are the envelope ones (shared salt and
+    // values): M in KiB per the KDBX4 spec.
     final (envHeader, kemCt, _, _, _) = Envelope.parse(vaultBytes);
-    expect(envHeader.kdfMemoryKiB, 16 * 1024); // 16 MiB, en KiB
+    expect(envHeader.kdfMemoryKiB, 16 * 1024); // 16 MiB, in KiB
     expect(envHeader.kdfIterations, 2);
     expect(envHeader.kdfParallelism, 1);
     expect(envHeader.kdfVersion, 0x13);
@@ -138,15 +138,14 @@ void main() {
     expect(kemCt.length, HybridKem.ciphertextLen);
   });
 
-  test('les champs carte/identité sont des champs KDBX4 aux clés exactes',
-      () async {
-    // Les blocs carte bancaire / identité / favori ne sont pas normalisés par
-    // le format KDBX4 : ce sont de simples champs `String`. Ce test épingle
-    // leurs clés exactes telles que les verra un lecteur tiers (KeePassXC,
-    // KeeWeb, pykeepass) en relisant le KDBX4 interne par le chemin standard,
-    // sans passer par l'API typée. Voir la note de provenance dans
-    // lib/vault/entry.dart : ces noms sont une convention MagicPassword, pas un
-    // template vérifié — un renommage casserait ce test, volontairement.
+  test('card/identity fields are KDBX4 fields with exact keys', () async {
+    // The bank card / identity / favorite blocks are not standardised by the
+    // KDBX4 format: they are plain `String` fields. This test pins their exact
+    // keys as a third-party reader (KeePassXC, KeeWeb, pykeepass) will see them
+    // when re-reading the inner KDBX4 through the standard path, without going
+    // through the typed API. See the provenance note in lib/vault/entry.dart:
+    // these names are a MagicPassword convention, not a verified template — a
+    // rename would break this test, deliberately.
     final vault = await VaultFile.create(password, config: config);
     final entry = vault.rootGroup.createEntry();
     entry.title = 'Ma banque';
@@ -183,7 +182,7 @@ void main() {
     );
     final raw = file.body.rootGroup.entries.single;
 
-    // Vue « tiers » : les champs String bruts, clé → valeur.
+    // "Third-party" view: the raw String fields, key → value.
     final fields = <String, String?>{
       for (final e in raw.stringEntries) e.key.key: e.value?.getText(),
     };
@@ -191,7 +190,7 @@ void main() {
     expect(fields['Title'], 'Ma banque');
     expect(fields['CardName'], 'Agnes Dupont');
     expect(fields['CardNumber'], '4111111111111111');
-    // Asymétrie documentée : getter `cardExpirationDate` → clé `ExpirationDate`.
+    // Documented asymmetry: getter `cardExpirationDate` → key `ExpirationDate`.
     expect(fields['ExpirationDate'], '2030-12');
     expect(fields['CardCVV'], '123');
     expect(fields['CardBank'], 'BNP');
@@ -216,8 +215,8 @@ void main() {
     expect(fields['Favorite'], 'true');
     expect(fields['Company'], 'Acme');
 
-    // Rien d'autre : aucune clé parasite, et le jeu de clés est exactement
-    // celui documenté (un ajout/retrait non assumé fait échouer le test).
+    // Nothing else: no stray key, and the key set is exactly the documented
+    // one (an unplanned addition/removal makes the test fail).
     expect(fields.keys.toSet(), {
       'Title',
       'CardName',
