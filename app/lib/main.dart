@@ -1,5 +1,4 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:magicpassword_core/magicpassword_core.dart' show StrengthMeter;
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
