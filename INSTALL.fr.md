@@ -7,6 +7,11 @@ navigateur depuis les sources.
 
 ## Prérequis
 
+Lancez `./build.sh needed` pour vérifier tout cela sur votre machine : le
+script coche ce qui est installé, affiche la commande d'installation de votre
+distribution et n'installe rien. Flutter n'est pas empaqueté — installez-le à
+la main ([installation manuelle](https://docs.flutter.dev/install/manual)).
+
 | Composant | Requis pour |
 |---|---|
 | Flutter (stable) + Dart | app, serveur |

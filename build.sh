@@ -21,10 +21,14 @@
 #   ./build.sh deploy           # release APK + install on a phone over adb
 #   ./build.sh run server       # starts the sync server (port 8888)
 #   ./build.sh run app          # runs the Flutter app
+#   ./build.sh needed           # what must be installed (checks, builds nothing)
 #   ./build.sh help             # prints this help
 #
 # Build artefacts land in app/build/<platform>/…, server/bin/… and
 # extension/dist(-artifacts)/; a summary of the paths is printed at the end.
+#
+# Flutter itself is installed by hand:
+#   https://docs.flutter.dev/install/manual
 
 set -euo pipefail
 
@@ -44,6 +48,148 @@ if [ "${1:-}" = "help" ] || [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
   # The whole header comment block: no line number to keep in sync when the
   # help grows (the next `set` line ends it).
   awk 'NR > 1 && /^set / { exit } NR > 1 { sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}"
+  exit 0
+fi
+
+# ---------------------------------------------------------------------------
+# Sub-commands: needed (handled before any build)
+# ---------------------------------------------------------------------------
+if [ "${1:-}" = "needed" ]; then
+  # Lists what the build targets require on this machine and ticks off what is
+  # already there. Nothing is installed and nothing is built: this is the
+  # "why does `./build.sh linux` stop immediately?" command. Self-contained
+  # (the shared helpers are defined further down, after the target parsing).
+  #
+  # Versions: Dart 3.13 is the floor in app/pubspec.yaml (Flutter 3.47+ is the
+  # first stable SDK shipping it), Node 22 matches INSTALL.md and the CI, JDK 17
+  # is what the Android Gradle plugin expects.
+  MIN_FLUTTER="3.47"
+  MIN_DART="3.13"
+  MIN_NODE="22"
+  MIN_JAVA="17"
+  missing=0
+
+  n_sec()  { printf '\n\033[1;34m==>\033[0m %s\n' "$*"; }
+  n_ok()   { printf '    \033[1;32m\u2713\033[0m %s\n' "$*"; }
+  n_ko()   { printf '    \033[1;31m\u2717 %s\033[0m\n' "$*"; missing=$((missing + 1)); }
+  n_note() { printf '    \033[1;36m\u2022\033[0m %s\n' "$*"; }
+  n_ge()   { [ -n "${1:-}" ] && [ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -1)" = "$2" ]; }
+
+  n_bin() { # n_bin <binary> <hint>
+    if command -v "$1" >/dev/null 2>&1; then n_ok "$1"; else n_ko "$1 missing — $2"; fi
+  }
+
+  n_pc() { # n_pc <pkg-config module> <hint>
+    if ! command -v pkg-config >/dev/null 2>&1; then
+      n_ko "$1 — cannot check, pkg-config is missing"
+    elif pkg-config --exists "$1" 2>/dev/null; then
+      n_ok "$1 $(pkg-config --modversion "$1" 2>/dev/null)"
+    else
+      n_ko "$1 missing — $2"
+    fi
+  }
+
+  printf '\033[1mMagicPassword — what the builds need\033[0m\n'
+  printf '  Flutter (manual install): https://docs.flutter.dev/install/manual\n'
+
+  # --- Flutter / Dart -------------------------------------------------------
+  n_sec "flutter + dart — app and sync server"
+  if command -v flutter >/dev/null 2>&1; then
+    fv="$(flutter --version 2>/dev/null | awk 'NR==1 {print $2}')"
+    if n_ge "${fv}" "${MIN_FLUTTER}"; then
+      n_ok "flutter ${fv}"
+    else
+      n_ko "flutter ${fv:-?} < ${MIN_FLUTTER} — upgrade: https://docs.flutter.dev/install/manual"
+    fi
+  else
+    n_ko "flutter missing — install the SDK: https://docs.flutter.dev/install/manual"
+  fi
+  if command -v dart >/dev/null 2>&1; then
+    dv="$(dart --version 2>&1 | awk '{print $4}')"
+    if n_ge "${dv}" "${MIN_DART}"; then
+      n_ok "dart ${dv}"
+    else
+      n_ko "dart ${dv:-?} < ${MIN_DART} (app/pubspec.yaml floor — upgrade Flutter)"
+    fi
+  else
+    n_ko "dart missing — it ships with Flutter (<flutter>/bin/dart); add it to PATH"
+  fi
+  n_bin git "needed by the Flutter SDK to fetch its dependencies"
+  n_bin curl "needed by the Flutter SDK and its artefact downloads"
+
+  # --- Linux desktop --------------------------------------------------------
+  n_sec "linux — desktop app (compiled with CMake + GTK 3)"
+  n_bin clang "install clang (C/C++ toolchain used by CMake)"
+  n_bin cmake "install cmake"
+  n_bin ninja "install ninja-build"
+  n_pc gtk+-3.0 "install the GTK 3 development headers"
+  n_pc 'libsecret-1 >= 0.18.4' "install libsecret (flutter_secure_storage_linux requires >= 0.18.4)"
+  n_bin unzip "needed for the Linux release bundle and the store packages"
+  n_bin zip "needed for the Linux release bundle and the store packages"
+
+  os_id="$( ( . /etc/os-release 2>/dev/null && printf '%s %s' "${ID:-}" "${ID_LIKE:-}" ) || true)"
+  case "${os_id}" in
+    *debian*|*ubuntu*|*mint*) n_note "install: sudo apt install clang cmake ninja-build pkg-config libgtk-3-dev libsecret-1-dev liblzma-dev zip unzip" ;;
+    *fedora*|*rhel*|*centos*) n_note "install: sudo dnf install clang cmake ninja-build gcc-c++ pkgconf-pkg-config gtk3-devel libsecret-devel xz-devel zip unzip" ;;
+    *suse*)                   n_note "install: sudo zypper install clang cmake ninja gcc-c++ pkg-config gtk3-devel libsecret-devel liblzma5 zip unzip" ;;
+    *arch*)                   n_note "install: sudo pacman -S --needed clang cmake ninja pkgconf gtk3 libsecret zip unzip" ;;
+    *) : ;;
+  esac
+  n_note "runtime only (unlock with a fingerprint): fprintd + a Secret Service such as gnome-keyring"
+
+  # --- Android --------------------------------------------------------------
+  n_sec "android — release APK + AAB (and deploy over adb)"
+  if command -v java >/dev/null 2>&1; then
+    jv="$(java -version 2>&1 | awk 'NR==1' | sed -E 's/.*"([0-9]+).*/\1/')"
+    if n_ge "${jv}" "${MIN_JAVA}"; then
+      n_ok "java ${jv}"
+    else
+      n_ko "java ${jv:-?} < ${MIN_JAVA} — install a JDK ${MIN_JAVA}+"
+    fi
+  else
+    n_ko "java missing — install a JDK ${MIN_JAVA}+ (Android Gradle plugin requirement)"
+  fi
+  if [ -d "${ANDROID_HOME:-/nonexistent}" ] || [ -d "${ANDROID_SDK_ROOT:-/nonexistent}" ]; then
+    n_ok "Android SDK (${ANDROID_HOME:-$ANDROID_SDK_ROOT})"
+  else
+    n_ko "Android SDK missing — install it and export ANDROID_HOME"
+  fi
+  if command -v adb >/dev/null 2>&1; then
+    n_ok "adb (deploy)"
+  else
+    n_note "adb not in PATH — only 'deploy' needs it (found in \$ANDROID_HOME/platform-tools)"
+  fi
+
+  # --- Sync server ----------------------------------------------------------
+  n_sec "server — standalone binary"
+  n_note "nothing beyond dart: 'dart compile exe' bundles the runtime"
+
+  # --- Browser extension ----------------------------------------------------
+  n_sec "extension — dist + Chrome/Firefox/AMO packages"
+  if command -v node >/dev/null 2>&1; then
+    nv="$(node --version 2>/dev/null | sed 's/^v//')"
+    if n_ge "${nv}" "${MIN_NODE}"; then
+      n_ok "node ${nv}"
+    else
+      n_ko "node ${nv:-?} < ${MIN_NODE} — install Node ${MIN_NODE}+ (or nvm)"
+    fi
+  else
+    n_ko "node missing — install Node ${MIN_NODE}+"
+  fi
+  n_bin npm "it ships with Node; add it to PATH"
+  n_note "web-ext comes from 'npm ci' (devDependency), no global install needed"
+
+  # --- Windows (informative) ------------------------------------------------
+  n_sec "windows — not a build.sh target"
+  n_note "flutter build windows --release needs Visual Studio 2022+ with the"
+  n_note "'Desktop development with C++' workload (see INSTALL.md)"
+
+  printf '\n'
+  if [ "${missing}" -eq 0 ]; then
+    printf '\033[1;32mEverything the builds need is installed.\033[0m\n'
+  else
+    printf '\033[1;31m%d item(s) missing.\033[0m\n' "${missing}"
+  fi
   exit 0
 fi
 
@@ -138,6 +284,7 @@ require() {
   # require <cmd> <message>
   if ! command -v "$1" >/dev/null 2>&1; then
     fail "$2"
+    printf '    run "./build.sh needed" for the full prerequisite list\n' >&2
     exit 1
   fi
 }
