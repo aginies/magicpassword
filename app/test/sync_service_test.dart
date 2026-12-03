@@ -82,6 +82,26 @@ void main() {
         clientFactory: (url) => SyncClient(url, httpClient: makeMock()),
       );
 
+  /// Attend que [condition] devienne vraie (échec après [timeout]).
+  ///
+  /// Préférable à `pumpEventQueue()` seul : un pull implique une requête HTTP
+  /// simulée **et** une écriture disque, dont la durée n'est pas bornée sur un
+  /// runner CI chargé — un nombre fixe de tours de boucle d'événements rend le
+  /// test flaky (168 tests passaient, celui-ci échouait sur GitHub Actions).
+  Future<void> waitFor(
+    bool Function() condition, {
+    Duration timeout = const Duration(seconds: 10),
+    String? reason,
+  }) async {
+    final deadline = DateTime.now().add(timeout);
+    while (!condition()) {
+      if (DateTime.now().isAfter(deadline)) {
+        fail(reason ?? 'condition non satisfaite après $timeout');
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+  }
+
   setUp(() async {
     state = {};
     tempDir = await Directory.systemTemp.createTemp('sync_test');
@@ -465,7 +485,9 @@ void main() {
     // Coffre verrouillé (état initial) : pas de sync. Déverrouillage →
     // sync immédiat.
     s.setVaultUnlocked(true);
-    await pumpEventQueue();
+    // Le pull est asynchrone (HTTP simulé + écriture fichier) : attendre son
+    // effet observable, pas un nombre fixe de tours de boucle.
+    await waitFor(() => s.version == 5);
     expect(state['pulls'], 1);
     // Le pull a remplacé le fichier local.
     expect(await File(vaultPath).readAsBytes(), [9]);
@@ -510,8 +532,7 @@ void main() {
     // Déverrouiller puis reverrouiller : le sync a lieu à l'ouverture, pas
     // pendant le verrouillage.
     s.setVaultUnlocked(true);
-    await pumpEventQueue();
-    expect(state['pulls'], 1);
+    await waitFor(() => state['pulls'] == 1);
     s.setVaultUnlocked(false);
     state['pulls'] = 0;
     await pumpEventQueue();
