@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'l10n/app_localizations.dart';
 import 'l10n/delegates.dart';
 import 'lock/auto_lock.dart';
+import 'platform/secure_clipboard.dart';
 import 'state/settings.dart';
 import 'state/vault_controller.dart';
 import 'ui/about_screen.dart';
@@ -115,7 +116,10 @@ class _UnlockedShellState extends State<UnlockedShell> {
     return _AutoLockTicker(
       timeout: settings.autoLockDuration,
       enabled: !settings.autoLockNever,
-      onLock: vault.lock,
+      onLock: () {
+        vault.lock();
+        SecureClipboard.clearIfSecretPresent();
+      },
       // Sous-navigateur dédié au coffre déverrouillé : les routes poussées
       // (détail, édition) vivent ici, pas sur le navigateur racine. Au
       // verrouillage, RootShell remplace UnlockedShell par UnlockScreen et ce

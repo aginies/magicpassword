@@ -172,6 +172,15 @@ void main() {
       expect(ct1, isNot(ct2));
       expect(ss1, isNot(ss2));
     });
+
+    test('point de petit ordre X25519 rejeté (RFC 7748 §6)', () {
+      final (pk, sk) = HybridKem.generateKeyPair();
+      final (ct, _) = HybridKem.encapsulate(pk);
+      // Remplace epk (premiers 32 octets) par un point nul (petit ordre)
+      final zeroEpk = Uint8List.fromList(ct);
+      zeroEpk.fillRange(0, 32, 0);
+      expect(() => HybridKem.decapsulate(sk, zeroEpk), throwsFormatException);
+    });
   });
 
   group('AesGcm', () {

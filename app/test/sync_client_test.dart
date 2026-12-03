@@ -73,7 +73,7 @@ void main() {
           }
           return json({'error': 'not found'}, 404);
         });
-        final client = SyncClient('http://x', httpClient: mock);
+        final client = SyncClient('https://x', httpClient: mock);
 
         await client.register('a@b.com', 'pw');
         expect(captured!.containsKey('registrationToken'), isFalse,
@@ -84,12 +84,12 @@ void main() {
       });
 
   test('login → token', () async {
-    final client = SyncClient('http://x', httpClient: makeMock());
+    final client = SyncClient('https://x', httpClient: makeMock());
     expect(await client.login('a@b.com', 'pw'), 'good-token');
   });
 
   test('pull sans coffre → null', () async {
-    final client = SyncClient('http://x', httpClient: makeMock());
+    final client = SyncClient('https://x', httpClient: makeMock());
     expect(await client.pull('good-token'), isNull);
   });
 
@@ -100,7 +100,7 @@ void main() {
       'timestamp': 1000,
       'checksum': 'abc'
     };
-    final client = SyncClient('http://x', httpClient: makeMock());
+    final client = SyncClient('https://x', httpClient: makeMock());
     final meta = await client.pull('good-token');
     expect(meta, isNotNull);
     expect(meta!.blob, [1, 2, 3]);
@@ -110,7 +110,7 @@ void main() {
   });
 
   test('push stocké → PushResult(stored: true)', () async {
-    final client = SyncClient('http://x', httpClient: makeMock());
+    final client = SyncClient('https://x', httpClient: makeMock());
     final meta = VaultMeta(
         blob: Uint8List.fromList([1]), version: 1, timestamp: 1000, checksum: 'abc');
     final result = await client.push('good-token', meta);
@@ -126,7 +126,7 @@ void main() {
       'timestamp': 2000,
       'checksum': 'x'
     };
-    final client = SyncClient('http://x', httpClient: makeMock());
+    final client = SyncClient('https://x', httpClient: makeMock());
     final meta = VaultMeta(
         blob: Uint8List.fromList([1]), version: 1, timestamp: 1000, checksum: 'abc');
     await expectLater(
@@ -137,13 +137,13 @@ void main() {
   });
 
   test('pull jeton invalide → SyncAuthException', () async {
-    final client = SyncClient('http://x', httpClient: makeMock());
+    final client = SyncClient('https://x', httpClient: makeMock());
     await expectLater(client.pull('bad-token'), throwsA(isA<SyncAuthException>()));
   });
 
   test('erreur réseau → SyncNetworkException', () async {
     final client = SyncClient(
-      'http://x',
+      'https://x',
       httpClient: MockClient((_) async => throw http.ClientException('no server')),
     );
     await expectLater(
@@ -151,13 +151,13 @@ void main() {
   });
 
   test('changePassword → le serveur reçoit le courant + le nouveau', () async {
-    final client = SyncClient('http://x', httpClient: makeMock());
+    final client = SyncClient('https://x', httpClient: makeMock());
     await client.changePassword('good-token', 'pw', 'nouveau');
     expect(state['password'], 'nouveau');
   });
 
   test('changePassword courant erroné → SyncAuthException', () async {
-    final client = SyncClient('http://x', httpClient: makeMock());
+    final client = SyncClient('https://x', httpClient: makeMock());
     await expectLater(
       client.changePassword('good-token', 'wrong', 'nouveau'),
       throwsA(isA<SyncAuthException>()),
@@ -165,10 +165,36 @@ void main() {
   });
 
   test('changePassword jeton invalide → SyncAuthException', () async {
-    final client = SyncClient('http://x', httpClient: makeMock());
+    final client = SyncClient('https://x', httpClient: makeMock());
     await expectLater(
       client.changePassword('bad-token', 'pw', 'nouveau'),
       throwsA(isA<SyncAuthException>()),
     );
+  });
+
+  group('sécurité HTTPS du serveur de synchronisation', () {
+    test('isAllowedServerUrl accepte https et localhost/127.0.0.1/[::1]', () {
+      expect(isAllowedServerUrl('https://sync.example.com'), isTrue);
+      expect(isAllowedServerUrl('https://my-server.org:8888'), isTrue);
+      expect(isAllowedServerUrl('http://localhost'), isTrue);
+      expect(isAllowedServerUrl('http://localhost:8888'), isTrue);
+      expect(isAllowedServerUrl('http://127.0.0.1:8888'), isTrue);
+      expect(isAllowedServerUrl('http://[::1]:8888'), isTrue);
+    });
+
+    test('isAllowedServerUrl refuse http distant et schémas non-http', () {
+      expect(isAllowedServerUrl('http://sync.example.com'), isFalse);
+      expect(isAllowedServerUrl('http://192.168.1.10:8888'), isFalse);
+      expect(isAllowedServerUrl('ftp://sync.example.com'), isFalse);
+      expect(isAllowedServerUrl(''), isFalse);
+      expect(isAllowedServerUrl('invalid-url'), isFalse);
+    });
+
+    test('SyncClient refuse http distant avec SyncException', () {
+      expect(
+        () => SyncClient('http://sync.example.com:8888'),
+        throwsA(isA<SyncException>()),
+      );
+    });
   });
 }

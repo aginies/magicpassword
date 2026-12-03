@@ -114,21 +114,21 @@ void main() {
 
   test('connect (register) → état configuré', () async {
     final s = makeService();
-    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    await s.connect('https://x', 'a@b.com', 'pw', register: true);
     expect(s.isConfigured, true);
-    expect(s.serverUrl, 'http://x');
+    expect(s.serverUrl, 'https://x');
     expect(s.email, 'a@b.com');
   });
 
   test('connect (login) → état configuré', () async {
     final s = makeService();
-    await s.connect('http://x', 'a@b.com', 'pw');
+    await s.connect('https://x', 'a@b.com', 'pw');
     expect(s.isConfigured, true);
   });
 
   test('disconnect → état effacé', () async {
     final s = makeService();
-    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    await s.connect('https://x', 'a@b.com', 'pw', register: true);
     await s.disconnect();
     expect(s.isConfigured, false);
     expect(s.serverUrl, isNull);
@@ -138,22 +138,22 @@ void main() {
   test('disconnect → dernière adresse/email mémorisées (pré-remplissage)',
       () async {
     final s = makeService();
-    await s.connect('http://srv', 'a@b.com', 'pw', register: true);
+    await s.connect('https://srv', 'a@b.com', 'pw', register: true);
     await s.disconnect();
     // La config active est effacée…
     expect(s.isConfigured, false);
     expect(s.serverUrl, isNull);
     // …mais la dernière adresse/email sont conservées pour pré-remplir le
     // dialogue de connexion (on ne re-saisit que le mot de passe).
-    expect(s.lastUrl, 'http://srv');
+    expect(s.lastUrl, 'https://srv');
     expect(s.lastEmail, 'a@b.com');
   });
 
   test('checkUrlReachable → true si joignable, false sinon', () async {
     final s = makeService();
-    expect(await s.checkUrlReachable('http://srv'), true);
+    expect(await s.checkUrlReachable('https://srv'), true);
     state['unreachable'] = true;
-    expect(await s.checkUrlReachable('http://srv'), false);
+    expect(await s.checkUrlReachable('https://srv'), false);
     // URL malformée (pas http/https) → false sans requête.
     expect(await s.checkUrlReachable('srv'), false);
     expect(await s.checkUrlReachable(''), false);
@@ -161,7 +161,7 @@ void main() {
 
   test('restoreSession → session restaurée', () async {
     final s = makeService();
-    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    await s.connect('https://x', 'a@b.com', 'pw', register: true);
     final s2 = makeService();
     expect(await s2.restoreSession(), true);
     expect(s2.isConfigured, true);
@@ -170,7 +170,7 @@ void main() {
   test('pullIfNeeded (serveur plus récent) → remplace le fichier local',
       () async {
     final s = makeService();
-    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    await s.connect('https://x', 'a@b.com', 'pw', register: true);
     File(vaultPath).writeAsBytesSync([1]);
     await prefs.setInt('sync.timestamp', 1000);
     state['vault'] = {
@@ -187,7 +187,7 @@ void main() {
 
   test('pullIfNeeded (serveur plus ancien) → pas de changement', () async {
     final s = makeService();
-    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    await s.connect('https://x', 'a@b.com', 'pw', register: true);
     File(vaultPath).writeAsBytesSync([1]);
     await prefs.setInt('sync.timestamp', 2000);
     state['vault'] = {
@@ -204,7 +204,7 @@ void main() {
   test('pushAfterSave → pousse le blob + met à jour version/timestamp',
       () async {
     final s = makeService();
-    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    await s.connect('https://x', 'a@b.com', 'pw', register: true);
     await s.pushAfterSave(Uint8List.fromList([1, 2, 3]));
     expect(state['vault'], isNotNull);
     expect(base64Decode((state['vault'] as Map)['blob'] as String), [1, 2, 3]);
@@ -214,7 +214,7 @@ void main() {
 
   test('pushAfterSave conflit (serveur plus récent) → serverHasNewer', () async {
     final s = makeService();
-    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    await s.connect('https://x', 'a@b.com', 'pw', register: true);
     final futureTs = DateTime.now().millisecondsSinceEpoch + 100000;
     state['vault'] = {
       'blob': base64.encode([9]),
@@ -235,7 +235,7 @@ void main() {
   test('push hors ligne → pushPending, rejoué au retour au premier plan',
       () async {
     final s = makeService();
-    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    await s.connect('https://x', 'a@b.com', 'pw', register: true);
     File(vaultPath).writeAsBytesSync([1, 2, 3]);
     s.setVaultUnlocked(true);
     state['unreachable'] = true;
@@ -260,7 +260,7 @@ void main() {
   test('push 401 → session perdue + pushPending ; reconnexion → poussé',
       () async {
     final s = makeService();
-    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    await s.connect('https://x', 'a@b.com', 'pw', register: true);
     File(vaultPath).writeAsBytesSync([1, 2, 3]);
     state['tokenValid'] = false;
     await s.pushAfterSave(Uint8List.fromList([1, 2, 3]));
@@ -277,7 +277,7 @@ void main() {
   test('push en attente + pull plus récent → pushPending effacé (serveur gagne)',
       () async {
     final s = makeService();
-    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    await s.connect('https://x', 'a@b.com', 'pw', register: true);
     File(vaultPath).writeAsBytesSync([1]);
     state['unreachable'] = true;
     await s.pushAfterSave(Uint8List.fromList([1]));
@@ -298,7 +298,7 @@ void main() {
   test('pullIfNeeded (jeton expiré 401) → garde la config, perd la session',
       () async {
     final s = makeService();
-    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    await s.connect('https://x', 'a@b.com', 'pw', register: true);
     expect(s.isConfigured, true);
     expect(s.isAuthenticated, true);
     // Le jeton expire côté serveur.
@@ -306,7 +306,7 @@ void main() {
     await s.pullIfNeeded();
     // La config (serveur + email) est GARDEE, la session (jeton) est perdue.
     expect(s.isConfigured, true);
-    expect(s.serverUrl, 'http://x');
+    expect(s.serverUrl, 'https://x');
     expect(s.email, 'a@b.com');
     expect(s.isAuthenticated, false);
     expect(s.error, isNotNull);
@@ -314,7 +314,7 @@ void main() {
 
   test('redémarrage (jeton expiré) → l’app se souvient du serveur', () async {
     final s = makeService();
-    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    await s.connect('https://x', 'a@b.com', 'pw', register: true);
     // Le jeton expire (serveur redémarré / TTL dépassé).
     state['tokenValid'] = false;
     // Redémarrage : nouveau service, restauration de la session.
@@ -323,14 +323,14 @@ void main() {
     await s2.pullIfNeeded();
     // L’app se souvient du serveur + email (config), mais la session est perdue.
     expect(s2.isConfigured, true);
-    expect(s2.serverUrl, 'http://x');
+    expect(s2.serverUrl, 'https://x');
     expect(s2.email, 'a@b.com');
     expect(s2.isAuthenticated, false);
   });
 
   test('reconnect (après expiration) → session restaurée', () async {
     final s = makeService();
-    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    await s.connect('https://x', 'a@b.com', 'pw', register: true);
     state['tokenValid'] = false;
     await s.pullIfNeeded();
     expect(s.isAuthenticated, false);
@@ -345,7 +345,7 @@ void main() {
   test('deleteAccount → supprime le compte serveur + efface l’état local',
       () async {
     final s = makeService();
-    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    await s.connect('https://x', 'a@b.com', 'pw', register: true);
     await s.deleteAccount();
     expect(state['deleted'], true); // le serveur a bien reçu le DELETE
     expect(s.isConfigured, false);
@@ -357,7 +357,7 @@ void main() {
   test('changePassword → le serveur reçoit la requête, session conservée',
       () async {
     final s = makeService();
-    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    await s.connect('https://x', 'a@b.com', 'pw', register: true);
     await s.changePassword('pw', 'nouveau');
     expect(state['passwordChanged'], true); // le serveur a bien reçu le POST
     // Le jeton courant est conservé (le serveur le préserve) : pas de
@@ -377,7 +377,7 @@ void main() {
 
   test('lastSyncAt → mis à jour après un sync effectif (push)', () async {
     final s = makeService();
-    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    await s.connect('https://x', 'a@b.com', 'pw', register: true);
     expect(s.lastSyncAt, 0); // pas encore de sync effectif
     await s.pushAfterSave(Uint8List.fromList([1, 2, 3]));
     expect(s.lastSyncAt, greaterThan(0));
@@ -394,7 +394,7 @@ void main() {
     final s = makeService();
     var replaced = 0;
     s.onLocalReplaced = () async => replaced++;
-    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    await s.connect('https://x', 'a@b.com', 'pw', register: true);
     // connect() tire le coffre serveur plus récent : fichier remplacé,
     // callback appelé (l'app recharge le coffre déverrouillé).
     expect(replaced, 1);
@@ -408,11 +408,11 @@ void main() {
     state['authFails'] = true;
     final s = makeService();
     await expectLater(
-      s.connect('http://srv', 'a@b.com', 'pw'),
+      s.connect('https://srv', 'a@b.com', 'pw'),
       throwsA(isA<SyncException>()),
     );
     // Les valeurs saisies sont mémorisées pour pré-remplir le dialogue…
-    expect(s.lastUrl, 'http://srv');
+    expect(s.lastUrl, 'https://srv');
     expect(s.lastEmail, 'a@b.com');
     // …mais aucune session n'est établie (et aucun mot de passe stocké).
     expect(s.isConfigured, false);
@@ -427,7 +427,7 @@ void main() {
     // suite, pas à la première modification.
     await File(vaultPath).writeAsBytes([7, 7, 7]);
     final s = makeService();
-    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    await s.connect('https://x', 'a@b.com', 'pw', register: true);
     expect(state['vault'], isNotNull);
     final v = state['vault'] as Map<String, dynamic>;
     expect(v['version'], 1);
@@ -445,7 +445,7 @@ void main() {
       'checksum': 'x',
     };
     final s = makeService();
-    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    await s.connect('https://x', 'a@b.com', 'pw', register: true);
     // Le pull a remplacé le local : pas de push redondant (version inchangée).
     final v = state['vault'] as Map<String, dynamic>;
     expect(v['version'], 3);
@@ -471,7 +471,7 @@ void main() {
   test('déverrouillage → sync immédiat (pull) si connecté + auto-sync',
       () async {
     final s = makeService();
-    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    await s.connect('https://x', 'a@b.com', 'pw', register: true);
     // Le connect a déjà fait un pull : on remet le compteur à zéro.
     state['pulls'] = 0;
     // Le serveur a un coffre plus récent.
@@ -497,7 +497,7 @@ void main() {
   test('synchro auto désactivée → pas de sync immédiat à l’ouverture',
       () async {
     final s = makeService();
-    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    await s.connect('https://x', 'a@b.com', 'pw', register: true);
     state['pulls'] = 0;
     await s.setAutoSync(false, 5);
     await prefs.setInt('sync.timestamp', 1000);
@@ -515,7 +515,7 @@ void main() {
 
   test('coffre verrouillé → pas de sync automatique (invariant)', () async {
     final s = makeService();
-    await s.connect('http://x', 'a@b.com', 'pw', register: true);
+    await s.connect('https://x', 'a@b.com', 'pw', register: true);
     state['pulls'] = 0;
     await prefs.setInt('sync.timestamp', 1000);
     state['vault'] = {

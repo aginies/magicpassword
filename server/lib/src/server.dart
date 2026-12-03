@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -6,6 +7,92 @@ import 'package:shelf/shelf.dart';
 
 import 'auth.dart';
 import 'db.dart';
+
+/// Limiteur de débit (anti-brute-force et anti-déni de service).
+class RateLimiter {
+  RateLimiter({
+    this.maxFailures = 5,
+    this.maxRegistrations = 10,
+    this.window = const Duration(minutes: 1),
+  });
+
+  final int maxFailures;
+  final int maxRegistrations;
+  final Duration window;
+
+  final Map<String, List<int>> _failedAttempts = {};
+  final Map<String, List<int>> _registrations = {};
+
+  bool isFailureLimitExceeded(String key) {
+    _prune(_failedAttempts);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final list = _failedAttempts[key];
+    if (list == null) return false;
+    list.removeWhere((ts) => now - ts > window.inMilliseconds);
+    return list.length >= maxFailures;
+  }
+
+  void recordFailure(String key) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final list = _failedAttempts.putIfAbsent(key, () => []);
+    list.add(now);
+  }
+
+  bool isRegistrationLimitExceeded(String ip) {
+    _prune(_registrations);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final list = _registrations.putIfAbsent(ip, () => []);
+    list.removeWhere((ts) => now - ts > window.inMilliseconds);
+    if (list.length >= maxRegistrations) return true;
+    list.add(now);
+    return false;
+  }
+
+  void reset(String key) {
+    _failedAttempts.remove(key);
+  }
+
+  void _prune(Map<String, List<int>> map) {
+    if (map.length > 500) {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      map.removeWhere((_, list) {
+        list.removeWhere((ts) => now - ts > window.inMilliseconds);
+        return list.isEmpty;
+      });
+    }
+  }
+}
+
+/// Sémaphore asynchrone pour borner les calculs Argon2 concurrents (64 Mo par calcul).
+class _AsyncSemaphore {
+  _AsyncSemaphore(this.maxPermits, {this.maxQueue = 16});
+  final int maxPermits;
+  final int maxQueue;
+  int _currentPermits = 0;
+  final List<Completer<void>> _waiters = [];
+
+  Future<T> run<T>(Future<T> Function() action) async {
+    if (_currentPermits < maxPermits) {
+      _currentPermits++;
+    } else {
+      if (_waiters.length >= maxQueue) {
+        throw _ApiError('server busy, please retry later', 429);
+      }
+      final completer = Completer<void>();
+      _waiters.add(completer);
+      await completer.future;
+    }
+    try {
+      return await action();
+    } finally {
+      if (_waiters.isNotEmpty) {
+        _waiters.removeAt(0).complete();
+      } else {
+        _currentPermits--;
+      }
+    }
+  }
+}
 
 /// Serveur REST de synchronisation (E2E : ne stocke que le coffre chiffré).
 ///
@@ -38,11 +125,15 @@ class SyncServer {
       [Auth? auth,
       Duration sessionTtl = const Duration(hours: 24),
       void Function(String line)? log,
-      String registrationToken = ''])
+      String registrationToken = '',
+      RateLimiter? rateLimiter,
+      int maxConcurrentAuth = 4])
       : _auth = auth ?? Auth(),
         _sessionTtl = sessionTtl,
         _log = log ?? _stdoutLog,
-        _registrationToken = registrationToken;
+        _registrationToken = registrationToken,
+        _rateLimiter = rateLimiter ?? RateLimiter(),
+        _authSemaphore = _AsyncSemaphore(maxConcurrentAuth);
 
   final Db _db;
   final Auth _auth;
@@ -53,6 +144,10 @@ class SyncServer {
   /// valeur (comparaison constante en temps) : l'inscription n'est plus
   /// ouverte à n'importe qui. Vide par défaut = inscription ouverte.
   final String _registrationToken;
+  final RateLimiter _rateLimiter;
+  final _AsyncSemaphore _authSemaphore;
+
+  static final Uint8List _dummySalt = Uint8List(16);
 
   static void _stdoutLog(String line) => stdout.writeln(line);
 
@@ -60,6 +155,19 @@ class SyncServer {
   void _audit(String action, String email, [String detail = '']) {
     final ts = DateTime.now().toIso8601String();
     _log('$ts $action $email${detail.isEmpty ? '' : ' $detail'}');
+  }
+
+  /// Extrait l'IP cliente (pour le rate limiting).
+  String _clientIp(Request request) {
+    final xff = request.headers['x-forwarded-for'];
+    if (xff != null && xff.isNotEmpty) {
+      return xff.split(',').first.trim();
+    }
+    final connectionInfo = request.context['shelf.io.connection_info'];
+    if (connectionInfo is HttpConnectionInfo) {
+      return connectionInfo.remoteAddress.address;
+    }
+    return '127.0.0.1';
   }
 
   /// Email de l'utilisateur authentifié (pour l'audit), `'?'` si inconnu.
@@ -75,6 +183,7 @@ class SyncServer {
   static const int _maxEmailLength = 254; // RFC 5321 : longueur max d'une adresse
   static const int _maxPasswordLength = 256;
   static const int _maxChecksumLength = 128; // le client envoie un SHA-256 hex (64)
+  static const Duration _maxClockSkew = Duration(minutes: 10);
 
   /// Refuse un email/mot de passe anormalement long (400).
   void _checkCredentialsLength(String email, String password) {
@@ -161,6 +270,11 @@ class SyncServer {
   // --- handlers ----------------------------------------------------------
 
   Future<Response> _register(Request request) async {
+    final ip = _clientIp(request);
+    if (_rateLimiter.isRegistrationLimitExceeded(ip)) {
+      _audit('REGISTER', ip, '429 registration rate limit exceeded');
+      throw _ApiError('too many registration attempts, please retry later', 429);
+    }
     final body = await _body(request);
     final email = (body['email'] as String?)?.trim().toLowerCase();
     final password = body['password'] as String?;
@@ -183,7 +297,7 @@ class SyncServer {
     }
     final now = DateTime.now().millisecondsSinceEpoch;
     final salt = _auth.randomSalt();
-    final hash = _auth.hashPassword(password, salt);
+    final hash = await _authSemaphore.run(() async => _auth.hashPassword(password, salt));
     final userId = _db.createUser(email, hash, salt, now);
     final token = _auth.randomToken();
     _db.createSession(token, userId, now, now + _sessionTtl.inMilliseconds);
@@ -192,6 +306,11 @@ class SyncServer {
   }
 
   Future<Response> _login(Request request) async {
+    final ip = _clientIp(request);
+    if (_rateLimiter.isFailureLimitExceeded(ip)) {
+      _audit('LOGIN', ip, '429 rate limit exceeded');
+      throw _ApiError('too many attempts, please retry later', 429);
+    }
     final body = await _body(request);
     final email = (body['email'] as String?)?.trim().toLowerCase();
     final password = body['password'] as String?;
@@ -199,14 +318,29 @@ class SyncServer {
       throw _ApiError('email and password required', 400);
     }
     _checkCredentialsLength(email, password);
+    if (_rateLimiter.isFailureLimitExceeded(email)) {
+      _audit('LOGIN', email, '429 rate limit exceeded');
+      throw _ApiError('too many attempts, please retry later', 429);
+    }
     final user = _db.userByEmail(email);
-    if (user == null || !_auth.verifyPassword(password, user.$3, user.$2)) {
+    final bool valid = await _authSemaphore.run(() async {
+      if (user != null) {
+        return _auth.verifyPassword(password, user.$3, user.$2);
+      } else {
+        _auth.hashPassword(password, _dummySalt);
+        return false;
+      }
+    });
+    if (!valid) {
+      _rateLimiter.recordFailure(ip);
+      _rateLimiter.recordFailure(email);
       _audit('LOGIN', email, '401 invalid credentials');
       throw _ApiError('invalid credentials', 401);
     }
+    _rateLimiter.reset(email);
     final now = DateTime.now().millisecondsSinceEpoch;
     final token = _auth.randomToken();
-    _db.createSession(token, user.$1, now, now + _sessionTtl.inMilliseconds);
+    _db.createSession(token, user!.$1, now, now + _sessionTtl.inMilliseconds);
     _db.touchUser(user.$1, now);
     _audit('LOGIN', email, 'ok');
     return _json({'token': token});
@@ -252,6 +386,9 @@ class SyncServer {
       throw _ApiError('invalid base64 blob', 400);
     }
     final now = DateTime.now().millisecondsSinceEpoch;
+    if (timestamp < 0 || timestamp > now + _maxClockSkew.inMilliseconds) {
+      throw _ApiError('invalid timestamp or too far in the future', 400);
+    }
     final stored = _db.putVault(userId, blob, version, timestamp, checksum, now);
     if (!stored) {
       final current = _db.getVault(userId)!;
@@ -296,6 +433,12 @@ class SyncServer {
   /// souvent une suspicion de compromission.
   Future<Response> _changePassword(Request request) async {
     final userId = _requireAuth(request);
+    final ip = _clientIp(request);
+    final email = _emailOf(userId);
+    if (_rateLimiter.isFailureLimitExceeded(ip) || _rateLimiter.isFailureLimitExceeded(email)) {
+      _audit('PASSWORD_CHANGE', email, '429 rate limit exceeded');
+      throw _ApiError('too many attempts, please retry later', 429);
+    }
     final body = await _body(request);
     final current = body['currentPassword'] as String?;
     final next = body['newPassword'] as String?;
@@ -309,18 +452,25 @@ class SyncServer {
       throw _ApiError('new password too long', 400);
     }
     final user = _db.userById(userId);
-    if (user == null || !_auth.verifyPassword(current, user.$3, user.$2)) {
-      _audit('PASSWORD_CHANGE', _emailOf(userId), '401 invalid current password');
+    final bool valid = await _authSemaphore.run(() async {
+      if (user == null) return false;
+      return _auth.verifyPassword(current, user.$3, user.$2);
+    });
+    if (!valid) {
+      _rateLimiter.recordFailure(ip);
+      _rateLimiter.recordFailure(email);
+      _audit('PASSWORD_CHANGE', email, '401 invalid current password');
       throw _ApiError('invalid current password', 401);
     }
+    _rateLimiter.reset(email);
     final salt = _auth.randomSalt();
-    final hash = _auth.hashPassword(next, salt);
+    final hash = await _authSemaphore.run(() async => _auth.hashPassword(next, salt));
     _db.updateUserPassword(userId, hash, salt);
     // Déconnecte les autres appareils (la session courante est préservée).
     final header = request.headers['authorization']!;
     final token = header.substring('Bearer '.length);
     _db.deleteSessionsExcept(userId, token);
-    _audit('PASSWORD_CHANGE', _emailOf(userId), 'ok');
+    _audit('PASSWORD_CHANGE', email, 'ok');
     return _json({'changed': true});
   }
 }
