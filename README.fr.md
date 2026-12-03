@@ -162,6 +162,7 @@ lèvent `UnsupportedVaultException`.
 | HKDF-SHA256 | `core/lib/pqc/hkdf.dart` | maison, RFC 5869, vecteurs testés |
 | AES-256-GCM | `pointycastle` | wrapper `core/lib/pqc/aes_gcm.dart` |
 | Argon2d | `pointycastle` | variante imposée par le format KDBX4 |
+| Argon2id | `pointycastle` (serveur) | hash du mot de passe **de compte**, RFC 9106 — hors coffre |
 | KDBX4 | fork de `kdbx.dart` | voir ci-dessous |
 | Mètre de force | `zxcvbn` | voir « Limites connues » |
 
@@ -169,6 +170,13 @@ lèvent `UnsupportedVaultException`.
 l'Argon2d. Utiliser Argon2id ici rendrait le KDBX4 interne illisible ailleurs, ou
 imposerait un second KDF (double coût au déverrouillage). Le choix est commenté
 dans `VaultFile._deriveKdf`.
+
+Cette contrainte ne concerne **que le coffre**. Côté serveur de sync, le mot de
+passe **de compte** — distinct du mot de passe maître, qui ne quitte jamais
+l'appareil — est haché en **Argon2id** (64 MiB, 3 itérations, 1 lane, RFC 9106)
+dans `server/lib/src/auth.dart` ; les comptes créés en Argon2d avant la 0.9.4
+restent valables et sont réhachés en Argon2id à leur première connexion
+réussie. Voir [server/README.fr.md](server/README.fr.md#mots-de-passe-de-compte).
 
 ## Modèle typé (Phase 2)
 

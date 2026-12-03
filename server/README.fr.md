@@ -6,6 +6,21 @@ Serveur REST simple (Dart, `shelf`) sur **SQLite** (`sqlite3`). Il ne stocke
 que le coffre **chiffré** (E2E) : ni mot de passe maître, ni contenu en clair,
 ni clé de déchiffrement. Le blob est le coffre déjà encapsulé PQC côté client.
 
+## Mots de passe de compte
+
+Le mot de passe **de compte** (authentification REST) est distinct du mot de
+passe maître du coffre, qui n'est jamais transmis (chiffrement de bout en bout).
+Il est stocké salé (16 o) et haché en **Argon2id** (RFC 9106) : 64 MiB,
+3 itérations, 1 lane, 32 o de sortie ; les calculs sont sérialisés par un
+sémaphore (64 Mo de RAM par calcul).
+
+Les comptes créés avec l'ancienne variante **Argon2d** restent valables : la
+vérification tente Argon2id puis Argon2d, et un hash Argon2d est réhaché en
+Argon2id à la première connexion réussie (tracé dans le journal d'audit :
+« upgraded password hash to Argon2id »). Les hachés de compte ne sont **pas**
+dans le coffre : changer le mot de passe maître ne les touche pas, et
+inversement.
+
 ## Démarrer
 
 ```sh
