@@ -282,7 +282,13 @@ sur smartphone (adb) et lancer le serveur et l'application :
 ./build.sh deploy          # APK release + installation sur smartphone (adb)
 ./build.sh run server      # lance le serveur de sync (port 8888)
 ./build.sh run app         # lance l'application Flutter
+./build.sh needed          # vérifie les prérequis, ne construit rien
 ```
+
+`./build.sh needed` coche ce qui est déjà installé (Flutter/Dart, les en-têtes
+CMake + GTK 3 + libsecret, JDK + SDK Android, Node) et affiche la commande
+d'installation pour votre distribution ; Flutter s'installe à la main
+([installation manuelle](https://docs.flutter.dev/install/manual)).
 
 Builds et tests par composant :
 

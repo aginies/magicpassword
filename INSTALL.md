@@ -7,6 +7,11 @@ from source.
 
 ## Prerequisites
 
+Run `./build.sh needed` to check all of this on your machine: it ticks off
+what is installed, prints the install command for your distribution, and
+installs nothing. Flutter itself is not packaged — install it by hand
+([manual install](https://docs.flutter.dev/install/manual)).
+
 | Component | Needed for |
 |---|---|
 | Flutter (stable) + Dart | app, server |
