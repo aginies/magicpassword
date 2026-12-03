@@ -112,6 +112,21 @@ class _AsyncSemaphore {
 ///   ou 401 (mot de passe courant erroné) ; déconnecte les autres sessions
 /// - `DELETE /api/account` (auth) → 204
 ///
+/// Groupes de partage (un groupe = un coffre KDBX partagé, un blob, une clé
+/// `K_g` transmise hors serveur par QR) :
+/// - `GET    /api/groups`                    → `[{id,name,key_version,role}]`
+/// - `POST   /api/groups`                  `{name}` → `{id}` (le créateur est `owner`)
+/// - `GET    /api/groups/{id}`               → `{id,name,key_version,role,members}`
+/// - `POST   /api/groups/{id}/members`     `{email}` → 204 (owner uniquement)
+/// - `DELETE /api/groups/{id}/members/{uid}` → 204 + `key_version++`,
+/// - `GET    /api/groups/{id}/vault`         → `{blob,version,timestamp,checksum}` ou 404
+/// - `PUT    /api/groups/{id}/vault`       `{blob,version,timestamp,checksum}`
+///   → `{stored: true}` ou 409 + l'état serveur (comme `/api/vault`)
+///
+/// Le serveur ne voit **jamais** la clé de groupe : il ne stocke que le blob
+/// chiffré et l'état (version/checksum). Un membre non révoqué peut tout lire
+/// et tout écrire dans le groupe — pas de permission par entrée.
+///
 /// Le blob est le coffre déjà encapsulé PQC côté client ; le serveur ne voit
 /// que du chiffré. En production le canal est TLS.
 ///
@@ -220,6 +235,12 @@ class SyncServer {
       if (request.method == 'DELETE' && path == 'api/account') {
         return await _deleteAccount(request);
       }
+      final segments = request.url.pathSegments;
+      if (segments.length >= 2 &&
+          segments[0] == 'api' &&
+          segments[1] == 'groups') {
+        return await _groupsRoute(request, segments);
+      }
       return _json({'error': 'not found'}, 404);
     } on _ApiError catch (e) {
       return _json({'error': e.message}, e.status);
@@ -266,7 +287,7 @@ class SyncServer {
     return userId;
   }
 
-  Response _json(Map<String, dynamic> body, [int status = 200]) => Response(
+  Response _json(Object body, [int status = 200]) => Response(
         status,
         body: jsonEncode(body),
         headers: {'content-type': 'application/json'},
@@ -483,6 +504,251 @@ class SyncServer {
     _db.deleteSessionsExcept(userId, token);
     _audit('PASSWORD_CHANGE', email, 'ok');
     return _json({'changed': true});
+  }
+
+  // --- groupes de partage ------------------------------------------------
+
+  /// Longueur maximale du nom d'un groupe (affiché dans une liste).
+  static const int _maxGroupNameLength = 64;
+
+  /// Taille maximale du blob d'un groupe (8 Mio) : un groupe partage quelques
+  /// centaines d'entrées, pas une base entière. Plus petit que le plafond du
+  /// coffre personnel pour borner ce qu'un membre peut imposer aux autres.
+  static const int _maxGroupBlobBytes = 8 * 1024 * 1024;
+
+  /// Routage de `api/groups…` (les ids sont des entiers serveur).
+  Future<Response> _groupsRoute(Request request, List<String> segments) async {
+    if (segments.length == 2) {
+      if (request.method == 'GET') return _listGroups(request);
+      if (request.method == 'POST') return _createGroup(request);
+      throw _ApiError('method not allowed', 405);
+    }
+    final groupId = int.tryParse(segments[2]);
+    if (groupId == null) throw _ApiError('invalid group id', 400);
+    if (segments.length == 3) {
+      if (request.method == 'GET') return _getGroup(request, groupId);
+      throw _ApiError('method not allowed', 405);
+    }
+    if (segments.length == 4 && segments[3] == 'vault') {
+      if (request.method == 'GET') return _getGroupVault(request, groupId);
+      if (request.method == 'PUT') return _putGroupVault(request, groupId);
+      throw _ApiError('method not allowed', 405);
+    }
+    if (segments.length == 4 && segments[3] == 'members') {
+      if (request.method == 'POST') return _addGroupMember(request, groupId);
+      throw _ApiError('method not allowed', 405);
+    }
+    if (segments.length == 5 && segments[3] == 'members') {
+      if (request.method == 'DELETE') {
+        final targetUserId = int.tryParse(segments[4]);
+        if (targetUserId == null) throw _ApiError('invalid user id', 400);
+        return _removeGroupMember(request, groupId, targetUserId);
+      }
+      throw _ApiError('method not allowed', 405);
+    }
+    throw _ApiError('not found', 404);
+  }
+
+  /// Authentifie et vérifie l'appartenance au groupe [groupId].
+  ///
+  /// `404` si le groupe n'existe pas, `403` si l'appelant n'en est pas membre :
+  /// un non-membre ne peut pas distinguer un groupe inexistant d'un groupe
+  /// auquel il n'a pas accès (anti-énumération des ids).
+  (int, String) _requireMember(Request request, int groupId) {
+    final userId = _requireAuth(request);
+    if (_db.groupById(groupId) == null) {
+      throw _ApiError('group not found', 404);
+    }
+    final role = _db.memberRole(groupId, userId);
+    if (role == null) {
+      _audit('GROUP_DENIED', _emailOf(userId), 'g=$groupId 403 not a member');
+      throw _ApiError('not a member of this group', 403);
+    }
+    return (userId, role);
+  }
+
+  Future<Response> _listGroups(Request request) async {
+    final userId = _requireAuth(request);
+    final groups = _db.groupsForUser(userId);
+    return _json([
+      for (final g in groups)
+        {
+          'id': g.id,
+          'name': g.name,
+          'key_version': g.keyVersion,
+          'role': g.role,
+        },
+    ]);
+  }
+
+  Future<Response> _createGroup(Request request) async {
+    final userId = _requireAuth(request);
+    final body = await _body(request);
+    final name = (body['name'] as String?)?.trim() ?? '';
+    if (name.isEmpty) throw _ApiError('name required', 400);
+    if (name.length > _maxGroupNameLength) throw _ApiError('name too long', 400);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final id = _db.createGroup(name, userId, now);
+    _audit('GROUP_CREATE', _emailOf(userId), 'g=$id name="$name"');
+    return _json({'id': id}, 201);
+  }
+
+  Future<Response> _getGroup(Request request, int groupId) async {
+    final (userId, role) = _requireMember(request, groupId);
+    final group = _db.groupById(groupId)!;
+    final members = _db.groupMembers(groupId);
+    _audit('GROUP_GET', _emailOf(userId), 'g=$groupId members=${members.length}');
+    return _json({
+      'id': group.id,
+      'name': group.name,
+      'key_version': group.keyVersion,
+      'role': role,
+      'members': [
+        for (final m in members) {'user_id': m.userId, 'email': m.email, 'role': m.role},
+      ],
+    });
+  }
+
+  /// Ajoute [email] au groupe. `owner` uniquement : un simple membre ne peut
+  /// pas faire entrer quelqu'un (il pourrait sinon élargir l'accès à son insu).
+  /// Le nouvel arrivant possède déjà `K_g` (transmise par QR hors serveur).
+  Future<Response> _addGroupMember(Request request, int groupId) async {
+    final (userId, role) = _requireMember(request, groupId);
+    if (role != 'owner') {
+      _audit('GROUP_JOIN', _emailOf(userId), 'g=$groupId 403 not owner');
+      throw _ApiError('only the owner can add members', 403);
+    }
+    final body = await _body(request);
+    final email = (body['email'] as String?)?.trim().toLowerCase();
+    if (email == null || email.isEmpty) throw _ApiError('email required', 400);
+    if (email.length > _maxEmailLength) throw _ApiError('email too long', 400);
+    final target = _db.userByEmail(email);
+    if (target == null) {
+      // Pas d'oracle d'existence de compte pour un simple membre (vérifié plus
+      // haut), mais l'owner a besoin du retour pour corriger une faute de
+      // frappe : 404 explicite, et l'action est journalisée.
+      _audit('GROUP_JOIN', _emailOf(userId), 'g=$groupId 404 unknown email $email');
+      throw _ApiError('unknown email', 404);
+    }
+    final targetId = target.$1;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (_db.memberRole(groupId, targetId) != null) {
+      // Idempotent : ré-ajouter un membre existant ne change ni son rôle ni
+      // `key_version` (aucune rotation de clé inutile).
+      _audit('GROUP_JOIN', _emailOf(userId), 'g=$groupId $email already member');
+      return Response(204);
+    }
+    _db.addGroupMember(groupId, targetId, 'member', now);
+    _audit('GROUP_JOIN', _emailOf(userId), 'g=$groupId added $email');
+    return Response(204);
+  }
+
+  /// Retire un membre : `owner` peut retirer n'importe qui, un membre ne peut
+  /// que se retirer lui-même (quitter). Chaque retrait incrémente
+  /// `key_version` : le propriétaire doit ensuite changer la clé du coffre de
+  /// groupe (rotation), sinon le partant garderait une copie exploitable.
+  ///
+  /// Si le dernier `owner` s'en va alors que d'autres membres restent, le
+  /// membre le plus ancien est promu `owner` : un groupe ne reste jamais sans
+  /// propriétaire.
+  Future<Response> _removeGroupMember(
+      Request request, int groupId, int targetUserId) async {
+    final (userId, role) = _requireMember(request, groupId);
+    final self = userId == targetUserId;
+    if (!self && role != 'owner') {
+      _audit('GROUP_REMOVE', _emailOf(userId), 'g=$groupId 403 not owner');
+      throw _ApiError('only the owner can remove other members', 403);
+    }
+    if (_db.memberRole(groupId, targetUserId) == null) {
+      throw _ApiError('not a member of this group', 404);
+    }
+    final now = DateTime.now().millisecondsSinceEpoch;
+    _db.removeGroupMember(groupId, targetUserId, now);
+    // Promotion automatique si le départ laisse le groupe sans owner.
+    final List<({int userId, String email, String role})> remaining =
+        _db.groupById(groupId) == null ? const [] : _db.groupMembers(groupId);
+    if (remaining.isNotEmpty && remaining.every((m) => m.role != 'owner')) {
+      _db.setGroupMemberRole(groupId, remaining.first.userId, 'owner');
+      _audit('GROUP_PROMOTE', _emailOf(remaining.first.userId),
+          'g=$groupId promoted to owner');
+    }
+    _audit(self ? 'GROUP_LEAVE' : 'GROUP_REMOVE', _emailOf(userId),
+        'g=$groupId uid=$targetUserId');
+    return Response(204);
+  }
+
+  Future<Response> _getGroupVault(Request request, int groupId) async {
+    final (userId, _) = _requireMember(request, groupId);
+    final vault = _db.getGroupVault(groupId);
+    if (vault == null) {
+      _audit('GROUP_PULL', _emailOf(userId), 'g=$groupId 404 no blob');
+      return _json({'error': 'no vault'}, 404);
+    }
+    _audit('GROUP_PULL', _emailOf(userId),
+        'g=$groupId v=${vault.$2} ts=${vault.$3} size=${vault.$1.lengthInBytes}B');
+    return _json({
+      'blob': base64.encode(vault.$1),
+      'version': vault.$2,
+      'timestamp': vault.$3,
+      'checksum': vault.$4,
+    });
+  }
+
+  Future<Response> _putGroupVault(Request request, int groupId) async {
+    final (userId, _) = _requireMember(request, groupId);
+    final body = await _body(request);
+    final blobB64 = body['blob'] as String?;
+    final version = body['version'] as int?;
+    final timestamp = body['timestamp'] as int?;
+    final checksum = body['checksum'] as String?;
+    if (blobB64 == null || version == null || timestamp == null || checksum == null) {
+      throw _ApiError('blob, version, timestamp, checksum required', 400);
+    }
+    if (checksum.length > _maxChecksumLength) {
+      throw _ApiError('checksum too long', 400);
+    }
+    final Uint8List blob;
+    try {
+      blob = base64.decode(blobB64);
+    } on FormatException {
+      throw _ApiError('invalid base64 blob', 400);
+    }
+    if (blob.lengthInBytes > _maxGroupBlobBytes) {
+      throw _ApiError('group blob too large', 413);
+    }
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (timestamp < 0 || timestamp > now + _maxClockSkew.inMilliseconds) {
+      throw _ApiError('invalid timestamp or too far in the future', 400);
+    }
+    final stored =
+        _db.putGroupVault(groupId, blob, version, timestamp, checksum, now);
+    if (!stored) {
+      final current = _db.getGroupVault(groupId)!;
+      _audit(
+        'GROUP_PUSH',
+        _emailOf(userId),
+        'g=$groupId v=$version ts=$timestamp REJECTED (server has v=${current.$2} '
+            'ts=${current.$3})',
+      );
+      return _json(
+        {
+          'stored': false,
+          'blob': base64.encode(current.$1),
+          'version': current.$2,
+          'timestamp': current.$3,
+          'checksum': current.$4,
+        },
+        409,
+      );
+    }
+    _audit('GROUP_PUSH', _emailOf(userId),
+        'g=$groupId v=$version ts=$timestamp size=${blob.lengthInBytes}B stored');
+    return _json({
+      'stored': true,
+      'version': version,
+      'timestamp': timestamp,
+      'checksum': checksum,
+    });
   }
 }
 

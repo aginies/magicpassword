@@ -132,6 +132,11 @@ void _purgeStale(Db db, int staleDays) {
   final purged = db.purgeStaleUsers(threshold);
   stdout.writeln(
       '$purged compte(s) inactif(s) depuis plus de $staleDays j supprimé(s).');
+  // Même politique pour les groupes de partage (ceux vidés par la purge des
+  // comptes sont déjà partis dans `purgeStaleUsers`).
+  final purgedGroups = db.purgeStaleGroups(threshold);
+  stdout.writeln(
+      '$purgedGroups groupe(s) inactif(s) depuis plus de $staleDays j supprimé(s).');
 }
 
 void _purgeAll(Db db, {bool force = false}) {
