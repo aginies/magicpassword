@@ -1,36 +1,35 @@
 #!/usr/bin/env bash
 #
-# MagicPassword — build multiplateformes (app) + serveur + extension.
+# MagicPassword — multi-platform build (app) + server + extension.
 #
-# Constructions : app Flutter (web, linux, android), serveur de sync
-# (binaire compilé), extension navigateur (dist + paquets Chrome/Firefox).
-# Déploiement smartphone : APK release installé via adb (`deploy`).
-# Lancement : serveur de sync (port 8888) et application Flutter.
+# Builds: Flutter app (web, linux, android), sync server (standalone binary),
+# browser extension (dist + Chrome/Firefox store packages + a source archive).
+# Phone deployment: release APK installed over adb (`deploy`).
+# Runner: sync server (port 8888) and the Flutter app (`run`).
 #
-# Usage :
-#   ./build.sh                  # l'app sur les trois plateformes
-#   ./build.sh all              # TOUT : app + serveur + extension
-#   ./build.sh web              # une cible : web | linux | android | server |
+# Usage:
+#   ./build.sh                  # the app on all three platforms
+#   ./build.sh all              # EVERYTHING: app + server + extension
+#   ./build.sh web              # one target: web | linux | android | server |
 #                               #   extension | chrome | firefox |
 #                               #   extension-source | deploy
-#   ./build.sh linux android    # plusieurs cibles
-#   ./build.sh extension        # extension : dist + .zip Chrome + .xpi Firefox + sources
-#   ./build.sh chrome           # paquet Chrome seul   → dist-artifacts/…-chrome.zip
-#   ./build.sh firefox          # paquet Firefox seul  → dist-artifacts/…-firefox.xpi
-#   ./build.sh extension-source # archive source propre → …-extension-source.tar.gz
-#   ./build.sh deploy           # APK release + installe sur smartphone (adb)
-#   ./build.sh run server       # lance le serveur de sync (port 8888)
-#   ./build.sh run app          # lance l'application Flutter
-#   ./build.sh help             # affiche cette aide
+#   ./build.sh linux android    # several targets
+#   ./build.sh extension        # extension: dist + Chrome .zip + Firefox .xpi + sources
+#   ./build.sh chrome           # Chrome package only   → dist-artifacts/…-chrome.zip
+#   ./build.sh firefox          # Firefox package only  → dist-artifacts/…-firefox.xpi
+#   ./build.sh extension-source # clean source tarball  → …-extension-source.tar.gz
+#   ./build.sh deploy           # release APK + install on a phone over adb
+#   ./build.sh run server       # starts the sync server (port 8888)
+#   ./build.sh run app          # runs the Flutter app
+#   ./build.sh help             # prints this help
 #
-# Les artefacts de build vont dans app/build/<plateforme>/…, server/bin/…
-# et extension/dist(-artifacts)/ ; un résumé des chemins est affiché en fin
-# de script.
+# Build artefacts land in app/build/<platform>/…, server/bin/… and
+# extension/dist(-artifacts)/; a summary of the paths is printed at the end.
 
 set -euo pipefail
 
 # ---------------------------------------------------------------------------
-# Chemins
+# Paths
 # ---------------------------------------------------------------------------
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="${SCRIPT_DIR}"
@@ -39,11 +38,11 @@ SERVER_DIR="${ROOT_DIR}/server"
 EXT_DIR="${ROOT_DIR}/extension"
 
 # ---------------------------------------------------------------------------
-# Sous-commandes : help / run (traitées avant tout build)
+# Sub-commands: help / run (handled before any build)
 # ---------------------------------------------------------------------------
 if [ "${1:-}" = "help" ] || [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
-  # Tout le bloc de commentaires d'en-tête : aucun numéro de ligne à
-  # maintenir quand l'aide s'allonge (le prochain `set` la termine).
+  # The whole header comment block: no line number to keep in sync when the
+  # help grows (the next `set` line ends it).
   awk 'NR > 1 && /^set / { exit } NR > 1 { sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}"
   exit 0
 fi
@@ -53,7 +52,7 @@ if [ "${1:-}" = "run" ]; then
   case "${run_target}" in
     app)
       command -v flutter >/dev/null 2>&1 || {
-        echo "erreur : flutter introuvable dans le PATH" >&2
+        echo "error: flutter not found in PATH" >&2
         exit 1
       }
       case "$(uname -s)" in
@@ -61,61 +60,61 @@ if [ "${1:-}" = "run" ]; then
         Darwin) device="macos" ;;
         MINGW*|MSYS*|CYGWIN*) device="windows" ;;
         *)
-          echo "erreur : plateforme non supportée pour 'run app'" >&2
+          echo "error: unsupported platform for 'run app'" >&2
           exit 1
           ;;
       esac
-      echo "==> Lancement de l'application Flutter (device: ${device})"
+      echo "==> Starting the Flutter app (device: ${device})"
       cd "${APP_DIR}"
       flutter pub get >/dev/null
       exec flutter run -d "${device}"
       ;;
     server)
       command -v dart >/dev/null 2>&1 || {
-        echo "erreur : dart introuvable (requis pour le serveur)" >&2
+        echo "error: dart not found (required for the server)" >&2
         exit 1
       }
-      echo "==> Lancement du serveur de sync (port ${PORT:-8888})"
+      echo "==> Starting the sync server (port ${PORT:-8888})"
       cd "${SERVER_DIR}"
       dart pub get >/dev/null
       exec dart run bin/server.dart
       ;;
     "")
-      echo "erreur : cible de 'run' manquante (valeurs : app server)" >&2
+      echo "error: missing 'run' target (values: app server)" >&2
       exit 2
       ;;
     *)
-      echo "erreur : cible de 'run' inconnue « $run_target » (valeurs : app server)" >&2
+      echo "error: unknown 'run' target \"$run_target\" (values: app server)" >&2
       exit 2
       ;;
   esac
 fi
 
 # ---------------------------------------------------------------------------
-# Cible(s)
+# Target(s)
 # ---------------------------------------------------------------------------
 targets=("$@")
 if [ "${#targets[@]}" -eq 0 ]; then
   targets=(web linux android)
 fi
 
-# « all » = app (3 plateformes) + serveur + extension.
+# "all" = app (3 platforms) + server + extension.
 if printf '%s\n' "${targets[@]}" | grep -qx 'all'; then
   targets=(web linux android server extension)
 fi
 
-# Validation des cibles.
+# Target validation.
 for t in "${targets[@]}"; do
   case "${t}" in
     web|linux|android|server|extension|chrome|firefox|extension-source|deploy) : ;;
     *)
-      echo "erreur : cible inconnue « $t » (valeurs : web linux android server extension chrome firefox extension-source deploy all)" >&2
+      echo "error: unknown target \"$t\" (values: web linux android server extension chrome firefox extension-source deploy all)" >&2
       exit 2
       ;;
   esac
 done
 
-# Dé-duplication en conservant l'ordre (ex. « all web »).
+# De-duplicate while keeping the order (e.g. "all web").
 deduped=()
 for t in "${targets[@]}"; do
   dup=0
@@ -144,7 +143,7 @@ require() {
 }
 
 find_adb() {
-  # adb : dans le PATH, sinon dans l'Android SDK (ANDROID_HOME / ANDROID_SDK_ROOT).
+  # adb: in PATH, otherwise in the Android SDK (ANDROID_HOME / ANDROID_SDK_ROOT).
   local adb sdk
   adb="$(command -v adb || true)"
   if [ -z "${adb}" ]; then
@@ -162,14 +161,14 @@ find_adb() {
 }
 
 pick_device() {
-  # pick_device <adb> — sériel de l'appareil cible sur stdout.
-  # ANDROID_SERIAL a priorité (comportement natif d'adb) ; sinon il faut
-  # exactement un appareil connecté (état « device », pas « offline »).
+  # pick_device <adb> — serial of the target device on stdout.
+  # ANDROID_SERIAL wins (adb's own behaviour); otherwise exactly one connected
+  # device is required (state "device", not "offline").
   local adb="$1" devices count
   devices="$("${adb}" devices | awk 'NR>1 && $2=="device" {print $1}')"
   count="$(printf '%s\n' "${devices}" | grep -c '[^[:space:]]' || true)"
   if [ "${count}" -eq 0 ]; then
-    fail "aucun appareil Android connecté (adb devices) — branchez le smartphone et activez le débogage USB"
+    fail "no Android device connected (adb devices) — plug the phone in and enable USB debugging"
     return 1
   fi
   if [ -n "${ANDROID_SERIAL:-}" ]; then
@@ -177,7 +176,7 @@ pick_device() {
     return 0
   fi
   if [ "${count}" -gt 1 ]; then
-    fail "plusieurs appareils connectés — choisissez avec ANDROID_SERIAL=<serial> ./build.sh deploy"
+    fail "several devices connected — pick one with ANDROID_SERIAL=<serial> ./build.sh deploy"
     printf '%s\n' "${devices}" | sed 's/^/        /' >&2
     return 1
   fi
@@ -185,7 +184,7 @@ pick_device() {
 }
 
 # ---------------------------------------------------------------------------
-# Prérequis globaux (build app)
+# Global prerequisites (app build)
 # ---------------------------------------------------------------------------
 need_app=0
 for t in "${targets[@]}"; do
@@ -196,71 +195,71 @@ done
 
 if [ "${need_app}" -eq 1 ]; then
   cd "${APP_DIR}"
-  require flutter "flutter introuvable dans le PATH"
-  log "Résolution des dépendances (flutter pub get)"
+  require flutter "flutter not found in PATH"
+  log "Resolving dependencies (flutter pub get)"
   flutter pub get >/dev/null
-  ok "dépendances résolues"
+  ok "dependencies resolved"
 fi
 
 # ---------------------------------------------------------------------------
-# Build web
+# Web build
 # ---------------------------------------------------------------------------
 build_web() {
-  log "Build WEB (release)"
+  log "WEB build (release)"
   flutter build web --release
   local out="build/web"
   if [ -d "${out}" ]; then
     ok "web → ${APP_DIR}/${out}/"
     built[web]="${APP_DIR}/${out}/"
   else
-    fail "build web : sortie introuvable"
+    fail "web build: output not found"
     return 1
   fi
 }
 
 # ---------------------------------------------------------------------------
-# Build linux
+# Linux build
 # ---------------------------------------------------------------------------
 build_linux() {
-  require clang "clang introuvable (requis pour le build Linux)"
-  require cmake "cmake introuvable (requis pour le build Linux)"
-  require ninja "ninja introuvable (requis pour le build Linux)"
+  require clang "clang not found (required for the Linux build)"
+  require cmake "cmake not found (required for the Linux build)"
+  require ninja "ninja not found (required for the Linux build)"
   if ! pkg-config --exists gtk+-3.0 2>/dev/null; then
-    fail "gtk+-3.0 introuvable (installez libgtk-3-dev)"
+    fail "gtk+-3.0 not found (install libgtk-3-dev)"
     return 1
   fi
-  # `flutter_secure_storage_linux` (trousseau du bureau) exige libsecret >= 0.18.4 ;
-  # sans le fichier .pc, la génération CMake échoue sur
+  # `flutter_secure_storage_linux` (desktop keyring) requires libsecret >= 0.18.4;
+  # without the .pc file, CMake generation fails on
   # `pkg_check_modules(LIBSECRET REQUIRED libsecret-1>=0.18.4)`.
   if ! pkg-config --exists 'libsecret-1 >= 0.18.4' 2>/dev/null; then
-    fail "libsecret-1 >= 0.18.4 introuvable (installez libsecret-1-dev)"
+    fail "libsecret-1 >= 0.18.4 not found (install libsecret-1-dev)"
     return 1
   fi
 
-  log "Build LINUX (release, x64)"
+  log "LINUX build (release, x64)"
   flutter build linux --release
   local out="build/linux/x64/release/bundle"
   if [ -x "${out}/magicpassword" ]; then
     ok "linux → ${APP_DIR}/${out}/"
     built[linux]="${APP_DIR}/${out}/"
   else
-    fail "build linux : binaire introuvable"
+    fail "linux build: binary not found"
     return 1
   fi
 }
 
 # ---------------------------------------------------------------------------
-# Build android
+# Android build
 # ---------------------------------------------------------------------------
 build_android() {
-  require java "java introuvable (JDK requis pour le build Android)"
+  require java "java not found (JDK required for the Android build)"
   if [ -z "${ANDROID_HOME:-}" ] && [ -z "${ANDROID_SDK_ROOT:-}" ]; then
-    fail "ANDROID_HOME / ANDROID_SDK_ROOT non définis (Android SDK requis)"
+    fail "ANDROID_HOME / ANDROID_SDK_ROOT unset (Android SDK required)"
     return 1
   fi
 
-  log "Build ANDROID (release : APK + AAB)"
-  # APK (installation directe) + AAB (store).
+  log "ANDROID build (release: APK + AAB)"
+  # APK (direct install) + AAB (store).
   flutter build apk --release
   flutter build appbundle --release
   local apk="build/app/outputs/flutter-apk/app-release.apk"
@@ -270,51 +269,51 @@ build_android() {
     ok "android AAB → ${APP_DIR}/${aab}"
     built[android]="${APP_DIR}/${apk}"
   else
-    fail "build android : artefacts introuvables"
+    fail "android build: artefacts not found"
     return 1
   fi
 }
 
 # ---------------------------------------------------------------------------
-# Déployer sur smartphone (APK release + adb install)
+# Deploy to a phone (release APK + adb install)
 # ---------------------------------------------------------------------------
 build_deploy() {
-  require java "java introuvable (JDK requis pour le build Android)"
+  require java "java not found (JDK required for the Android build)"
   local adb serial
   if ! adb="$(find_adb)"; then
-    fail "adb introuvable (ni dans le PATH, ni dans ANDROID_HOME/platform-tools)"
+    fail "adb not found (neither in PATH nor in ANDROID_HOME/platform-tools)"
     return 1
   fi
-  # Vérifie l'appareil AVANT le build (échec rapide).
+  # Check the device BEFORE building (fail fast).
   if ! serial="$(pick_device "${adb}")"; then
     return 1
   fi
 
-  log "Build ANDROID (release : APK)"
+  log "ANDROID build (release: APK)"
   flutter build apk --release
   local apk="build/app/outputs/flutter-apk/app-release.apk"
   if [ ! -f "${apk}" ]; then
-    fail "deploy : APK introuvable (${APP_DIR}/${apk})"
+    fail "deploy: APK not found (${APP_DIR}/${apk})"
     return 1
   fi
   ok "APK → ${APP_DIR}/${apk}"
 
-  log "Installation sur ${serial} (adb install -r)"
+  log "Installing on ${serial} (adb install -r)"
   if "${adb}" -s "${serial}" install -r "${apk}"; then
-    ok "installé sur ${serial} — lancez « MagicPassword » sur le smartphone"
+    ok "installed on ${serial} — launch 'MagicPassword' on the phone"
     built[deploy]="${serial} ← ${APP_DIR}/${apk}"
   else
-    fail "deploy : adb install a échoué sur ${serial}"
+    fail "deploy: adb install failed on ${serial}"
     return 1
   fi
 }
 
 # ---------------------------------------------------------------------------
-# Build serveur (binaire autonome)
+# Server build (standalone binary)
 # ---------------------------------------------------------------------------
 build_server() {
-  require dart "dart introuvable (requis pour le serveur)"
-  log "Build SERVEUR (binaire autonome)"
+  require dart "dart not found (required for the server)"
+  log "SERVER build (standalone binary)"
   (
     cd "${SERVER_DIR}"
     dart pub get >/dev/null
@@ -325,42 +324,42 @@ build_server() {
     ok "server → ${SERVER_DIR}/${out}"
     built[server]="${SERVER_DIR}/${out}"
   else
-    fail "build server : binaire introuvable"
+    fail "server build: binary not found"
     return 1
   fi
 }
 
 # ---------------------------------------------------------------------------
-# Extension : prérequis communs + derniers artefacts produits
+# Extension: shared prerequisites + newest artefact lookup
 # ---------------------------------------------------------------------------
 ext_prepare() {
-  # ext_prepare — node/npm, plus `npm ci` seulement si node_modules est absent.
-  # Un `npm ci` systématique rendrait « ./build.sh chrome firefox » deux fois
-  # plus lent qu'utile ; `npm run build` régénère de toute façon le bundle.
-  require node "node introuvable (requis pour l'extension)"
-  require npm "npm introuvable (requis pour l'extension)"
+  # ext_prepare — node/npm, plus `npm ci` only when node_modules is missing.
+  # Running `npm ci` every time would make "./build.sh chrome firefox" twice as
+  # slow as needed; `npm run build` regenerates the bundle anyway.
+  require node "node not found (required for the extension)"
+  require npm "npm not found (required for the extension)"
   if [ ! -d "${EXT_DIR}/node_modules" ]; then
-    log "Installation des dépendances de l'extension (npm ci)"
+    log "Installing the extension dependencies (npm ci)"
     ( cd "${EXT_DIR}" && npm ci --no-audit --no-fund >/dev/null )
-    ok "dépendances installées"
+    ok "dependencies installed"
   fi
 }
 
 ext_artifact() {
-  # ext_artifact <motif> — artefact le plus récent correspondant (vide si aucun).
-  # Le motif est volontairement non quoté (c'est un glob) et `ls -t` donne le
-  # dernier produit : deux cibles enchaînées (chrome puis firefox) gardent leurs
-  # sorties distinctes.
+  # ext_artifact <pattern> — newest matching artefact (empty when none).
+  # The pattern is deliberately unquoted (it is a glob) and `ls -t` returns the
+  # most recent one: two chained targets (chrome then firefox) keep their own
+  # outputs.
   # shellcheck disable=SC2012,SC2086
   ls -t "${EXT_DIR}"/dist-artifacts/$1 2>/dev/null | head -1 || true
 }
 
 # ---------------------------------------------------------------------------
-# Build extension : dist + paquets Chrome/Firefox + archive source
+# Extension build: dist + Chrome/Firefox packages + source archive
 # ---------------------------------------------------------------------------
 build_extension() {
   ext_prepare
-  log "Build EXTENSION (dist + paquets Chrome/Firefox + archive source)"
+  log "EXTENSION build (dist + Chrome/Firefox packages + source archive)"
   (
     cd "${EXT_DIR}"
     npm run build
@@ -377,53 +376,53 @@ build_extension() {
     ok "extension sources → ${tgz}"
     built[extension]="${EXT_DIR}/dist/"
   else
-    fail "build extension : artefacts introuvables"
+    fail "extension build: artefacts not found"
     return 1
   fi
 }
 
 # ---------------------------------------------------------------------------
-# Paquet Chrome seul (.zip)
+# Chrome package only (.zip)
 # ---------------------------------------------------------------------------
 build_extension_chrome() {
   ext_prepare
-  log "Paquet EXTENSION — Chrome (zip, mode production)"
+  log "EXTENSION package — Chrome (zip, production mode)"
   ( cd "${EXT_DIR}" && npm run package:chrome )
   local zip
   zip="$(ext_artifact '*-chrome.zip')"
   if [ -n "${zip}" ]; then
-    ok "chrome → ${zip}  (à déposer sur le Chrome Web Store)"
+    ok "chrome → ${zip}  (upload to the Chrome Web Store)"
     built[chrome]="${zip}"
   else
-    fail "paquet Chrome : archive introuvable"
+    fail "Chrome package: archive not found"
     return 1
   fi
 }
 
 # ---------------------------------------------------------------------------
-# Paquet Firefox seul (.xpi)
+# Firefox package only (.xpi)
 # ---------------------------------------------------------------------------
 build_extension_firefox() {
   ext_prepare
-  log "Paquet EXTENSION — Firefox (xpi, mode production)"
+  log "EXTENSION package — Firefox (xpi, production mode)"
   ( cd "${EXT_DIR}" && npm run package:firefox )
   local xpi
   xpi="$(ext_artifact '*-firefox.xpi')"
   if [ -n "${xpi}" ]; then
-    ok "firefox → ${xpi}  (à déposer sur addons.mozilla.org)"
+    ok "firefox → ${xpi}  (upload to addons.mozilla.org)"
     built[firefox]="${xpi}"
   else
-    fail "paquet Firefox : xpi introuvable"
+    fail "Firefox package: xpi not found"
     return 1
   fi
 }
 
 # ---------------------------------------------------------------------------
-# Archive source propre (.tar.gz) : à joindre à une publication / revue AMO
+# Clean source archive (.tar.gz): ship it with a release / for store review
 # ---------------------------------------------------------------------------
 build_extension_source() {
   ext_prepare
-  log "Archive SOURCE de l'extension (tar.gz propre, sans node_modules/dist)"
+  log "EXTENSION source archive (clean tar.gz, no node_modules/dist)"
   ( cd "${EXT_DIR}" && npm run package:source )
   local tgz
   tgz="$(ext_artifact '*-extension-source.tar.gz')"
@@ -431,13 +430,13 @@ build_extension_source() {
     ok "sources → ${tgz}"
     built[extension-source]="${tgz}"
   else
-    fail "archive source : tarball introuvable"
+    fail "source archive: tarball not found"
     return 1
   fi
 }
 
 # ---------------------------------------------------------------------------
-# Exécution
+# Execution
 # ---------------------------------------------------------------------------
 status=0
 for t in "${targets[@]}"; do
@@ -455,16 +454,16 @@ for t in "${targets[@]}"; do
 done
 
 # ---------------------------------------------------------------------------
-# Résumé
+# Summary
 # ---------------------------------------------------------------------------
-log "Résumé"
+log "Summary"
 if [ "${status}" -eq 0 ]; then
   for t in "${targets[@]}"; do
     printf '    \033[1;32m✓\033[0m %-16s %s\n' "${t}" "${built[$t]:-}"
   done
-  ok "tous les builds demandés ont réussi"
+  ok "every requested build succeeded"
 else
-  fail "au moins un build a échoué (voir les erreurs ci-dessus)"
+  fail "at least one build failed (see the errors above)"
 fi
 
 exit "${status}"
