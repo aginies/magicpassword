@@ -20,6 +20,50 @@ réduite, et un seul code pour Android, macOS, Linux, Windows, le web et la CLI.
 | 4 | Synchronisation E2E | ✅ fait |
 | 5 | Autofill, CLI, extension navigateur | 🚧 partiel (extension ✅, autofill ✅, CLI à venir) |
 
+## Fonctionnalités
+
+**App** (`app/`) — Flutter, sur Android, iOS, macOS, Linux, Windows et le web :
+
+- **Déverrouillage** : mot de passe maître, plus la biométrie en option —
+  `local_auth` sur Android/iOS/macOS/Windows, **fprintd via D-Bus** sous Linux
+  (indisponible sur le web). La voie biométrique conserve le mot de passe
+  maître dans `flutter_secure_storage` (keystore de la plateforme / Secret
+  Service) ; elle est optionnelle et révocable dans les réglages.
+- **Liste** : recherche multi-mots insensible à la casse, onglets *Tout /
+  Favoris / Faibles / Réutilisés* (le coffre s'ouvre sur *Favoris*), **filtre
+  par type** (web, carte, identité, compte bancaire, serveur, base de données,
+  clé API, autre) et filtre par tag. L'onglet **Réutilisés** regroupe les
+  entrées au même mot de passe, pour corriger un groupe d'un coup.
+- **Détail / édition** : formulaires par type, générateur de mots de passe +
+  mètre de force en direct, **TOTP** avec décompte, URL cliquables
+  (http/https uniquement), champs personnalisés.
+- **Partage QR** (sans serveur) : scan caméra (`mobile_scanner`) ou repli
+  « coller » en base64 sur le web / sans caméra.
+- **Sync** : le blob chiffré est poussé **juste après chaque sauvegarde**,
+  et tiré par la minuterie d'auto-sync (1/2/5/10 min, active par défaut), au
+  déverrouillage et au retour au premier plan — la minuterie ne fait que des
+  pulls. Un push échoué (hors ligne, session expirée) est rejoué au tick
+  suivant : aucune modification n'attend la prochaine édition.
+- **Réglages** : biométrie, auto-verrouillage (inactivité + arrière-plan),
+  thème (système / clair / sombre / **sombre AMOLED**), langue (FR/EN/DE),
+  compte de sync (connexion, mot de passe serveur, suppression du compte), mot
+  de passe maître, import/export CSV, corbeille, détails PQC.
+- **i18n** : français, anglais, allemand.
+
+**Extension navigateur** (`extension/`) — Chrome et Firefox, MV3, un seul
+bundle :
+
+- **Autofill** des champs mot de passe, masqués en CSS et des connexions en
+  deux étapes ; badge flottant dans un Shadow DOM fermé, panneau avec
+  recherche, correspondance d'URL par site (une entrée `https` ne remplit
+  jamais une page `http`).
+- **TOTP** calculé localement et rempli dans `autocomplete="one-time-code"`.
+- **« Rester connecté »** : le jeton de session — jamais le mot de passe
+  serveur — est persisté (TTL 24 h côté serveur, révoqué par un changement de
+  mot de passe).
+- Les copies de coffre sont mémorisées ; les entrées déchiffrées vivent dans
+  `chrome.storage.session` avec un verrou après 5 min d'inactivité.
+
 ## Arborescence
 
 ```
@@ -28,14 +72,16 @@ magicpassword/
 │   ├── lib/pqc/           #   primitives : KEM hybride, X25519, HKDF, AES-GCM
 │   ├── lib/vault/         #   enveloppe, coffre, modèle typé, générateur, force
 │   ├── lib/import/        #   CSV navigateurs : parsing, plan de fusion, export
-│   └── test/              #   140 tests (~3 s)
+│   └── test/              #   191 tests (~8 s)
 ├── core/kdbx/             # fork GPL-3.0 de kdbx.dart (voir plus bas) — 271 tests
 ├── app/                   # application Flutter (mobile + desktop + web)
 │   ├── lib/ui/            #   écrans : liste, détail, édition, réglages, partage
 │   ├── lib/state/         #   VaultController (source de vérité de l'app)
-│   └── test/              #   tests widget
-├── server/                # serveur de sync REST + SQLite (E2E)
-└── extension/             # extension navigateur (Chrome + Firefox, MV3)
+│   ├── lib/sync/          #   client de sync + orchestration push/pull
+│   └── test/              #   169 tests widget / unitaires
+├── server/                # serveur de sync REST + SQLite (E2E) — 36 tests
+├── extension/             # extension navigateur (Chrome + Firefox, MV3)
+└── scripts/               # version.sh (show/check/bump), check-i18n.sh
 ```
 
 ## Le coffre : comment ça marche
@@ -236,14 +282,14 @@ sur smartphone (adb) et lancer le serveur et l'application :
 Builds et tests par composant :
 
 ```sh
-cd core      && dart pub get && dart test      # 140 tests, ~3 s
+cd core      && dart pub get && dart test      # 191 tests, ~8 s
 cd core/kdbx && dart pub get && dart test      # 271 tests, ~12 s
 cd core      && dart analyze                  # 0 diagnostic (core + fork)
 
-cd app       && flutter pub get && flutter test        # tests widget
+cd app       && flutter pub get && flutter test        # 169 tests widget / unitaires
 cd app       && flutter build linux --release          # binaire desktop
 
-cd server    && dart pub get && dart test               # serveur de sync (15 tests)
+cd server    && dart pub get && dart test               # serveur de sync (36 tests)
 cd extension && npm install && npm test && npm run build # extension navigateur
 ```
 
@@ -252,19 +298,36 @@ et `core/kdbx`, `flutter analyze`/`flutter test`/`flutter build` (web + linux + 
 sur `app`, `dart analyze`/`dart test` sur `server`, et `typecheck`/`test`/`build`/
 `package` (Chrome + Firefox)/`lint:firefox` sur `extension`, à chaque push.
 
+**Versions.** Le numéro est dupliqué dans l'arbre (un fichier par composant,
+plus les constantes affichées par l'UI et `--version`, plus le lock npm) :
+`scripts/version.sh` est la seule façon de le modifier.
+
+```sh
+scripts/version.sh                       # tableau : app, serveur, cœur, extension
+scripts/version.sh check                 # code 1 si divergence (utilisable en CI)
+scripts/version.sh bump patch            # 0.8.1 → 0.8.2, tous les composants
+scripts/version.sh bump 0.9.0 --only app --commit
+```
+
+Par défaut le nouveau numéro est incrémenté depuis la **plus haute** version
+courante et appliqué partout, ce qui réaligne les composants ;
+`--per-component` incrémente chacun depuis sa propre valeur. Les réécritures
+sont ciblées (la contrainte `dbus: ^0.8.1` de `app/pubspec.yaml` reste intacte)
+et vérifiées fichier par fichier.
+
 **Publications.** Pousser un tag construit tout et le publie en Release GitHub,
 à condition que tous les jobs soient verts :
 
 ```sh
-git tag v0.6.0 && git push origin v0.6.0
+git tag v0.8.2 && git push origin v0.8.2
 ```
 
-La release porte `magicpassword-v0.6.0-web.tar.gz`,
-`magicpassword-v0.6.0-linux-x64.tar.gz`, `magicpassword-v0.6.0.apk`,
-`magicpassword-v0.6.0.aab`, `magicpassword-sync-v0.6.0-linux-x64.tar.gz` (binaire
-serveur autonome + unité systemd durcie), `magicpassword-v0.6.0-chrome.zip`,
-`magicpassword-v0.6.0-firefox.xpi` et `SHA256SUMS` (vérification :
-`sha256sum -c SHA256SUMS`). Un tag contenant un `-` (`v0.6.0-rc1`) est publié en
+La release porte `magicpassword-v0.8.2-web.tar.gz`,
+`magicpassword-v0.8.2-linux-x64.tar.gz`, `magicpassword-v0.8.2.apk`,
+`magicpassword-v0.8.2.aab`, `magicpassword-sync-v0.8.2-linux-x64.tar.gz` (binaire
+serveur autonome + unité systemd durcie), `magicpassword-v0.8.2-chrome.zip`,
+`magicpassword-v0.8.2-firefox.xpi` et `SHA256SUMS` (vérification :
+`sha256sum -c SHA256SUMS`). Un tag contenant un `-` (`v0.9.0-rc1`) est publié en
 pré-release.
 
 ## Limites connues
@@ -301,6 +364,10 @@ pré-release.
   négligeable. Le mot de passe est effacé au verrouillage et jamais persisté
   par le contrôleur (la copie dans le stockage sécurisé de la biométrie est une
   couche UI distincte, optionnelle).
+- **Jeton de session de sync en clair dans `SharedPreferences`** (app). La
+  conception E2E le rend inutilisable sans le fichier de coffre, mais
+  `flutter_secure_storage` serait préférable ; le mot de passe serveur n'est
+  jamais stocké. L'extension le garde dans `storage.local`, même compromis.
 
 ## Licence
 

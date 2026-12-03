@@ -21,6 +21,45 @@ the CLI.
 | 4 | E2E synchronisation | ✅ done |
 | 5 | Autofill, CLI, browser extension | 🚧 partial (extension ✅, autofill ✅, CLI pending) |
 
+## Features
+
+**App** (`app/`) — Flutter, on Android, iOS, macOS, Linux, Windows and the web:
+
+- **Unlock**: master password, plus optional biometrics — `local_auth` on
+  Android/iOS/macOS/Windows, **fprintd over D-Bus** on Linux (unavailable on
+  the web). The biometric path keeps the master password in
+  `flutter_secure_storage` (platform keystore / Secret Service); it is opt-in
+  and revocable in Settings.
+- **List**: multi-word case-insensitive search, *All / Favourites / Weak /
+  Reused* tabs (the vault opens on *Favourites*), a **type filter** (web, card,
+  identity, bank account, server, database, API key, other) and a tag filter.
+  The **Reused** tab groups entries sharing the same password, so one group is
+  fixed in one place.
+- **Detail / edit**: per-type forms, password generator + live strength meter,
+  **TOTP** with countdown, clickable URLs (http/https only), custom fields.
+- **QR sharing** (serverless): camera scan (`mobile_scanner`) or a base64
+  paste fallback on web / without a camera.
+- **Sync**: the encrypted blob is pushed **right after every save**, and pulled
+  by the auto-sync timer (1/2/5/10 min, on by default), on unlock and on
+  foreground — the timer only pulls. A push that failed (offline, expired
+  session) is replayed on the next tick, so no change waits for the next edit.
+- **Settings**: biometrics, auto-lock (inactivity + background), theme
+  (system / light / dark / **AMOLED dark**), language (EN/FR/DE), sync account
+  (connect, server password, delete account), master password, CSV
+  import/export, recycle bin, PQC details.
+- **i18n**: French, English, German.
+
+**Browser extension** (`extension/`) — Chrome and Firefox, MV3, one bundle:
+
+- **Autofill** of password, CSS-masked and two-step login fields; floating
+  badge in a closed Shadow DOM, searchable panel, URL matching per site (an
+  `https` entry never fills an `http` page).
+- **TOTP** computed locally and filled into `autocomplete="one-time-code"`.
+- **“Stay connected”**: the session token — never the server password — is
+  persisted (24 h TTL server-side, revoked by a password change).
+- Vault copies are remembered; decrypted entries live in
+  `chrome.storage.session` with a 5-minute inactivity lock.
+
 ## Layout
 
 ```
@@ -29,14 +68,16 @@ magicpassword/
 │   ├── lib/pqc/           #   primitives: hybrid KEM, X25519, HKDF, AES-GCM
 │   ├── lib/vault/         #   envelope, vault, typed model, generator, strength
 │   ├── lib/import/        #   browser CSV: parsing, merge plan, export
-│   └── test/              #   140 tests (~3 s)
+│   └── test/              #   191 tests (~8 s)
 ├── core/kdbx/             # GPL-3.0 fork of kdbx.dart (see below) — 271 tests
 ├── app/                   # Flutter application (mobile + desktop + web)
 │   ├── lib/ui/            #   screens: list, detail, edit, settings, sharing
 │   ├── lib/state/         #   VaultController (app's source of truth)
-│   └── test/              #   widget tests
-├── server/                # REST sync server + SQLite (E2E)
-└── extension/             # browser extension (Chrome + Firefox, MV3)
+│   ├── lib/sync/          #   sync client + push/pull orchestration
+│   └── test/              #   169 widget / unit tests
+├── server/                # REST sync server + SQLite (E2E) — 36 tests
+├── extension/             # browser extension (Chrome + Firefox, MV3)
+└── scripts/               # version.sh (show/check/bump), check-i18n.sh
 ```
 
 ## The vault: how it works
@@ -230,14 +271,14 @@ phone (adb) and launch the server and the application:
 Builds and tests per component:
 
 ```sh
-cd core      && dart pub get && dart test      # 140 tests, ~3 s
+cd core      && dart pub get && dart test      # 191 tests, ~8 s
 cd core/kdbx && dart pub get && dart test      # 271 tests, ~12 s
 cd core      && dart analyze                   # 0 diagnostics (core + fork)
 
-cd app       && flutter pub get && flutter test        # widget tests
+cd app       && flutter pub get && flutter test        # 169 widget / unit tests
 cd app       && flutter build linux --release          # desktop binary
 
-cd server    && dart pub get && dart test              # sync server (15 tests)
+cd server    && dart pub get && dart test              # sync server (36 tests)
 cd extension && npm install && npm test && npm run build # browser extension
 ```
 
@@ -246,19 +287,35 @@ CI (`.github/workflows/dart.yml`) runs `dart analyze`/`dart test` on `core` and
 `app`, `dart analyze`/`dart test` on `server`, and `typecheck`/`test`/`build`/
 `package` (Chrome + Firefox)/`lint:firefox` on `extension`, on every push.
 
+**Versions.** The number is duplicated across the tree (one file per component,
+plus the constants the UI and `--version` print, plus the npm lock), so
+`scripts/version.sh` is the only supported way to touch it:
+
+```sh
+scripts/version.sh                       # table: app, server, core, extension
+scripts/version.sh check                 # exit 1 on any divergence (CI-friendly)
+scripts/version.sh bump patch            # 0.8.1 → 0.8.2, every component
+scripts/version.sh bump 0.9.0 --only app --commit
+```
+
+By default the new number is incremented from the **highest** current version
+and applied everywhere, which realigns the components; `--per-component` bumps
+each from its own value. Rewrites are targeted (the `dbus: ^0.8.1` constraint in
+`app/pubspec.yaml` stays put) and asserted file by file.
+
 **Releases.** Pushing a tag builds everything and publishes it as a GitHub
 Release, provided every job is green:
 
 ```sh
-git tag v0.6.0 && git push origin v0.6.0
+git tag v0.8.2 && git push origin v0.8.2
 ```
 
-The release carries `magicpassword-v0.6.0-web.tar.gz`,
-`magicpassword-v0.6.0-linux-x64.tar.gz`, `magicpassword-v0.6.0.apk`,
-`magicpassword-v0.6.0.aab`, `magicpassword-sync-v0.6.0-linux-x64.tar.gz` (static
-server binary + hardened systemd unit), `magicpassword-v0.6.0-chrome.zip`,
-`magicpassword-v0.6.0-firefox.xpi` and `SHA256SUMS` (check with
-`sha256sum -c SHA256SUMS`). A tag containing a `-` (`v0.6.0-rc1`) is published
+The release carries `magicpassword-v0.8.2-web.tar.gz`,
+`magicpassword-v0.8.2-linux-x64.tar.gz`, `magicpassword-v0.8.2.apk`,
+`magicpassword-v0.8.2.aab`, `magicpassword-sync-v0.8.2-linux-x64.tar.gz` (static
+server binary + hardened systemd unit), `magicpassword-v0.8.2-chrome.zip`,
+`magicpassword-v0.8.2-firefox.xpi` and `SHA256SUMS` (check with
+`sha256sum -c SHA256SUMS`). A tag containing a `-` (`v0.9.0-rc1`) is published
 as a pre-release.
 
 ## Known limitations
@@ -291,6 +348,10 @@ Read this before generalising beyond the core:
   meaningful exposure; the password is zeroed on lock and never persisted by
   the controller (the biometrics copy in secure storage is a separate, opt-in
   UI layer).
+- **Sync session token in plain `SharedPreferences`** (app). The E2E design
+  keeps the token useless without the vault file, but it would be better in
+  `flutter_secure_storage`; the server password is never stored. The extension
+  keeps it in `storage.local`, with the same trade-off.
 
 ## License
 
