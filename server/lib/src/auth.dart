@@ -5,7 +5,8 @@ import 'dart:typed_data';
 import 'package:pointycastle/key_derivators/api.dart';
 import 'package:pointycastle/key_derivators/argon2.dart';
 
-/// Hachage de mot de passe de compte (Argon2d salé) + jetons de session.
+/// Hachage de mot de passe de compte (Argon2**id** salé, RFC 9106) + jetons
+/// de session.
 ///
 /// Le mot de passe de compte sert à accéder au coffre chiffré stocké sur le
 /// serveur. Le mot de passe **maître** du coffre n'est JAMAIS envoyé au
@@ -19,7 +20,9 @@ class Auth {
   static const int _hashLength = 32;
   static const int _saltLength = 16;
 
-  /// Paramètres Argon2d (mémoire 64 MiB, 3 itérations, 1 lane).
+  /// Paramètres Argon2 (64 MiB, 3 itérations, 1 lane), identiques pour les
+  /// deux variantes : `id` pour les nouveaux hashs, `d` en repli de
+  /// vérification pour les comptes antérieurs.
   ///
   /// Suffisants pour résister à une attaque offline sur les hachés volés,
   /// sans ralentir excessivement la connexion.
