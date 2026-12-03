@@ -685,12 +685,6 @@ abstract class AppLocalizations {
   /// **'Auteur'**
   String get author;
 
-  /// No description provided for @footer.
-  ///
-  /// In fr, this message translates to:
-  /// **'offline-first · GPL-3.0'**
-  String get footer;
-
   /// No description provided for @typeWeb.
   ///
   /// In fr, this message translates to:

@@ -117,7 +117,6 @@
   "importError": "Fichier illisible : {detail}",
   "@importError": { "placeholders": { "detail": {} } },
   "author": "Auteur",
-  "footer": "offline-first · GPL-3.0",
 
   "typeWeb": "Web",
   "typeCard": "Carte",
