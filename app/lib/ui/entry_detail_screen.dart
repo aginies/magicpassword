@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/services.dart';
 import 'package:magicpassword_core/magicpassword_core.dart';
 import 'package:provider/provider.dart';
 
