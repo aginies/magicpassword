@@ -72,14 +72,14 @@ magicpassword/
 │   ├── lib/pqc/           #   primitives : KEM hybride, X25519, HKDF, AES-GCM
 │   ├── lib/vault/         #   enveloppe, coffre, modèle typé, générateur, force
 │   ├── lib/import/        #   CSV navigateurs : parsing, plan de fusion, export
-│   └── test/              #   191 tests (~8 s)
-├── core/kdbx/             # fork GPL-3.0 de kdbx.dart (voir plus bas) — 271 tests
+│   └── test/              #   tests unitaires (dart test)
+├── core/kdbx/             # fork GPL-3.0 de kdbx.dart (voir plus bas)
 ├── app/                   # application Flutter (mobile + desktop + web)
 │   ├── lib/ui/            #   écrans : liste, détail, édition, réglages, partage
 │   ├── lib/state/         #   VaultController (source de vérité de l'app)
 │   ├── lib/sync/          #   client de sync + orchestration push/pull
-│   └── test/              #   169 tests widget / unitaires
-├── server/                # serveur de sync REST + SQLite (E2E) — 36 tests
+│   └── test/              #   tests widget / unitaires (flutter test)
+├── server/                # serveur de sync REST + SQLite (E2E)
 ├── extension/             # extension navigateur (Chrome + Firefox, MV3)
 └── scripts/               # version.sh (show/check/bump), check-i18n.sh
 ```
@@ -282,14 +282,14 @@ sur smartphone (adb) et lancer le serveur et l'application :
 Builds et tests par composant :
 
 ```sh
-cd core      && dart pub get && dart test      # 191 tests, ~8 s
-cd core/kdbx && dart pub get && dart test      # 271 tests, ~12 s
+cd core      && dart pub get && dart test      # package core
+cd core/kdbx && dart pub get && dart test      # fork kdbx
 cd core      && dart analyze                  # 0 diagnostic (core + fork)
 
-cd app       && flutter pub get && flutter test        # 169 tests widget / unitaires
+cd app       && flutter pub get && flutter test        # tests widget / unitaires
 cd app       && flutter build linux --release          # binaire desktop
 
-cd server    && dart pub get && dart test               # serveur de sync (36 tests)
+cd server    && dart pub get && dart test               # serveur de sync
 cd extension && npm install && npm test && npm run build # extension navigateur
 ```
 

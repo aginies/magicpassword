@@ -27,6 +27,14 @@ Dart pur [`../core`](../core) ; cette app est une couche Flutter fine au-dessus
   web, clé API), générateur de mots de passe + mètre de force en direct,
   **codes TOTP** (2FA, compte à rebours en direct), URL ouverte dans le
   navigateur, champs passeport / CNI.
+- **Ajout depuis un QR code 2FA** (smartphone uniquement) : le **bouton QR**
+  au-dessus du « + » scanne le QR `otpauth://` affiché par un site quand on
+  active la double authentification, et préremplit une entrée **web** —
+  titre = émetteur, identifiant = compte, URL quand le compte est un e-mail
+  (domaine) ou que l'émetteur est déjà un domaine, plus l'URI OTP. Le QR ne
+  contient jamais le mot de passe : le formulaire s'ouvre pour vérification, on
+  saisit le mot de passe et on enregistre. Masqué là où `mobile_scanner`
+  n'existe pas (web, Linux, Windows), voir `lib/platform/camera.dart`.
 - **Partage de secret par QR** (sans serveur) : `mobile_scanner` (caméra) +
   `qr_flutter`, repli « Coller » (base64) sur web / sans caméra.
 - **Synchronisation E2E** : le blob chiffré (enveloppe MPQ1) est poussé/tiré
@@ -78,6 +86,7 @@ app/
 │       ├── entry_detail_screen.dart   # détail (TOTP, partage, copie)
 │       ├── entry_edit_screen.dart     # création / édition + générateur
 │       ├── share_screen.dart          # partage QR (envoyer / recevoir)
+│       ├── widgets/qr_scanner_screen.dart  # écran caméra (2FA + partage)
 │       ├── import_screen.dart         # import CSV navigateur (plan + sélection)
 │       ├── csv_import.dart            # sélecteur de fichier + décodage CSV
 │       ├── csv_export.dart            # écriture du CSV (Enregistrer sous…)
