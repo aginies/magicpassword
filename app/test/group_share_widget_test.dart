@@ -163,7 +163,42 @@ void main() {
     await _pumpRealAsync(tester, until ?? find.byIcon(Icons.link_off).hitTestable());
   }
 
-  testWidgets('« Retirer du groupe » depuis la feuille de détail', (
+  testWidgets('une entrée de groupe s\'ouvre dans la vue détail du coffre', (
+    tester,
+  ) async {
+    await seedGroup();
+    await groups.open(server.groups.values.single.id);
+    await groups.shareEntry(entry);
+    groups.closeGroup();
+
+    await openGroup(tester, 'Family', until: find.text('GitHub'));
+    await tester.tap(find.text('GitHub'));
+    await tester.pumpAndSettle();
+
+    // Même écran que dans le coffre personnel (et plus une feuille maison) :
+    // le nom du groupe est rappelé en tête, les champs sont ceux de la vue
+    // standard.
+    expect(find.byType(EntryDetailScreen), findsOneWidget);
+    final detail = find.byType(EntryDetailScreen);
+    expect(
+      find.descendant(of: detail, matching: find.text('Family')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: detail, matching: find.text('Utilisateur')),
+      findsOneWidget,
+    );
+
+    // Menu réduit au retrait du groupe : ni édition ni suppression locale
+    // depuis un coffre partagé.
+    await tester.tap(find.byIcon(Icons.more_vert));
+    await tester.pumpAndSettle();
+    expect(find.text('Retirer du groupe'), findsOneWidget);
+    expect(find.text('Modifier'), findsNothing);
+    expect(find.text('Supprimer'), findsNothing);
+  });
+
+  testWidgets('« Retirer du groupe » depuis le détail de l\'entrée', (
     tester,
   ) async {
     await seedGroup();
@@ -176,12 +211,18 @@ void main() {
     await tester.tap(find.text('GitHub'));
     await tester.pumpAndSettle();
 
+    // Le retrait est dans le menu d'actions de l'écran de détail.
+    await tester.tap(find.byIcon(Icons.more_vert));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Retirer du groupe'));
     await tester.pumpAndSettle();
     expect(find.textContaining('pour tous les membres'), findsOneWidget);
     await tester.tap(find.widgetWithText(FilledButton, 'Retirer du groupe'));
     await tester.pump();
     await _pumpRealAsync(tester, find.text('Aucune entrée dans ce groupe.'));
+    // L'écran de détail se referme : la transition de sortie demande des
+    // frames d'animation (`pump()` seul n'avance pas l'horloge simulée).
+    await tester.pumpAndSettle();
 
     expect(find.text('GitHub'), findsNothing);
     expect(find.text('Aucune entrée dans ce groupe.'), findsOneWidget);
