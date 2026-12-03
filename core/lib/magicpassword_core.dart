@@ -54,6 +54,7 @@ export 'vault/envelope.dart';
 export 'vault/entry.dart';
 export 'vault/generator.dart';
 export 'vault/group.dart';
+export 'vault/group_key.dart';
 export 'vault/qr_share.dart';
 export 'vault/strength.dart';
 export 'vault/totp.dart';
