@@ -923,6 +923,13 @@ class AppLocalizationsDe extends AppLocalizations {
       'Synchronisieren Sie Ihren Tresor mit einem Server (Ende-zu-Ende verschlüsselt).';
 
   @override
+  String get syncMasterPasswordNote =>
+      'Zwei verschiedene Passwörter: das Passwort des Serverkontos (oben) meldet Sie an, das Master-Passwort entsperrt den Tresor. Nach der Synchronisierung ist der Tresor auf dem Server maßgeblich: es gilt sein Master-Passwort, auch nach einer Änderung auf einem anderen Gerät. Ohne es ist der Tresor nicht wiederherstellbar — auch nicht durch den Server.';
+
+  @override
+  String get syncMasterPasswordNoteTitle => 'Master-Passwort und Server';
+
+  @override
   String get syncConnected => 'Mit Server verbunden';
 
   @override

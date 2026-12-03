@@ -915,6 +915,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Sync your vault to a server (end-to-end encrypted).';
 
   @override
+  String get syncMasterPasswordNote =>
+      'Two different passwords: the server account password (above) signs you in, the master password unlocks the vault. After syncing, the vault you unlock is the one on the server: its master password applies, including after a change made on another device. Without it the vault cannot be recovered — not even by the server.';
+
+  @override
+  String get syncMasterPasswordNoteTitle => 'Master password and server';
+
+  @override
   String get syncConnected => 'Connected to server';
 
   @override

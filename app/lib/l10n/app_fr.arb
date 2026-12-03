@@ -295,6 +295,8 @@
   "syncLastSync": "Dernière synchro",
   "sync": "Synchronisation",
   "syncConnectHint": "Synchronisez votre coffre sur un serveur (chiffré de bout en bout).",
+  "syncMasterPasswordNote": "Deux mots de passe différents : celui du compte serveur (ci-dessus) sert à se connecter, le mot de passe maître sert à déverrouiller le coffre. Après la synchro, le coffre déverrouillé est celui du serveur : c'est donc son mot de passe maître qui s'applique, y compris s'il a été changé depuis un autre appareil. Sans lui, le coffre est irrécupérable — même par le serveur.",
+  "syncMasterPasswordNoteTitle": "Mot de passe maître et serveur",
   "syncConnected": "Connecté au serveur",
   "syncServerAddress": "Adresse du serveur",
   "syncChangePassword": "Changer le mot de passe du serveur",

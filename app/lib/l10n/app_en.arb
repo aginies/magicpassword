@@ -279,6 +279,8 @@
   "syncLastSync": "Last sync",
   "sync": "Synchronization",
   "syncConnectHint": "Sync your vault to a server (end-to-end encrypted).",
+  "syncMasterPasswordNote": "Two different passwords: the server account password (above) signs you in, the master password unlocks the vault. After syncing, the vault you unlock is the one on the server: its master password applies, including after a change made on another device. Without it the vault cannot be recovered — not even by the server.",
+  "syncMasterPasswordNoteTitle": "Master password and server",
   "syncConnected": "Connected to server",
   "syncServerAddress": "Server address",
   "syncChangePassword": "Change server password",

@@ -1651,6 +1651,18 @@ abstract class AppLocalizations {
   /// **'Synchronisez votre coffre sur un serveur (chiffré de bout en bout).'**
   String get syncConnectHint;
 
+  /// No description provided for @syncMasterPasswordNote.
+  ///
+  /// In fr, this message translates to:
+  /// **'Deux mots de passe différents : celui du compte serveur (ci-dessus) sert à se connecter, le mot de passe maître sert à déverrouiller le coffre. Après la synchro, le coffre déverrouillé est celui du serveur : c\'est donc son mot de passe maître qui s\'applique, y compris s\'il a été changé depuis un autre appareil. Sans lui, le coffre est irrécupérable — même par le serveur.'**
+  String get syncMasterPasswordNote;
+
+  /// No description provided for @syncMasterPasswordNoteTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Mot de passe maître et serveur'**
+  String get syncMasterPasswordNoteTitle;
+
   /// No description provided for @syncConnected.
   ///
   /// In fr, this message translates to:

@@ -84,6 +84,14 @@ holds every account and every encrypted vault.
 In the app (*Settings → sync account*), enter the server URL
 (`http://<host>:8888`, or the HTTPS URL behind the proxy), then register.
 
+> **The master password that unlocks the vault is the one of the vault stored
+> on the server.** On connecting, a vault already present on the server (with
+> a newer timestamp) replaces the local one, so the password that opens the app
+> afterwards is that vault's — including a change made from another device.
+> The server account password only signs you in; it never decrypts the vault.
+> Write the master password down before connecting: without it, nobody can
+> recover the vault, not even the server.
+
 ## 2. App (Android, Linux, Windows)
 
 ```sh
