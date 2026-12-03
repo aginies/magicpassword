@@ -1,7 +1,12 @@
 // Build MagicPassword extension (MV3) avec esbuild.
 //
-// Sortie : dist/ (manifest.json + popup.html + welcome.html copiés, scripts
-// bundlés en IIFE).
+// Sortie : un répertoire **par navigateur**, parce que les manifestes
+// diffèrent (voir `scripts/manifest-filter.mjs`) :
+//   - `dist/firefox/` (défaut)
+//   - `dist/chrome/`  (`--chrome`)
+// Les deux builds cohabitent : rejouer l'un ne détruit pas l'autre, et on
+// peut garder les deux extensions chargées en même temps.
+//
 // Usage :
 //   node esbuild.config.mjs            # build Firefox (défaut ; avec sourcemaps)
 //   node esbuild.config.mjs --chrome   # build Chrome (manifeste complet)
@@ -29,12 +34,19 @@ const watch = process.argv.includes('--watch');
  *   `background.service_worker` ignoré ;
  * - Chrome (≥ 121) : `background.scripts` ignoré silencieusement.
  * Le build Firefox (défaut) retire donc les clés Chrome du manifeste copié
- * dans dist/ ; `--chrome` le copie tel quel.
+ * dans son répertoire ; `--chrome` le copie tel quel.
+ *
+ * Les deux manifestes étant **incompatibles** (un `dist/` unique chargé dans
+ * Chrome après un build Firefox n'aurait aucun background : `scripts` y est
+ * ignoré), chaque navigateur a son répertoire de sortie.
  */
 const browser =
   process.argv.includes('--chrome') || process.env.BROWSER === 'chrome'
     ? 'chrome'
     : 'firefox';
+
+/** Répertoire de sortie du navigateur ciblé (`dist/<browser>`). */
+const outDir = join('dist', browser);
 
 /** @type {import('esbuild').BuildOptions} */
 const options = {
@@ -48,7 +60,7 @@ const options = {
   bundle: true,
   format: 'iife',
   target: 'es2022',
-  outdir: 'dist',
+  outdir: outDir,
   // Les sourcemaps ne sont utiles qu'en dev : on les retire en production
   // (les stores les rejettent / elles gonflent l'archive).
   sourcemap: !watch && !process.env.PROD,
@@ -58,26 +70,26 @@ const options = {
 };
 
 async function copyStatic() {
-  mkdirSync('dist', { recursive: true });
+  mkdirSync(outDir, { recursive: true });
   // Manifeste filtré par navigateur (scripts/manifest-filter.mjs) : la source
   // unique reste manifest.json, les tests la lisent telle quelle.
   const manifest = filterManifestForBrowser(
     JSON.parse(readFileSync('manifest.json', 'utf8')),
     browser,
   );
-  writeFileSync(join('dist', 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
-  cpSync('popup.html', join('dist', 'popup.html'));
-  cpSync('welcome.html', join('dist', 'welcome.html'));
+  writeFileSync(join(outDir, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
+  cpSync('popup.html', join(outDir, 'popup.html'));
+  cpSync('welcome.html', join(outDir, 'welcome.html'));
   // Document offscreen (Chrome) : effacement du presse-papiers sans focus.
-  cpSync('offscreen.html', join('dist', 'offscreen.html'));
+  cpSync('offscreen.html', join(outDir, 'offscreen.html'));
   // Traductions : browser.i18n les lit depuis `_locales/` du paquet installé.
-  cpSync('_locales', join('dist', '_locales'), { recursive: true });
+  cpSync('_locales', join(outDir, '_locales'), { recursive: true });
   // Icônes du manifeste (`icons` + `action.default_icon`).
-  mkdirSync(join('dist', 'icons'), { recursive: true });
+  mkdirSync(join(outDir, 'icons'), { recursive: true });
   for (const size of [16, 32, 48, 128]) {
     cpSync(
       join('icons', `icon-${size}.png`),
-      join('dist', 'icons', `icon-${size}.png`),
+      join(outDir, 'icons', `icon-${size}.png`),
     );
   }
 }
@@ -105,16 +117,16 @@ function generateWasmB64() {
 }
 
 if (watch) {
-  rmSync('dist', { recursive: true, force: true });
+  rmSync(outDir, { recursive: true, force: true });
   generateWasmB64();
   await copyStatic();
   const ctx = await esbuild.context(options);
   await ctx.watch();
-  console.log('watch mode — rebuild automatique…');
+  console.log(`watch mode (${browser}) — rebuild automatique dans ${outDir}/…`);
 } else {
-  rmSync('dist', { recursive: true, force: true });
+  rmSync(outDir, { recursive: true, force: true });
   generateWasmB64();
   await esbuild.build(options);
   await copyStatic();
-  console.log(`✓ build terminé → dist/ (${browser})`);
+  console.log(`✓ build terminé → ${outDir}/ (${browser})`);
 }

@@ -338,7 +338,9 @@ jobs:
         working-directory: extension
         run: npm test
 
-      # Build de production (sans sourcemaps) → dist/.
+      # Build de production (sans sourcemaps) → dist/firefox/ (puis
+      # dist/chrome/ par l'étape Package Chrome : un répertoire par navigateur,
+      # les manifestes étant incompatibles).
       - name: Build
         working-directory: extension
         run: npm run build
@@ -360,7 +362,7 @@ jobs:
         working-directory: extension
         run: npm run package:source
 
-      # Lint du manifeste Firefox (validation AMO) — nécessite dist/.
+      # Lint du manifeste Firefox (validation AMO) — nécessite dist/firefox/.
       - name: Lint Firefox
         working-directory: extension
         run: npm run lint:firefox

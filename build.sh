@@ -3,7 +3,8 @@
 # MagicPassword — multi-platform build (app) + server + extension.
 #
 # Builds: Flutter app (linux, android), sync server (standalone binary),
-# browser extension (dist + Chrome/Firefox store packages + a source archive).
+# browser extension (dist/firefox + dist/chrome, Chrome/Firefox store packages,
+# and a source archive).
 # Phone deployment: release APK installed over adb (`deploy`).
 # Runner: sync server (port 8888) and the Flutter app (`run`).
 #
@@ -14,7 +15,7 @@
 #                               #   extension | chrome | firefox |
 #                               #   extension-source | deploy
 #   ./build.sh linux android    # several targets
-#   ./build.sh extension        # extension: dist + Chrome .zip + Firefox .xpi + sources
+#   ./build.sh extension        # extension: dist/<navigateur> + Chrome .zip + Firefox .xpi + sources
 #   ./build.sh chrome           # Chrome package only   → dist-artifacts/…-chrome.zip
 #   ./build.sh firefox          # Firefox package only  → dist-artifacts/…-firefox.xpi
 #   ./build.sh extension-source # clean source tarball  → …-extension-source.tar.gz
@@ -490,7 +491,7 @@ ext_artifact() {
 # ---------------------------------------------------------------------------
 build_extension() {
   ext_prepare
-  log "EXTENSION build (dist + Chrome/Firefox packages + source archive)"
+  log "EXTENSION build (dist/firefox + dist/chrome + Chrome/Firefox packages + source archive)"
   (
     cd "${EXT_DIR}"
     npm run build
@@ -500,12 +501,14 @@ build_extension() {
   zip="$(ext_artifact '*-chrome.zip')"
   xpi="$(ext_artifact '*-firefox.xpi')"
   tgz="$(ext_artifact '*-extension-source.tar.gz')"
-  if [ -d "${EXT_DIR}/dist" ] && [ -n "${zip}" ] && [ -n "${xpi}" ] && [ -n "${tgz}" ]; then
-    ok "extension dist → ${EXT_DIR}/dist/"
-    ok "extension chrome → ${zip}"
-    ok "extension firefox → ${xpi}"
-    ok "extension sources → ${tgz}"
-    built[extension]="${EXT_DIR}/dist/"
+  if [ -d "${EXT_DIR}/dist/firefox" ] && [ -d "${EXT_DIR}/dist/chrome" ] &&
+     [ -n "${zip}" ] && [ -n "${xpi}" ] && [ -n "${tgz}" ]; then
+    ok "dist firefox → ${EXT_DIR}/dist/firefox/"
+    ok "dist chrome  → ${EXT_DIR}/dist/chrome/"
+    ok "paquet chrome → ${zip}"
+    ok "paquet firefox → ${xpi}"
+    ok "sources → ${tgz}"
+    built[extension]="${EXT_DIR}/dist/firefox/ ${EXT_DIR}/dist/chrome/"
   else
     fail "extension build: artefacts not found"
     return 1
