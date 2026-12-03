@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:magicpassword_server/server.dart';
 import 'package:pointycastle/key_derivators/api.dart';
-import 'package:pointycastle/key_derivators/argon2.dart';
 import 'package:shelf/shelf.dart';
 import 'package:test/test.dart';
 
