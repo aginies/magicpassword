@@ -154,6 +154,12 @@ class _UnlockedShellState extends State<UnlockedShell> {
             bottomNavigationBar: NavigationBar(
               selectedIndex: _index,
               onDestinationSelected: (i) => setState(() => _index = i),
+              // Icônes seules : la barre passait l'essentiel de sa hauteur
+              // sous des libellés (« Coffre », « Réglages », « À propos »).
+              // Ils restent exposés en info-bulle et pour les lecteurs
+              // d'écran (le `label` d'une destination sert de sémantique).
+              labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
+              height: 64,
               destinations: [
                 NavigationDestination(
                   icon: const Icon(Icons.lock_outline),
