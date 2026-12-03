@@ -8,11 +8,9 @@
 #   - LICENSE          : jamais traduit ;
 #   - core/kdbx/README.md : README amont du fork (déjà en anglais) ;
 #   - */CHANGELOG.md   : historique du fork amont, non traduit
-#                        (core/kdbx/CHANGELOG.md est versionné).
-#
-# Pas d'exemption pour `plan/` : les notes de roadmap locales ne sont pas
-# versionnées, donc `git ls-files` ne les renvoie jamais. Une note de plan
-# versionnée devra avoir sa paire EN ou ajouter explicitement `plan/*` ici.
+#                        (core/kdbx/CHANGELOG.md est versionné) ;
+#   - plan/*           : notes de roadmap locales (datées, jamais publiées),
+#                        pas de version anglaise attendue.
 #
 # Vérifie pour chaque paire :
 #   1. `X.fr.md` existe si `X.md` est une page traduite (et inversement) ;
@@ -28,7 +26,7 @@ err() { printf 'ERREUR: %s\n' "$*" >&2; errors=$((errors + 1)); }
 # Pages non traduites : un motif par ligne.
 is_exempt() {
   case "$1" in
-    LICENSE|core/kdbx/README.md|*/CHANGELOG.md) return 0 ;;
+    LICENSE|core/kdbx/README.md|*/CHANGELOG.md|plan/*) return 0 ;;
     *) return 1 ;;
   esac
 }
