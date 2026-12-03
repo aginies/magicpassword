@@ -81,6 +81,37 @@ void main() {
       expect(otp.period, 60);
       expect(otp.algorithm, OtpAlgorithm.sha256);
     });
+
+    test('l’émetteur en forme de domaine prime sur le domaine du compte', () {
+      // `github.com` décrit le service ; `corp.com` n'est que le domaine de
+      // l'adresse de connexion — l'inverse remplissait une URL fausse.
+      final draft = draftFromOtpAuthUri(
+        'otpauth://totp/github.com:alice@corp.com?secret=$secret',
+      );
+
+      expect(draft![EntryField.url], 'https://github.com');
+      expect(draft[EntryField.username], 'alice@corp.com');
+    });
+
+    test('boîte e-mail grand public : pas d’URL inventée', () {
+      // `alice@gmail.com` ne dit pas que le service est gmail.com.
+      for (final raw in [
+        'otpauth://totp/Google:alice@gmail.com?secret=$secret',
+        'otpauth://totp/Microsoft:alice@outlook.fr?secret=$secret',
+        'otpauth://totp/alice@free.fr?secret=$secret',
+      ]) {
+        final draft = draftFromOtpAuthUri(raw);
+        expect(draft![EntryField.url], isEmpty, reason: raw);
+      }
+    });
+
+    test('compte e-mail d’entreprise : domaine repris comme URL', () {
+      final draft = draftFromOtpAuthUri(
+        'otpauth://totp/Acme:alice@acme-corp.fr?secret=$secret',
+      );
+
+      expect(draft![EntryField.url], 'https://acme-corp.fr');
+    });
   });
 
   group('draftFromOtpAuthUri — contenus non exploitables', () {
@@ -91,6 +122,12 @@ void main() {
       ('secret Base32 invalide', 'otpauth://totp/Acme:bob?secret=***'),
       ('HOTP non supporté', 'otpauth://hotp/Acme:bob?secret=$secret&counter=1'),
       ('URI mutilée', 'otpauth://'),
+      // Un `%` cassé levait un `ArgumentError` (`Uri.decodeComponent`) que le
+      // scan ne rattrapait pas : erreur brute au lieu du message « QR
+      // invalide ». Le cœur le convertit en FormatException.
+      ('encodage pourcent cassé', 'otpauth://totp/Ac%zzme:bob?secret=$secret'),
+      ('paramètre mal encodé',
+          'otpauth://totp/Acme:bob?secret=$secret&issuer=Ac%zz'),
     ]) {
       test('$label → null (aucun brouillon)', () {
         expect(draftFromOtpAuthUri(raw), isNull);

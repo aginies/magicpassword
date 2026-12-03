@@ -162,5 +162,24 @@ void main() {
         throwsFormatException,
       );
     });
+
+    test('encodage pourcent cassé → FormatException (jamais ArgumentError)', () {
+      // `Uri.decodeComponent` lève ArgumentError sur un `%` mal formé ou un
+      // UTF-8 tronqué : le contrat public de `parse` est FormatException, sinon
+      // le scan de QR, le validateur du formulaire et l'écran de détail
+      // laissent échapper une erreur qu'ils ne savent pas présenter.
+      for (final uri in <String>[
+        'otpauth://totp/Acme%zz:alice?secret=JBSWY3DPEHPK3PXP',
+        'otpauth://totp/Acme%2:alice?secret=JBSWY3DPEHPK3PXP',
+        'otpauth://totp/Acme%FF:alice?secret=JBSWY3DPEHPK3PXP',
+        'otpauth://totp/Acme?secret=JBSWY3DPEHPK3PXP&issuer=Ac%zz',
+      ]) {
+        expect(
+          () => OtpAuth.parse(uri),
+          throwsFormatException,
+          reason: uri,
+        );
+      }
+    });
   });
 }

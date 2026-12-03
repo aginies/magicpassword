@@ -266,6 +266,27 @@ void main() {
     },
   );
 
+  test('Le secret TOTP est stocké en ProtectedValue (comme le mot de passe)',
+      () async {
+    final vault = await VaultFile.create(
+      'master password',
+      config: _fastConfig,
+    );
+    final entry = vault.rootGroup.createEntry();
+    entry.otpAuth = 'otpauth://totp/Acme:alice?secret=JBSWY3DPEHPK3PXP';
+
+    // La graine TOTP produit les codes du second facteur : c'est un secret.
+    final raw = entry.kdbxEntry.getString(KdbxKeyCommon.OTP);
+    expect(raw, isA<ProtectedValue>());
+    expect(raw!.getText(), startsWith('otpauth://totp/Acme:alice'));
+
+    // Survit à une sauvegarde / réouverture, et reste lisible par l'app (le
+    // détail analyse toujours cette chaîne en clair).
+    final vault2 = await VaultFile.open(await vault.save(), 'master password');
+    final out = vault2.entries.single;
+    expect(out.otpAuth, startsWith('otpauth://totp/Acme:alice'));
+  });
+
   test('Clé API : aller-retour et stockage en ProtectedValue', () async {
     final vault = await VaultFile.create(
       'master password',

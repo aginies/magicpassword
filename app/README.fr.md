@@ -30,8 +30,9 @@ Dart pur [`../core`](../core) ; cette app est une couche Flutter fine au-dessus
 - **Ajout depuis un QR code 2FA** (smartphone uniquement) : le **bouton QR**
   au-dessus du « + » scanne le QR `otpauth://` affiché par un site quand on
   active la double authentification, et préremplit une entrée **web** —
-  titre = émetteur, identifiant = compte, URL quand le compte est un e-mail
-  (domaine) ou que l'émetteur est déjà un domaine, plus l'URI OTP. Le QR ne
+  titre = émetteur, identifiant = compte, URL seulement quand elle est évidente
+  (émetteur déjà un domaine, sinon compte e-mail sur un domaine d'entreprise —
+  jamais une boîte publique type `gmail.com`), plus l'URI OTP. Le QR ne
   contient jamais le mot de passe : le formulaire s'ouvre pour vérification, on
   saisit le mot de passe et on enregistre. Masqué là où `mobile_scanner`
   n'existe pas (web, Linux, Windows), voir `lib/platform/camera.dart`.

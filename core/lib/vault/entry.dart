@@ -134,8 +134,12 @@ class Entry {
   set tags(String value) => _setString(_tagsKey, value);
 
   /// Chaîne d'authentification TOTP, au format `otpauth://...` (si présente).
+  ///
+  /// Stockée en [ProtectedValue] comme le mot de passe : la graine TOTP est un
+  /// secret (elle produit les codes du second facteur).
   String? get otpAuth => _string(KdbxKeyCommon.OTP);
-  set otpAuth(String? value) => _setString(KdbxKeyCommon.OTP, value);
+  set otpAuth(String? value) =>
+      _setString(KdbxKeyCommon.OTP, value, protect: true);
 
   /// Catégorie d'entrée MagicPassword : `web`, `card`, `identity`,
   /// `bankAccount`, `server`, `database`, `apiKey`, `other`.
@@ -470,6 +474,9 @@ enum EntryField {
   bool get protected => switch (this) {
     EntryField.password ||
     EntryField.apiKey ||
+    // La graine TOTP produit les codes du second facteur : c'est un secret,
+    // au même titre que le mot de passe (KeePassXC protège aussi son `otp`).
+    EntryField.otpAuth ||
     EntryField.passkeyCredentialId ||
     EntryField.passkeyUserHandle ||
     EntryField.passkeyPrivateKeyPem => true,
