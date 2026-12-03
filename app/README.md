@@ -46,7 +46,13 @@ KDBX4. The crypto core and the data model live in the pure Dart package
   only runs while the vault is **unlocked**: there
   is no sync on the unlock screen (master-password entry). A modal veil blocks
   the UI while a blocking pull/connect is in progress (an unlocked vault is
-  reloaded after a pull — no stale data).
+  reloaded after a pull — no stale data). When the session expires, the
+  **offline indicator** in the top bar is tappable and opens the reconnect
+  dialog; **Settings → "Reconnect with biometrics"** keeps the *account*
+  password in the device keystore (never in SharedPreferences) and unlocks it
+  with a fingerprint / Face ID, so a phone user never types it twice. That
+  password is the sync account one — it decrypts nothing, the master password
+  is still never stored.
 - **CSV import / export**: import browser password exports (Chrome/Edge/Brave,
   Firefox, Safari, Bitwarden, KeePass) with a per-row merge plan (add /
   duplicate / conflict); export back to the Chrome CSV format, re-importable
@@ -74,6 +80,7 @@ app/
 │   ├── sync/
 │   │   ├── sync_client.dart       # REST client of the sync server
 │   │   ├── sync_service.dart      # push/pull orchestration (E2E blob)
+│   │   ├── sync_credentials.dart  # sync account password in the keystore
 │   │   └── sync_format.dart       # timestamp formatting (i18n)
 │   └── ui/
 │       ├── unlock_screen.dart     # unlock / creation

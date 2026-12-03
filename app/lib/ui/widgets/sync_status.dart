@@ -2,8 +2,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../../platform/biometric_backend.dart';
 import '../../sync/sync_format.dart';
 import '../../sync/sync_service.dart';
+import 'sync_reconnect_dialog.dart';
 
 /// Bouton « synchroniser maintenant » de la topbar.
 ///
@@ -61,8 +63,17 @@ class SyncNowButton extends StatelessWidget {
 ///
 /// Le survol (tooltip) donne le détail : l'adresse du serveur et la date du
 /// dernier sync quand c'est connecté, l'erreur sinon.
+///
+/// Quand la session est absente ou expirée (sync configurée, pas de jeton),
+/// l'indicateur est **cliquable** et ouvre le dialogue de reconnexion (mot de
+/// passe, ou biométrie si elle est activée) : c'est le chemin le plus court
+/// depuis le téléphone, sans passer par les réglages.
 class SyncStatusIndicator extends StatelessWidget {
-  const SyncStatusIndicator({super.key});
+  const SyncStatusIndicator({super.key, this.biometric});
+
+  /// Backend biométrique injectable (tests) : transmis au dialogue de
+  /// reconnexion. `null` = backend de la plateforme, créé par le dialogue.
+  final BiometricBackend? biometric;
 
   @override
   Widget build(BuildContext context) {
@@ -71,6 +82,11 @@ class SyncStatusIndicator extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final localeTag = Localizations.localeOf(context).toString();
+
+    // Session absente/expirée alors que la sync est configurée : l'indicateur
+    // ouvre le dialogue de reconnexion. « Non configurée » (gris) n'a rien à
+    // reconnecter, et une session active n'a pas à ouvrir de dialogue.
+    final reconnectable = sync.isConfigured && !sync.isAuthenticated;
 
     final Color color;
     final IconData icon;
@@ -109,18 +125,35 @@ class SyncStatusIndicator extends StatelessWidget {
 
     return Tooltip(
       message: tooltip,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 18, color: color),
-            if (label.isNotEmpty) ...[
-              const SizedBox(width: 4),
-              Text(label, style: textTheme.labelSmall?.copyWith(color: color)),
-            ],
-          ],
-        ),
+      child: Builder(
+        builder: (_) {
+          final content = Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 18, color: color),
+                if (label.isNotEmpty) ...[
+                  const SizedBox(width: 4),
+                  Text(
+                    label,
+                    style: textTheme.labelSmall?.copyWith(color: color),
+                  ),
+                ],
+              ],
+            ),
+          );
+          // Session absente/expirée : un tap ouvre le dialogue de reconnexion.
+          if (!reconnectable) return content;
+          return InkWell(
+            borderRadius: BorderRadius.circular(6),
+            onTap: () => showSyncReconnectDialog(context, biometric: biometric),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: content,
+            ),
+          );
+        },
       ),
     );
   }

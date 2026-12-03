@@ -973,7 +973,7 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get syncSessionExpired =>
-      'Session expirée — reconnectez-vous depuis les réglages.';
+      'Session expirée — touchez pour vous reconnecter.';
 
   @override
   String get syncReconnect => 'Se reconnecter';
@@ -984,6 +984,42 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String get syncReconnectHint =>
       'La session a expiré. Saisissez votre mot de passe pour vous reconnecter.';
+
+  @override
+  String get syncBiometric => 'Reconnexion par biométrie';
+
+  @override
+  String get syncBiometricHint =>
+      'Renouveler la session par empreinte / Face ID au lieu de ressaisir le mot de passe du compte.';
+
+  @override
+  String get syncBiometricStore => 'Mot de passe du compte';
+
+  @override
+  String get syncBiometricStoreHint =>
+      'Saisi une seule fois : il est enregistré dans le trousseau sécurisé de l\'appareil et relu après une authentification biométrique.';
+
+  @override
+  String get syncBiometricReconnect => 'Reconnecter par biométrie';
+
+  @override
+  String get syncBiometricReason =>
+      'Confirmez votre identité pour vous reconnecter au serveur';
+
+  @override
+  String get syncBiometricNoPassword =>
+      'Aucun mot de passe enregistré : saisissez-le une fois pour l\'enregistrer.';
+
+  @override
+  String get syncBiometricStale =>
+      'Le mot de passe enregistré a été refusé (il a changé depuis un autre appareil) : saisissez-le à nouveau.';
+
+  @override
+  String get syncBiometricFailed => 'Biométrie refusée.';
+
+  @override
+  String get syncBiometricStoreFailed =>
+      'Impossible d\'enregistrer le mot de passe dans le trousseau de l\'appareil.';
 
   @override
   String get syncDeleteAccount => 'Supprimer le compte';

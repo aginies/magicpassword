@@ -966,7 +966,7 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get syncSessionExpired =>
-      'Sitzung abgelaufen — melden Sie sich in den Einstellungen an.';
+      'Sitzung abgelaufen — tippen Sie zum Wiederverbinden.';
 
   @override
   String get syncReconnect => 'Wieder verbinden';
@@ -977,6 +977,42 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String get syncReconnectHint =>
       'Ihre Sitzung ist abgelaufen. Geben Sie Ihr Passwort ein, um sich wieder zu verbinden.';
+
+  @override
+  String get syncBiometric => 'Mit Biometrie wieder verbinden';
+
+  @override
+  String get syncBiometricHint =>
+      'Sitzung per Fingerabdruck / Face ID erneuern, statt das Kontopasswort erneut einzugeben.';
+
+  @override
+  String get syncBiometricStore => 'Kontopasswort';
+
+  @override
+  String get syncBiometricStoreHint =>
+      'Einmal eingegeben: Es wird im sicheren Schlüsselspeicher des Geräts abgelegt und nach einer biometrischen Prüfung gelesen.';
+
+  @override
+  String get syncBiometricReconnect => 'Mit Biometrie wieder verbinden';
+
+  @override
+  String get syncBiometricReason =>
+      'Identität bestätigen, um sich wieder mit dem Server zu verbinden';
+
+  @override
+  String get syncBiometricNoPassword =>
+      'Kein Passwort gespeichert: Geben Sie es einmal ein, um es zu speichern.';
+
+  @override
+  String get syncBiometricStale =>
+      'Das gespeicherte Passwort wurde abgelehnt (auf einem anderen Gerät geändert): Geben Sie es erneut ein.';
+
+  @override
+  String get syncBiometricFailed => 'Biometrie abgelehnt.';
+
+  @override
+  String get syncBiometricStoreFailed =>
+      'Das Passwort konnte nicht im Schlüsselspeicher des Geräts abgelegt werden.';
 
   @override
   String get syncDeleteAccount => 'Konto löschen';
