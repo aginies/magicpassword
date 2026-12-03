@@ -397,9 +397,6 @@ class AppLocalizationsFr extends AppLocalizations {
   String get author => 'Auteur';
 
   @override
-  String get footer => 'offline-first · GPL-3.0';
-
-  @override
   String get typeWeb => 'Web';
 
   @override

@@ -91,10 +91,13 @@ void main() {
     expect(find.text('Sombre AMOLED'), findsOneWidget); // affiché replié
   });
 
-  testWidgets('plus de « 100 % PQC » en pied de page', (tester) async {
+  testWidgets('pas de pied de page marketing (ni PQC ni GPL-3.0)', (
+    tester,
+  ) async {
     await pumpSettings(tester);
-    expect(find.text('offline-first · GPL-3.0'), findsOneWidget);
     expect(find.textContaining('100 % PQC'), findsNothing);
     expect(find.textContaining('100% PQC'), findsNothing);
+    expect(find.textContaining('offline-first'), findsNothing);
+    expect(find.textContaining('GPL-3.0'), findsNothing);
   });
 }

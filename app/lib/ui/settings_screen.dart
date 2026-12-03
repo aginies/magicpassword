@@ -643,7 +643,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final vault = context.watch<VaultController>();
     final sync = context.watch<SyncService>();
     final l10n = AppLocalizations.of(context);
-    final scheme = Theme.of(context).colorScheme;
     // Serveur configuré mais session expirée : l'utilisateur doit se
     // reconnecter. On le signale dans le titre de la section Sync (rouge).
     final needsReconnect = sync.isConfigured && !sync.isAuthenticated;
@@ -823,15 +822,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             title: l10n.encryptionPqc,
             icon: Icons.science_outlined,
             children: const [PqcInfoRows()],
-          ),
-          const SizedBox(height: 8),
-          Center(
-            child: Text(
-              l10n.footer,
-              style: Theme.of(
-                context,
-              ).textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
-            ),
           ),
           const SizedBox(height: 16),
         ],

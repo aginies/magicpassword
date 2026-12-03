@@ -103,7 +103,6 @@
   "importDone": "{count, plural, =1{1 Eintrag importiert} other{{count} Einträge importiert}}",
   "importError": "Datei unlesbar: {detail}",
   "author": "Autor",
-  "footer": "offline-first · GPL-3.0",
 
   "typeWeb": "Web",
   "typeCard": "Karte",
