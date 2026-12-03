@@ -10,7 +10,8 @@ navigateur depuis les sources.
 | Composant | Requis pour |
 |---|---|
 | Flutter (stable) + Dart | app, serveur |
-| `clang`, `cmake`, `ninja`, `pkg-config`, `libgtk-3-dev`, `libsecret-1-dev`, `liblzma-dev` | build Linux uniquement |
+| Build Linux : `clang`, `cmake`, `ninja`, `pkg-config` | build Linux uniquement |
+| En-têtes GTK 3, en-têtes Secret Service, liblzma — **openSUSE** : `gtk3-devel`, `libsecret-devel`, `liblzma5` ; **Debian/Ubuntu** : `libgtk-3-dev`, `libsecret-1-dev`, `liblzma-dev` | build Linux uniquement |
 | JDK 17 + Android SDK (`ANDROID_HOME`) | build Android uniquement |
 | Node 22 + npm | extension uniquement |
 
@@ -143,22 +144,59 @@ npm run package:firefox  # → dist-artifacts/magicpassword-<ver>-firefox.xpi
 
 ### Utiliser l'extension
 
-1. Cliquer sur l'icône de la barre d'outils → **« Ouvrir un coffre… »** →
-   choisir son fichier `magicpassword.mpvault` (le coffre de l'app, copié sur
-   cette machine) et saisir le mot de passe maître. Cocher **« Mémoriser ce
-   coffre »** pour un déverrouillage en un clic ensuite.
+Le popup lit le coffre depuis l'une de deux **sources** (⚙️ *Configuration*,
+qui ouvre la page de réglages) :
+
+| Source | D'où vient le coffre |
+|---|---|
+| **Fichier local (.mpvault)** | Une copie du fichier de coffre que vous choisissez — rien ne quitte la machine. |
+| **Serveur en ligne** | Le serveur de sync de la section 1, avec le même compte que l'app. Lecture seule : l'extension ne fait que **tirer**, jamais de push. |
+
+#### Fichier local
+
+1. Cliquer sur l'icône de la barre d'outils → **« 🔓 Ouvrir un coffre… »** :
+   le fichier se choisit dans une fenêtre dédiée (le sélecteur natif refermerait
+   le popup et ferait perdre le fichier), avec le mot de passe maître.
 2. Sur une page de connexion, un **badge** apparaît en bas à droite (uniquement
    si la page contient un champ mot de passe). Le cliquer, choisir une entrée,
    c'est fait — le formulaire est rempli.
-3. En option :
-   - **Remplissage automatique au chargement** (case dans le popup) remplit le
-     formulaire automatiquement si l'entrée correspondante existe et que les
-     deux champs sont vides.
-   - `Ctrl+Shift+L` / `Cmd+Shift+L` remplit avec la dernière entrée utilisée
-     sur ce site.
-   - Le popup liste toutes les entrées (recherche + copie
-     utilisateur/mot de passe).
 
-L'extension ne parle jamais au réseau : le coffre est ouvert localement dans
-le navigateur, les entrées déchiffrées vivent en mémoire (auto-lock 5 min) et
-le mot de passe maître n'est jamais stocké.
+Le fichier n'est **pas** conservé d'une session à l'autre : chaque nouvelle
+session du navigateur le redemande (le mot de passe maître n'est jamais
+stocké).
+
+#### Serveur en ligne (mode sync)
+
+1. Côté app : connecter l'app au serveur et lui faire pousser le coffre une
+   fois (section 1) — l'extension ne crée pas de coffre sur le serveur.
+2. Dans l'extension : ⚙️ **Configuration** → *Source du coffre* : **Serveur en
+   ligne**, puis l'**adresse du serveur** (`https://…` ; `http://` n'est
+   accepté que sur `localhost`) et l'**email** du compte de l'app.
+3. De retour dans le popup, l'onglet *Serveur en ligne* affiche cette adresse
+   et cet email (en lecture seule) : saisir le **mot de passe serveur** et le
+   **mot de passe maître**, puis **🔓 Se connecter**. Le mot de passe serveur
+   n'est demandé qu'à la première connexion de la session : le **jeton de
+   session** est ensuite conservé (TTL 24 h côté serveur, révoqué par un
+   changement de mot de passe, effacé si le serveur ou l'email change) et un
+   déverrouillage ultérieur ne demande plus que le mot de passe maître.
+4. Le coffre est récupéré **en lecture seule** ; les modifications se font dans
+   l'app, l'extension les récupère au pull suivant. Hors ligne, le dernier blob
+   tiré dans la session est réutilisé — le mot de passe maître reste nécessaire
+   pour le déchiffrer, et un jeton refusé (401) redemande toujours le mot de
+   passe serveur.
+
+#### Dans les deux modes
+
+- **Remplissage automatique au chargement** (case dans le popup) remplit le
+  formulaire automatiquement si l'entrée correspondante existe et que les deux
+  champs sont vides.
+- `Ctrl+Shift+L` / `Cmd+Shift+L` remplit avec la dernière entrée utilisée sur
+  ce site.
+- Le popup liste toutes les entrées (recherche + copie utilisateur/mot de
+  passe) ; le presse-papiers est effacé 45 s après la copie.
+
+Le mot de passe maître n'est jamais stocké et les entrées déchiffrées vivent en
+mémoire (auto-lock 5 min). Seule la source **serveur en ligne** parle au
+réseau, et uniquement au serveur configuré (HTTPS obligatoire, `http` toléré
+seulement sur `localhost`) ; en mode **fichier local**, rien ne quitte le
+navigateur.

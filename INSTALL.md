@@ -10,7 +10,8 @@ from source.
 | Component | Needed for |
 |---|---|
 | Flutter (stable) + Dart | app, server |
-| `clang`, `cmake`, `ninja`, `pkg-config`, `libgtk-3-dev`, `libsecret-1-dev`, `liblzma-dev` | Linux build only |
+| Linux build: `clang`, `cmake`, `ninja`, `pkg-config` | Linux build only |
+| GTK 3 headers, Secret Service headers, liblzma — **openSUSE**: `gtk3-devel`, `libsecret-devel`, `liblzma5`; **Debian/Ubuntu**: `libgtk-3-dev`, `libsecret-1-dev`, `liblzma-dev` | Linux build only |
 | JDK 17 + Android SDK (`ANDROID_HOME`) | Android build only |
 | Node 22 + npm | extension only |
 
@@ -137,19 +138,52 @@ npm run package:firefox  # → dist-artifacts/magicpassword-<ver>-firefox.xpi
 
 ### Using the extension
 
-1. Click the toolbar icon → **“Open a vault…”** → pick your
-   `magicpassword.mpvault` file (the app's vault, copied to this machine) and
-   type the master password. Tick **“Remember this vault”** for one-click
-   unlocking afterwards.
+The popup reads the vault from one of two **sources** (⚙️ *Settings*, which
+opens the configuration page):
+
+| Source | Where the vault comes from |
+|---|---|
+| **Local file (.mpvault)** | A copy of the vault file you pick yourself — nothing leaves the machine. |
+| **Online server** | The sync server of section 1, with the same account as the app. Read-only: the extension only **pulls**, it never pushes. |
+
+#### Local file
+
+1. Click the toolbar icon → **“🔓 Open a vault…”**: the file is chosen in a
+   dedicated window (the native picker would close the popup and lose the
+   file), together with the master password.
 2. On a login page, a **badge** appears bottom-right (only when the page has a
    password field). Click it, pick an entry, done — the form is filled.
-3. Optional:
-   - **Autofill on page load** (checkbox in the popup) fills the form
-     automatically when the matching entry exists and both fields are empty.
-   - `Ctrl+Shift+L` / `Cmd+Shift+L` fills with the last entry used on that
-     site.
-   - The popup lists all entries (search + copy username/password).
 
-The extension never talks to the network: the vault is opened locally in the
-browser, decrypted entries live in memory (5 min auto-lock) and the master
-password is never stored.
+The file is **not** kept between sessions: each new browser session asks for it
+again (the master password is never stored).
+
+#### Online server (sync mode)
+
+1. On the app side, connect the app to the server and let it push the vault
+   once (section 1) — the extension does not create a vault on the server.
+2. In the extension: ⚙️ **Settings** → *Vault source*: **Online server**, then
+   the **server address** (`https://…`; plain `http://` is accepted only for
+   `localhost`) and the **email** of the app account.
+3. Back in the popup, the *Online server* tab shows that address and email
+   (read-only): type the **server password** and the **master password**, then
+   **🔓 Connect**. The server password is asked only on the first connection of
+   the session: the **session token** is then kept (24 h TTL server-side,
+   revoked by a password change, wiped if the server or email changes) and a
+   later unlock only needs the master password.
+4. The vault is fetched **read-only**; edit it in the app, the extension picks
+   up the next pull. Offline, the last blob fetched in the session is reused —
+   the master password is still required to decrypt it, and a rejected token
+   (401) always asks for the server password again.
+
+#### Both modes
+
+- **Autofill on page load** (checkbox in the popup) fills the form
+  automatically when the matching entry exists and both fields are empty.
+- `Ctrl+Shift+L` / `Cmd+Shift+L` fills with the last entry used on that site.
+- The popup lists all entries (search + copy username/password); copied
+  secrets are cleared from the clipboard after 45 s.
+
+The master password is never stored, decrypted entries live in memory (5 min
+auto-lock). Only the **online** source talks to the network, and only to the
+configured server (HTTPS enforced, `http` only on `localhost`); in **local
+file** mode nothing ever leaves the browser.
