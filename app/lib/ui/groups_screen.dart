@@ -1,3 +1,4 @@
+import 'package:magicpassword_core/magicpassword_core.dart' show GroupKeyCode;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -60,8 +61,11 @@ class _GroupsScreenState extends State<GroupsScreen> {
     );
     if (name == null || !mounted) return;
     try {
-      await groups.createGroup(name);
+      final id = await groups.createGroup(name);
       messenger.showSnackBar(SnackBar(content: Text(l10n.groupCreated(name))));
+      // Le créateur est propriétaire de la clé : le QR s'affiche tout de
+      // suite (c'est l'étape suivante — inviter), jamais une demande de scan.
+      if (mounted) await _showCode(id, name);
     } on GroupException catch (e) {
       messenger.showSnackBar(SnackBar(content: Text(groupErrorText(l10n, e))));
     }
@@ -332,7 +336,12 @@ class _CreateGroupDialogState extends State<_CreateGroupDialog> {
   }
 }
 
-/// Dialogue « code de partage » (coller, ou scanner le QR sur mobile).
+/// Dialogue « code de partage » : **scanner le QR** (mobile) ou coller le code.
+///
+/// Sur un téléphone, le scan est le chemin normal — le bouton est donc plein
+/// largeur au-dessus du champ, et un code `MPG1` valide referme le dialogue et
+/// rejoint le groupe directement (pas de seconde validation : le QR contient
+/// déjà un checksum, un scan réussi ne peut pas être une faute de frappe).
 class _JoinGroupDialog extends StatefulWidget {
   const _JoinGroupDialog();
 
@@ -343,22 +352,45 @@ class _JoinGroupDialog extends StatefulWidget {
 class _JoinGroupDialogState extends State<_JoinGroupDialog> {
   final _controller = TextEditingController();
 
+  /// Le dernier code saisi/collé n'est pas un code de groupe : on le dit sous
+  /// le champ plutôt que de laisser « Rejoindre » échouer côté contrôleur.
+  bool _invalid = false;
+
   @override
   void dispose() {
     _controller.dispose();
     super.dispose();
   }
 
-  /// Caméra (mobile) : le code scanné remplit le champ, l'utilisateur garde la
-  /// main sur la validation.
+  static bool _isGroupCode(String text) {
+    try {
+      GroupKeyCode.decode(text);
+      return true;
+    } on FormatException {
+      return false;
+    }
+  }
+
   Future<void> _scan() async {
     final l10n = AppLocalizations.of(context);
     final raw = await Navigator.of(context).push<String>(
-      MaterialPageRoute(builder: (_) => QrScannerScreen(title: l10n.groupJoin)),
+      MaterialPageRoute(
+        builder: (_) => QrScannerScreen(
+          title: l10n.groupJoin,
+          message: l10n.groupScanHint,
+        ),
+      ),
     );
     if (!mounted || raw == null) return;
-    _controller.text = raw.trim();
-    setState(() {});
+    final code = raw.trim();
+    _controller.text = code;
+    if (_isGroupCode(code)) {
+      Navigator.pop(context, code);
+      return;
+    }
+    // QR d'un autre type (2FA, partage de secret…) : on garde le texte dans le
+    // champ pour que l'utilisateur voie ce qu'il a scanné et réessaie.
+    setState(() => _invalid = true);
   }
 
   @override
@@ -369,27 +401,37 @@ class _JoinGroupDialogState extends State<_JoinGroupDialog> {
       title: Text(l10n.groupJoin),
       content: Column(
         mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(l10n.groupJoinHint, style: Theme.of(context).textTheme.bodySmall),
+          Text(
+            hasCamera ? l10n.groupJoinHint : l10n.groupJoinHintPaste,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          if (hasCamera) ...[
+            const SizedBox(height: 12),
+            FilledButton.tonalIcon(
+              icon: const Icon(Icons.qr_code_scanner),
+              label: Text(l10n.groupScanQr),
+              onPressed: _scan,
+            ),
+          ],
           const SizedBox(height: 12),
           TextField(
             controller: _controller,
-            autofocus: true,
+            // Sur mobile la caméra suffit : ouvrir le clavier cacherait le
+            // bouton de scan. Ailleurs, le collage est le seul chemin.
+            autofocus: !hasCamera,
             maxLines: 3,
             minLines: 1,
             style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
             decoration: InputDecoration(
               labelText: l10n.groupCodeLabel,
-              suffixIcon: hasCamera
-                  ? IconButton(
-                      icon: const Icon(Icons.qr_code_scanner),
-                      tooltip: l10n.shareScan,
-                      onPressed: _scan,
-                    )
-                  : null,
+              errorText: _invalid ? l10n.groupCodeInvalid : null,
             ),
-            onChanged: (_) => setState(() {}),
+            onChanged: (value) {
+              setState(() => _invalid = value.trim().isNotEmpty &&
+                  !_isGroupCode(value.trim()));
+            },
           ),
         ],
       ),

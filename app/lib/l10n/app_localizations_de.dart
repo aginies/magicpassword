@@ -487,6 +487,12 @@ class AppLocalizationsDe extends AppLocalizations {
   String get shareScan => 'Scannen';
 
   @override
+  String get torchToggle => 'Lampe';
+
+  @override
+  String get close => 'Schließen';
+
+  @override
   String get sharePaste => 'Einfügen';
 
   @override
@@ -1113,6 +1119,17 @@ class AppLocalizationsDe extends AppLocalizations {
       'Scannen Sie den QR-Code des Eigentümers oder fügen Sie den Freigabecode ein.';
 
   @override
+  String get groupJoinHintPaste =>
+      'Fügen Sie den Freigabecode ein, den der Gruppeneigentümer weitergegeben hat.';
+
+  @override
+  String get groupScanQr => 'QR-Code scannen';
+
+  @override
+  String get groupScanHint =>
+      'Richten Sie die Kamera auf den QR-Code auf dem Telefon des Eigentümers.';
+
+  @override
   String get groupCodeLabel => 'Freigabecode';
 
   @override
@@ -1162,6 +1179,9 @@ class AppLocalizationsDe extends AppLocalizations {
       'An die Mitglieder weitergeben – niemals an den Server.';
 
   @override
+  String get qrEnlarge => 'Vergrößern';
+
+  @override
   String get groupNoKey =>
       'Kein Schlüssel für diese Gruppe: Scannen Sie den QR-Code des Eigentümers.';
 
@@ -1170,6 +1190,21 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get groupEntriesEmpty => 'Keine Einträge in dieser Gruppe.';
+
+  @override
+  String get groupUnshare => 'Aus der Gruppe entfernen';
+
+  @override
+  String groupUnshareMsg(String title) {
+    return '„$title“ wird für alle Mitglieder aus der Gruppe entfernt. Der persönliche Eintrag bleibt unberührt.';
+  }
+
+  @override
+  String get groupUnshared => 'Aus der Gruppe entfernt.';
+
+  @override
+  String get groupUnshareHint =>
+      'Eintrag nach links wischen, um ihn aus der Gruppe zu entfernen.';
 
   @override
   String get groupOpen => 'Öffnen';

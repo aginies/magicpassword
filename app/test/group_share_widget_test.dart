@@ -8,11 +8,16 @@ import 'package:provider/provider.dart';
 
 import 'package:magicpassword/l10n/app_localizations.dart';
 import 'package:magicpassword/l10n/delegates.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
 import 'package:magicpassword/state/group_controller.dart';
 import 'package:magicpassword/state/vault_controller.dart';
 import 'package:magicpassword/sync/group_client.dart';
+import 'package:magicpassword/sync/sync_service.dart';
 import 'package:magicpassword/ui/entry_detail_screen.dart';
 import 'package:magicpassword/ui/groups_screen.dart';
+import 'package:magicpassword/ui/vault_screen.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 
 import 'support/fake_group_server.dart';
 import 'support/temp_dir.dart';
@@ -114,6 +119,124 @@ void main() {
     return code;
   }
 
+  /// Monte [VaultScreen] avec un compte de sync (ou non) : c'est la seule
+  /// façon de vérifier la présence de l'icône « Groupes » dans la barre du
+  /// haut, dont l'affichage dépend de `SyncService.isConfigured`.
+  Future<SyncService> pumpVault(WidgetTester tester, {required bool sync}) async {
+    SharedPreferences.setMockInitialValues(
+      sync
+          ? {'sync.serverUrl': 'https://sync.example', 'sync.email': 'me@x.com'}
+          : <String, Object>{},
+    );
+    final prefs = await SharedPreferences.getInstance();
+    final service = SyncService(vaultPath: vault.vaultPath, prefs: prefs);
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<VaultController>.value(value: vault),
+          ChangeNotifierProvider<SyncService>.value(value: service),
+          ChangeNotifierProvider<GroupController>.value(value: groups),
+        ],
+        child: _app(const VaultScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    return service;
+  }
+
+  /// Ouvre le groupe [name] depuis la liste et attend son coffre déchiffré.
+  Future<void> openGroup(
+    WidgetTester tester,
+    String name, {
+    Finder? until,
+  }) async {
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<VaultController>.value(value: vault),
+          ChangeNotifierProvider<GroupController>.value(value: groups),
+        ],
+        child: _app(const GroupsScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(name));
+    await tester.pump();
+    await _pumpRealAsync(tester, until ?? find.byIcon(Icons.link_off).hitTestable());
+  }
+
+  testWidgets('« Retirer du groupe » depuis la feuille de détail', (
+    tester,
+  ) async {
+    await seedGroup();
+    // Le groupe contient une entrée partagée.
+    await groups.open(server.groups.values.single.id);
+    await groups.shareEntry(entry);
+    groups.closeGroup();
+
+    await openGroup(tester, 'Family', until: find.text('GitHub'));
+    await tester.tap(find.text('GitHub'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Retirer du groupe'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('pour tous les membres'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Retirer du groupe'));
+    await tester.pump();
+    await _pumpRealAsync(tester, find.text('Aucune entrée dans ce groupe.'));
+
+    expect(find.text('GitHub'), findsNothing);
+    expect(find.text('Aucune entrée dans ce groupe.'), findsOneWidget);
+    // Le retrait est bien enregistré côté serveur (blob de groupe à jour).
+    expect(groups.entries, isEmpty);
+  });
+
+  testWidgets('glisser une entrée vers la gauche la retire du groupe', (
+    tester,
+  ) async {
+    await seedGroup();
+    await groups.open(server.groups.values.single.id);
+    await groups.shareEntry(entry);
+    groups.closeGroup();
+
+    await openGroup(tester, 'Family', until: find.text('GitHub'));
+    await tester.drag(find.text('GitHub'), const Offset(-500, 0));
+    await tester.pumpAndSettle();
+
+    // Le geste demande confirmation avant de retirer.
+    expect(find.textContaining('pour tous les membres'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Retirer du groupe'));
+    await tester.pump();
+    await _pumpRealAsync(tester, find.text('Aucune entrée dans ce groupe.'));
+
+    expect(find.text('GitHub'), findsNothing);
+    expect(groups.entries, isEmpty);
+  });
+
+  testWidgets('VaultScreen — une icône « Groupes » dans la barre du haut', (
+    tester,
+  ) async {
+    await seedGroup();
+    final sync = await pumpVault(tester, sync: true);
+    addTearDown(sync.dispose);
+
+    expect(find.byIcon(Icons.groups_outlined), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.groups_outlined));
+    await tester.pumpAndSettle();
+    expect(find.text('Family'), findsOneWidget);
+    expect(find.text('Groupes de partage'), findsOneWidget);
+  });
+
+  testWidgets('VaultScreen — pas d\'icône Groupes sans compte de sync', (
+    tester,
+  ) async {
+    final sync = await pumpVault(tester, sync: false);
+    addTearDown(sync.dispose);
+
+    expect(find.byIcon(Icons.groups_outlined), findsNothing);
+  });
+
   testWidgets('« Partager dans un groupe… » copie l\'entrée et la tague', (
     tester,
   ) async {
@@ -186,6 +309,140 @@ void main() {
     // Le groupe apparaît dans la liste, et la clé est mémorisée.
     expect(find.text('Family'), findsOneWidget);
     expect(store.values.containsKey('group.${code.groupId}.key'), isTrue);
+  });
+
+  testWidgets('créer un groupe affiche son QR (aucun scan demandé)', (
+    tester,
+  ) async {
+    // Régression : le créateur possède la clé qu'il vient de générer — l'app
+    // ne doit pas lui demander de scanner le QR de son propre groupe.
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<VaultController>.value(value: vault),
+          ChangeNotifierProvider<GroupController>.value(value: groups),
+        ],
+        child: _app(const GroupsScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.add));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Family');
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Créer'));
+    await tester.pump();
+    await _pumpRealAsync(tester, find.byType(QrImageView));
+
+    // Le QR du groupe s'ouvre tout seul, avec le code en clair dessous.
+    expect(find.byType(QrImageView), findsOneWidget);
+    final code = await groups.storedCode(server.groups.keys.single);
+    expect(code, isNotNull, reason: 'le créateur garde K_g');
+    expect(find.text(code!.encode()), findsOneWidget);
+
+    // Fermer puis ouvrir le groupe : il s'ouvre, sans demande de scan.
+    await tester.tap(find.widgetWithText(FilledButton, 'Terminé'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Family'));
+    await tester.pump();
+    await _pumpRealAsync(tester, find.text('Aucune entrée dans ce groupe.'));
+    expect(find.text('Aucune entrée dans ce groupe.'), findsOneWidget);
+    expect(find.text('Aucune clé pour ce groupe : scannez le QR du propriétaire.'),
+        findsNothing);
+  });
+
+  testWidgets('GroupsScreen — sur mobile, le scan est le chemin principal', (
+    tester,
+  ) async {
+    await seedGroup(ownerEmail: 'bob@x.com', withKey: false);
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<VaultController>.value(value: vault),
+          ChangeNotifierProvider<GroupController>.value(value: groups),
+        ],
+        child: _app(const GroupsScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.qr_code_scanner));
+    await tester.pumpAndSettle();
+
+    // Bouton plein largeur au-dessus du champ (le collage reste possible).
+    expect(
+      find.widgetWithText(FilledButton, 'Scanner un QR code'),
+      findsOneWidget,
+    );
+    expect(find.byType(TextField), findsOneWidget);
+  });
+
+  testWidgets('Groupes — le QR de partage s\'agrandit d\'un tap', (
+    tester,
+  ) async {
+    await seedGroup();
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<VaultController>.value(value: vault),
+          ChangeNotifierProvider<GroupController>.value(value: groups),
+        ],
+        child: _app(const GroupsScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Menu du groupe → « QR de partage ».
+    await tester.tap(find.byIcon(Icons.more_vert));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('QR de partage'));
+    await tester.pumpAndSettle();
+    expect(find.byType(QrImageView), findsOneWidget);
+
+    // Tap sur le QR → plein écran (fond blanc, QR agrandi).
+    await tester.tap(find.byType(QrImageView));
+    await tester.pumpAndSettle();
+    // Page plein écran : le nom du groupe en titre, une croix, un grand QR.
+    expect(find.widgetWithText(AppBar, 'Family'), findsOneWidget);
+    expect(find.byIcon(Icons.close), findsOneWidget);
+    expect(find.byType(QrImageView), findsOneWidget);
+  });
+
+  testWidgets('QR de partage — QR et code visibles sur un petit écran', (
+    tester,
+  ) async {
+    // Fenêtre de téléphone : le dialogue doit tenir (QR non coupé) et le code
+    // en clair rester lisible sous le QR (recopie à la main sur desktop).
+    tester.view.physicalSize = const Size(400, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final code = await seedGroup();
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<VaultController>.value(value: vault),
+          ChangeNotifierProvider<GroupController>.value(value: groups),
+        ],
+        child: _app(const GroupsScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.more_vert));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('QR de partage'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(QrImageView), findsOneWidget);
+    // Le code complet est affiché (sélectionnable) sous le QR.
+    expect(find.text(code.encode()), findsOneWidget);
+    // Rien n'est coupé : la page ne débordait pas.
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('GroupsScreen — un code illisible ne rejoint rien', (

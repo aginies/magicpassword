@@ -87,6 +87,16 @@ class GroupController extends ChangeNotifier {
   /// Préfixe des clés de `K_g` dans le keystore (`group.<id>.key`).
   static const String _keyPrefix = 'group.';
 
+  /// `K_g` de la session (id de groupe → code), en plus du keystore.
+  ///
+  /// Deux raisons : le **créateur** d'un groupe en possède la clé par
+  /// construction (il vient de la générer — la redemander serait absurde), et
+  /// un keystore momentanément indisponible (trousseau Linux verrouillé,
+  /// `flutter_secure_storage` qui répond `null`) ne doit pas transformer
+  /// « ouvrir mon groupe » en « rescanner le QR ». La mémoire est vidée au
+  /// [dispose] : au pire on rescanne, on ne perd pas de secret.
+  final Map<int, GroupKeyCode> _sessionKeys = {};
+
   List<ShareGroup> _groups = const [];
   ShareGroupDetail? _active;
   GroupKeyCode? _key;
@@ -148,8 +158,12 @@ class GroupController extends ChangeNotifier {
       groupId = await client.create(name);
       final code = GroupKeyCode.generate(groupId);
       final vault = await VaultFile.create(code.vaultPassword, name: name, config: _config);
-      // Clé stockée avant le push : un échec réseau ne doit pas perdre K_g
-      // (le groupe existerait alors sans personne pour le déchiffrer).
+      // Le créateur est propriétaire de la clé qu'il vient de générer : elle
+      // est mémorisée tout de suite (aucun QR à scanner pour son propre
+      // groupe), puis écrite dans le keystore avant le push — un échec réseau
+      // ne doit pas perdre K_g (le groupe existerait alors sans personne pour
+      // le déchiffrer).
+      _sessionKeys[groupId] = code;
       await _store.write(_storageKey(groupId), code.encode());
       final blob = await vault.save();
       final meta = VaultMeta(
@@ -197,6 +211,7 @@ class GroupController extends ChangeNotifier {
         rethrow;
       }
       await _store.write(_storageKey(code.groupId), code.encode());
+      _sessionKeys[code.groupId] = code;
       groupId = code.groupId;
       _groups = await client.list();
     });
@@ -204,11 +219,19 @@ class GroupController extends ChangeNotifier {
   }
 
   /// Clé `K_g` mémorisée pour [groupId], ou `null`.
+  ///
+  /// Mémoire d'abord (création / adhésion de la session en cours), keystore
+  /// ensuite : c'est ce qui garantit au créateur du groupe l'accès immédiat
+  /// sans QR, même si le trousseau est verrouillé.
   Future<GroupKeyCode?> storedCode(int groupId) async {
+    final cached = _sessionKeys[groupId];
+    if (cached != null) return cached;
     final raw = await _store.read(_storageKey(groupId));
     if (raw == null) return null;
     try {
-      return GroupKeyCode.decode(raw);
+      final code = GroupKeyCode.decode(raw);
+      _sessionKeys[groupId] = code;
+      return code;
     } on FormatException {
       return null;
     }
@@ -357,6 +380,7 @@ class GroupController extends ChangeNotifier {
       if (mine.isEmpty) throw GroupException(GroupErrorKind.notMember);
       await client.removeMember(groupId, mine.first.userId);
       await _store.delete(_storageKey(groupId));
+      _sessionKeys.remove(groupId);
       if (_active?.id == groupId) closeGroup();
       _groups = await client.list();
     });
@@ -411,6 +435,7 @@ class GroupController extends ChangeNotifier {
       throw GroupException(GroupErrorKind.conflict, e.message);
     }
     await _store.write(_storageKey(groupId), fresh.encode());
+    _sessionKeys[groupId] = fresh;
     if (_active?.id == groupId) {
       _vault = vault;
       _key = fresh;
@@ -504,6 +529,7 @@ class GroupController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _sessionKeys.clear();
     _vault?.lock();
     _vault = null;
     _key = null;

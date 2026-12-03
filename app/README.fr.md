@@ -51,7 +51,11 @@ Dart pur [`../core`](../core) ; cette app est une couche Flutter fine au-dessus
   groupe est re-chiffré avec le nouveau `K_g` et les membres restants scannent
   le nouveau QR. Une clé locale plus ancienne que `key_version` côté serveur
   refuse d'ouvrir le coffre et propose de rescanner. Gestion :
-  **Réglages → Groupes de partage**.
+  **Réglages → Groupes de partage** (aussi accessible par l'**icône Groupes de
+  la barre du haut**). Une entrée se retire d'un groupe en la **glissant vers
+  la gauche** dans le coffre du groupe (ou depuis sa feuille de détail) : la
+  copie partagée est supprimée pour tous les membres, les entrées personnelles
+  ne sont pas touchées.
 - **Synchronisation E2E** : le blob chiffré (enveloppe MPQ1) est poussé/tiré
   vers le [`../server`](../server) — le serveur ne voit jamais le contenu
   (« le plus récent gagne », offline-first). Chaque sauvegarde locale pousse
