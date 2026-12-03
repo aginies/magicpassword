@@ -1,11 +1,11 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../storage/vault_storage.dart';
 import 'sync_client.dart';
 import 'sync_credentials.dart';
 
@@ -651,9 +651,8 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   /// rien à synchroniser. Appelé à la connexion/reconnexion, et au démarrage
   /// (soigne les sessions établies avant la 0.3.1 et les éditions hors-ligne).
   Future<void> pushLocalVault() async {
-    final file = File(_vaultPath);
-    if (!file.existsSync()) return;
-    await pushAfterSave(Uint8List.fromList(file.readAsBytesSync()));
+    if (!vaultStorage.exists(_vaultPath)) return;
+    await pushAfterSave(vaultStorage.readBytes(_vaultPath));
   }
 
   /// Après une sauvegarde locale : pousse le blob [blob] **immédiatement** (le
@@ -749,7 +748,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _writeLocal(Uint8List blob) async {
-    await File(_vaultPath).writeAsBytes(blob, flush: true);
+    await vaultStorage.writeBytes(_vaultPath, blob);
   }
 
   void _setBusy(bool busy, {bool blocking = false}) {

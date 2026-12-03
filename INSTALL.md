@@ -7,6 +7,11 @@ from source.
 
 ## Prerequisites
 
+Run `./build.sh needed` to check all of this on your machine: it ticks off
+what is installed, prints the install command for your distribution, and
+installs nothing. Flutter itself is not packaged — install it by hand
+([manual install](https://docs.flutter.dev/install/manual)).
+
 | Component | Needed for |
 |---|---|
 | Flutter (stable) + Dart | app, server |
@@ -84,7 +89,7 @@ In the app (*Settings → sync account*), enter the server URL
 ```sh
 ./build.sh linux    # desktop bundle
 ./build.sh android  # release APK + AAB
-./build.sh          # both, plus web
+./build.sh          # both
 ```
 
 - **Linux**: `app/build/linux/x64/release/bundle/magicpassword` — a
@@ -116,7 +121,6 @@ documents directory:
 |---|---|
 | Linux | `~/.local/share/magicpassword/magicpassword.mpvault` |
 | Android | `/storage/emulated/0/Android/data/com.magicpassword.magicpassword/files/magicpassword.mpvault` |
-| Web | browser IndexedDB (same file name) |
 
 Back it up by copying that file; restore by putting it back. The browser
 extension opens the same file (section 3).

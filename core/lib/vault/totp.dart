@@ -83,13 +83,27 @@ String base32Encode(Uint8List input) {
   return out.toString();
 }
 
+/// [counter] encodé sur 8 octets, gros-boutiste (RFC 4226 §5.3).
+///
+/// Écrit en deux mots de 32 bits plutôt qu'avec `ByteData.setUint64` :
+/// l'accesseur 64 bits n'existe pas sur toutes les cibles (dart2js ne
+/// l'implémente pas). Le compteur réel (< 2^32 en pratique, et exact jusqu'à
+/// 2^53) se recompose sans perte.
+Uint8List _uint64BigEndian(int counter) {
+  const two32 = 0x100000000;
+  final low = counter % two32;
+  final high = ((counter - low) ~/ two32) % two32;
+  final bytes = ByteData(8)
+    ..setUint32(0, high, Endian.big)
+    ..setUint32(4, low, Endian.big);
+  return bytes.buffer.asUint8List();
+}
+
 /// Troncature dynamique (RFC 4226 §5.4) du HMAC de [counter] avec [key].
 ///
 /// Renvoie l'entier tronqué (31 bits), **avant** le `mod 10^digits`.
 int _hotpRaw(Uint8List key, int counter, OtpAlgorithm algorithm) {
-  final counterBytes = (ByteData(
-    8,
-  )..setUint64(0, counter, Endian.big)).buffer.asUint8List();
+  final counterBytes = _uint64BigEndian(counter);
   final hmac = switch (algorithm) {
     OtpAlgorithm.sha1 => Hmac(sha1, key),
     OtpAlgorithm.sha256 => Hmac(sha256, key),

@@ -11,8 +11,8 @@ KDBX4. The crypto core and the data model live in the pure Dart package
 ## Features
 
 - **Unlock**: master password + biometrics — `local_auth` on
-  Android/iOS/macOS/Windows, **fprintd** over D-Bus on Linux (no biometrics on
-  the web). For the biometric path the master password is cached in
+  Android/iOS/macOS/Windows, **fprintd** over D-Bus on Linux. For the biometric
+  path the master password is cached in
   `flutter_secure_storage` (platform keystore / Secret Service); vault creation
   on first launch.
 - **List**: full-text search, *All / Favourites / Weak / Reused* tabs (the
@@ -30,10 +30,10 @@ KDBX4. The crypto core and the data model live in the pure Dart package
   it is obvious (issuer already a domain, else an e-mail account on a company
   domain — never a public mailbox such as `gmail.com`), plus the OTP URI. The
   QR never contains the password: the form opens for review, you type the
-  password and save. Hidden where `mobile_scanner` doesn't exist (web, Linux,
+  password and save. Hidden where `mobile_scanner` doesn't exist (Linux,
   Windows), see `lib/platform/camera.dart`.
 - **QR secret sharing** (serverless): `mobile_scanner` (camera) + `qr_flutter`,
-  with a "Paste" (base64) fallback on web / without a camera.
+  with a "Paste" (base64) fallback without a camera.
 - **E2E synchronisation**: the encrypted blob (MPQ1 envelope) is pushed/pulled
   to the [`../server`](../server) — the server never sees the content
   ("latest wins", offline-first). Every local save pushes the blob
@@ -106,14 +106,13 @@ app/
 flutter pub get
 flutter analyze          # 0 diagnostics
 flutter test             # widget / unit tests
-flutter build web --release
 flutter build linux --release
 ```
 
-The multi-platform build (web / linux / android) and the phone deployment
+The multi-platform build (linux / android) and the phone deployment
 (`deploy`: release APK + `adb install`) are centralised in
 [`../build.sh`](../build.sh). CI (`.github/workflows/dart.yml`) runs
-`flutter analyze` + `flutter test` + `flutter build` (web + linux + android) on every push.
+`flutter analyze` + `flutter test` + `flutter build` (linux + android) on every push.
 
 ## Biometric unlock on Linux (fprintd)
 

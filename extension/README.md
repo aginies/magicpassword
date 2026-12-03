@@ -242,10 +242,16 @@ The build therefore filters the manifest copied into `dist/`:
 ```bash
 npm run package:chrome   # → dist-artifacts/magicpassword-<ver>-chrome.zip
 npm run package:firefox  # → dist-artifacts/magicpassword-<ver>-firefox.xpi (web-ext build)
+npm run package:amo      # → dist-artifacts/magicpassword-<ver>-amo.zip (upload to addons.mozilla.org)
 npm run package:source   # → dist-artifacts/magicpassword-<ver>-extension-source.tar.gz
 npm run package          # all three
 npm run lint:firefox     # web-ext lint dist (AMO manifest validation)
 ```
+
+`package:amo` ships the same Firefox bundle as `package:firefox` — the `.xpi`
+*is* a zip — but under the `.zip` name the addons.mozilla.org upload form
+expects; AMO accepts either. Upload the `.zip` of the build **and** the source
+archive below (the bundle is minified, so a reviewer cannot read it).
 
 Packages are generated in production mode (no sourcemaps) and versioned from
 `manifest.json`. `dist-artifacts/` is git-ignored.

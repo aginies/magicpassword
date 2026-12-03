@@ -15,6 +15,5 @@ import 'package:flutter/foundation.dart';
 /// Les replis manuels (coller une URI `otpauth://`) restent disponibles
 /// partout.
 bool get hasCamera =>
-    !kIsWeb &&
-    (defaultTargetPlatform == TargetPlatform.android ||
-        defaultTargetPlatform == TargetPlatform.iOS);
+    defaultTargetPlatform == TargetPlatform.android ||
+    defaultTargetPlatform == TargetPlatform.iOS;

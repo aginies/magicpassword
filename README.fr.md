@@ -7,7 +7,7 @@ repos**, offline-first, dont le format interne est un **KDBX4 standard** (lisibl
 par KeePassXC, KeeWeb, pykeepass…).
 
 Le cœur est un package **Dart pur, zéro C / zéro FFI** : même surface d'attaque
-réduite, et un seul code pour Android, macOS, Linux, Windows, le web et la CLI.
+réduite, et un seul code pour Android, macOS, Linux, Windows et la CLI.
 
 ## État du projet
 
@@ -22,11 +22,11 @@ réduite, et un seul code pour Android, macOS, Linux, Windows, le web et la CLI.
 
 ## Fonctionnalités
 
-**App** (`app/`) — Flutter, sur Android, iOS, macOS, Linux, Windows et le web :
+**App** (`app/`) — Flutter, sur Android, iOS, macOS, Linux et Windows :
 
 - **Déverrouillage** : mot de passe maître, plus la biométrie en option —
-  `local_auth` sur Android/iOS/macOS/Windows, **fprintd via D-Bus** sous Linux
-  (indisponible sur le web). La voie biométrique conserve le mot de passe
+  `local_auth` sur Android/iOS/macOS/Windows, **fprintd via D-Bus** sous Linux.
+  La voie biométrique conserve le mot de passe
   maître dans `flutter_secure_storage` (keystore de la plateforme / Secret
   Service) ; elle est optionnelle et révocable dans les réglages.
 - **Liste** : recherche multi-mots insensible à la casse, onglets *Tout /
@@ -38,7 +38,7 @@ réduite, et un seul code pour Android, macOS, Linux, Windows, le web et la CLI.
   mètre de force en direct, **TOTP** avec décompte, URL cliquables
   (http/https uniquement), champs personnalisés.
 - **Partage QR** (sans serveur) : scan caméra (`mobile_scanner`) ou repli
-  « coller » en base64 sur le web / sans caméra.
+  « coller » en base64 sans caméra.
 - **Sync** : le blob chiffré est poussé **juste après chaque sauvegarde**,
   et tiré par la minuterie d'auto-sync (1/2/5/10 min, active par défaut), au
   déverrouillage et au retour au premier plan — la minuterie ne fait que des
@@ -74,7 +74,7 @@ magicpassword/
 │   ├── lib/import/        #   CSV navigateurs : parsing, plan de fusion, export
 │   └── test/              #   tests unitaires (dart test)
 ├── core/kdbx/             # fork GPL-3.0 de kdbx.dart (voir plus bas)
-├── app/                   # application Flutter (mobile + desktop + web)
+├── app/                   # application Flutter (mobile + desktop)
 │   ├── lib/ui/            #   écrans : liste, détail, édition, réglages, partage
 │   ├── lib/state/         #   VaultController (source de vérité de l'app)
 │   ├── lib/sync/          #   client de sync + orchestration push/pull
@@ -271,9 +271,9 @@ Le script racine `build.sh` construit tous les composants, peut déployer l'app
 sur smartphone (adb) et lancer le serveur et l'application :
 
 ```sh
-./build.sh                 # build web + linux + android
-./build.sh all             # tout : app (3 plateformes) + serveur + extension
-./build.sh web             # une seule cible (web | linux | android | server |
+./build.sh                 # build linux + android
+./build.sh all             # tout : app (2 plateformes) + serveur + extension
+./build.sh linux           # une seule cible (linux | android | server |
                            #   extension | chrome | firefox | extension-source | deploy)
 ./build.sh extension       # extension : dist/ + .zip Chrome + .xpi Firefox + sources
 ./build.sh chrome          # paquet Chrome seul  → dist-artifacts/…-chrome.zip
@@ -282,7 +282,13 @@ sur smartphone (adb) et lancer le serveur et l'application :
 ./build.sh deploy          # APK release + installation sur smartphone (adb)
 ./build.sh run server      # lance le serveur de sync (port 8888)
 ./build.sh run app         # lance l'application Flutter
+./build.sh needed          # vérifie les prérequis, ne construit rien
 ```
+
+`./build.sh needed` coche ce qui est déjà installé (Flutter/Dart, les en-têtes
+CMake + GTK 3 + libsecret, JDK + SDK Android, Node) et affiche la commande
+d'installation pour votre distribution ; Flutter s'installe à la main
+([installation manuelle](https://docs.flutter.dev/install/manual)).
 
 Builds et tests par composant :
 
@@ -299,7 +305,7 @@ cd extension && npm install && npm test && npm run build # extension navigateur
 ```
 
 La CI (`.github/workflows/dart.yml`) lance `dart analyze`/`dart test` sur `core`
-et `core/kdbx`, `flutter analyze`/`flutter test`/`flutter build` (web + linux +
+et `core/kdbx`, `flutter analyze`/`flutter test`/`flutter build` (linux +
 android sur un runner Linux, windows sur un runner Windows) sur `app`,
 `dart analyze`/`dart test` sur `server`, et `typecheck`/`test`/`build`/
 `package` (Chrome + Firefox)/`lint:firefox` sur `extension`, à chaque push.
@@ -328,8 +334,8 @@ et vérifiées fichier par fichier.
 git tag v0.8.2 && git push origin v0.8.2
 ```
 
-La release porte `magicpassword-v0.8.2-web.tar.gz`,
-`magicpassword-v0.8.2-linux-x64.tar.gz`, `magicpassword-v0.8.2-windows-x64.zip`
+La release porte `magicpassword-v0.8.2-linux-x64.tar.gz`,
+`magicpassword-v0.8.2-windows-x64.zip`
 (décompresser, lancer `magicpassword.exe`), `magicpassword-v0.8.2.apk`,
 `magicpassword-v0.8.2.aab`, `magicpassword-sync-v0.8.2-linux-x64.tar.gz` (binaire
 serveur autonome + unité systemd durcie), `magicpassword-v0.8.2-chrome.zip`,
@@ -353,8 +359,7 @@ pré-release.
   `evaluate()` — **~30 ms une fois par isolat** (mesuré sur Dart VM x64), puis
   ~0,2 à 0,8 ms par évaluation. D'où `StrengthMeter.shared` (instance partagée,
   moteur paresseux) et `StrengthMeter.warmUp()` à appeler au démarrage, hors du
-  thread UI. Le poids dans le bundle Flutter (surtout web) reste à mesurer.
-  Sa classe `Feedback` n'étant pas exportée, elle est encapsulée dans
+  thread UI. Sa classe `Feedback` n'étant pas exportée, elle est encapsulée dans
   `StrengthFeedback`. Les textes de suggestion de zxcvbn sont **en anglais**
   (les libellés de niveau, eux, sont en français) — la traduction est à la
   charge de l'app, voir `core/lib/vault/strength.dart`.

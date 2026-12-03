@@ -319,8 +319,8 @@ class _VaultScreenState extends State<VaultScreen> {
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 // Scan d'un QR 2FA → entrée web préremplie. Réservé aux
-                // plateformes à caméra (voir `hasCamera`) : rien sur le web
-                // ni sur desktop, où l'écran caméra n'existe pas.
+                // plateformes à caméra (voir `hasCamera`) : rien sur desktop,
+                // où l'écran caméra n'existe pas.
                 if (hasCamera) ...[
                   FloatingActionButton.small(
                     heroTag: 'entry-from-qr',
