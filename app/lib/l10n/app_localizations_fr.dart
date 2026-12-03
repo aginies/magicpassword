@@ -1089,4 +1089,152 @@ class AppLocalizationsFr extends AppLocalizations {
   String vaultErrorWithDetail(String message, String detail) {
     return '$message ($detail)';
   }
+
+  @override
+  String get groupsTitle => 'Groupes de partage';
+
+  @override
+  String get groupsHint =>
+      'Un groupe est un coffre KDBX partagé : la clé arrive par QR et ne transite jamais par le serveur.';
+
+  @override
+  String get groupsEmpty => 'Aucun groupe pour l\'instant.';
+
+  @override
+  String get groupCreate => 'Créer un groupe';
+
+  @override
+  String get groupCreateHint =>
+      'Le groupe est créé sur le serveur de sync ; vous en êtes propriétaire.';
+
+  @override
+  String get groupNameLabel => 'Nom du groupe';
+
+  @override
+  String get groupJoin => 'Rejoindre un groupe';
+
+  @override
+  String get groupJoinHint =>
+      'Scannez le QR du propriétaire, ou collez le code de partage.';
+
+  @override
+  String get groupCodeLabel => 'Code de partage';
+
+  @override
+  String get groupCodeInvalid => 'Code illisible.';
+
+  @override
+  String get groupJoinAction => 'Rejoindre';
+
+  @override
+  String get groupLeave => 'Quitter le groupe';
+
+  @override
+  String get groupLeaveConfirm =>
+      'Le groupe reste pour les autres membres ; votre copie locale de la clé sera oubliée.';
+
+  @override
+  String get groupMembers => 'Membres';
+
+  @override
+  String get groupRoleOwner => 'propriétaire';
+
+  @override
+  String get groupRoleMember => 'membre';
+
+  @override
+  String get groupAddMember => 'Ajouter un membre';
+
+  @override
+  String get groupAddMemberHint =>
+      'Le compte doit déjà exister sur le serveur de sync.';
+
+  @override
+  String get groupEmailLabel => 'Adresse e-mail';
+
+  @override
+  String get groupRevoke => 'Révoquer';
+
+  @override
+  String get groupRevokeConfirm =>
+      'Le membre est retiré et la clé tourne : les autres membres devront scanner le nouveau QR.';
+
+  @override
+  String get groupShareQr => 'QR de partage';
+
+  @override
+  String get groupShareQrHint =>
+      'À transmettre aux membres — jamais au serveur.';
+
+  @override
+  String get groupNoKey =>
+      'Aucune clé pour ce groupe : scannez le QR du propriétaire.';
+
+  @override
+  String get groupRescan => 'Scanner à nouveau';
+
+  @override
+  String get groupEntriesEmpty => 'Aucune entrée dans ce groupe.';
+
+  @override
+  String get groupOpen => 'Ouvrir';
+
+  @override
+  String get groupKeyRotated =>
+      'La clé du groupe a changé (un membre a été révoqué) : scannez le nouveau QR.';
+
+  @override
+  String get groupErrNotConnected =>
+      'Connectez le serveur de sync (Réglages → Sync) pour utiliser les groupes.';
+
+  @override
+  String get groupErrNotMember =>
+      'Votre compte n\'est pas encore membre : le propriétaire doit d\'abord l\'ajouter.';
+
+  @override
+  String get groupErrNetwork => 'Serveur injoignable.';
+
+  @override
+  String get groupErrServer => 'Le serveur a refusé l\'opération.';
+
+  @override
+  String get groupErrWrongKey =>
+      'La clé ne déchiffre pas ce groupe : scannez à nouveau le QR.';
+
+  @override
+  String get groupConflictReloaded =>
+      'Le groupe a été modifié ailleurs : la version la plus récente a été chargée.';
+
+  @override
+  String get groupNoGroupsForShare => 'Créez ou rejoignez d\'abord un groupe.';
+
+  @override
+  String get shareInGroup => 'Partager dans un groupe…';
+
+  @override
+  String get shareInGroupTotpWarning =>
+      'Cette entrée contient un code TOTP : il sera copié tel quel dans le groupe.';
+
+  @override
+  String groupSharedIn(String name) {
+    return 'Partagé dans « $name ».';
+  }
+
+  @override
+  String get groupErrNoBlob =>
+      'Le coffre du groupe n\'a pas encore été créé (création interrompue).';
+
+  @override
+  String get retry => 'Réessayer';
+
+  @override
+  String get groupJoined => 'Groupe rejoint.';
+
+  @override
+  String groupCreated(String name) {
+    return 'Groupe « $name » créé — affichez son QR pour inviter des membres.';
+  }
+
+  @override
+  String get groupMemberAdded => 'Membre ajouté.';
 }

@@ -352,5 +352,59 @@
       "message": { "type": "String" },
       "detail": { "type": "String" }
     }
-  }
+  },
+
+  "groupsTitle": "Groupes de partage",
+  "groupsHint": "Un groupe est un coffre KDBX partagé : la clé arrive par QR et ne transite jamais par le serveur.",
+  "groupsEmpty": "Aucun groupe pour l'instant.",
+  "groupCreate": "Créer un groupe",
+  "groupCreateHint": "Le groupe est créé sur le serveur de sync ; vous en êtes propriétaire.",
+  "groupNameLabel": "Nom du groupe",
+  "groupJoin": "Rejoindre un groupe",
+  "groupJoinHint": "Scannez le QR du propriétaire, ou collez le code de partage.",
+  "groupCodeLabel": "Code de partage",
+  "groupCodeInvalid": "Code illisible.",
+  "groupJoinAction": "Rejoindre",
+  "groupLeave": "Quitter le groupe",
+  "groupLeaveConfirm": "Le groupe reste pour les autres membres ; votre copie locale de la clé sera oubliée.",
+  "groupMembers": "Membres",
+  "groupRoleOwner": "propriétaire",
+  "groupRoleMember": "membre",
+  "groupAddMember": "Ajouter un membre",
+  "groupAddMemberHint": "Le compte doit déjà exister sur le serveur de sync.",
+  "groupEmailLabel": "Adresse e-mail",
+  "groupRevoke": "Révoquer",
+  "groupRevokeConfirm": "Le membre est retiré et la clé tourne : les autres membres devront scanner le nouveau QR.",
+  "groupShareQr": "QR de partage",
+  "groupShareQrHint": "À transmettre aux membres — jamais au serveur.",
+  "groupNoKey": "Aucune clé pour ce groupe : scannez le QR du propriétaire.",
+  "groupRescan": "Scanner à nouveau",
+  "groupEntriesEmpty": "Aucune entrée dans ce groupe.",
+  "groupOpen": "Ouvrir",
+  "groupKeyRotated": "La clé du groupe a changé (un membre a été révoqué) : scannez le nouveau QR.",
+  "groupErrNotConnected": "Connectez le serveur de sync (Réglages → Sync) pour utiliser les groupes.",
+  "groupErrNotMember": "Votre compte n'est pas encore membre : le propriétaire doit d'abord l'ajouter.",
+  "groupErrNetwork": "Serveur injoignable.",
+  "groupErrServer": "Le serveur a refusé l'opération.",
+  "groupErrWrongKey": "La clé ne déchiffre pas ce groupe : scannez à nouveau le QR.",
+  "groupConflictReloaded": "Le groupe a été modifié ailleurs : la version la plus récente a été chargée.",
+  "groupNoGroupsForShare": "Créez ou rejoignez d'abord un groupe.",
+  "shareInGroup": "Partager dans un groupe…",
+  "shareInGroupTotpWarning": "Cette entrée contient un code TOTP : il sera copié tel quel dans le groupe.",
+  "groupSharedIn": "Partagé dans « {name} ».",
+  "@groupSharedIn": {
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
+  "groupErrNoBlob": "Le coffre du groupe n'a pas encore été créé (création interrompue).",
+  "retry": "Réessayer",
+  "groupJoined": "Groupe rejoint.",
+  "groupCreated": "Groupe « {name} » créé — affichez son QR pour inviter des membres.",
+  "@groupCreated": {
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
+  "groupMemberAdded": "Membre ajouté."
 }

@@ -62,6 +62,30 @@ Toutes les réponses sont JSON. L'auth utilise `Authorization: Bearer <token>`.
 
 `blob` est en base64. `timestamp` est en millisecondes.
 
+### Groupes de partage
+
+Un groupe est un second blob KDBX *partagé*, avec sa propre version et un
+`key_version`. Le serveur stocke et arbitre ; la clé du groupe (`K_g`, code
+MPG1) s'échange hors ligne (QR code), le contenu du groupe reste donc
+illisible pour le serveur.
+
+| Méthode | Chemin | Corps | Réponse |
+|---|---|---|---|
+| GET | `/api/groups` | — | `[{id, name, key_version, role}]` |
+| POST | `/api/groups` | `{name}` | `{id}` (201 ; l'appelant devient `owner`) |
+| GET | `/api/groups/{id}` | — | `{id, name, key_version, role, members:[{user_id, email, role}]}` |
+| POST | `/api/groups/{id}/members` | `{email}` | 204 (propriétaire seulement, sinon 403) |
+| DELETE | `/api/groups/{id}/members/{userId}` | — | 204 ; `key_version++` |
+| GET | `/api/groups/{id}/vault` | — | `{blob, version, timestamp, checksum}` (404 si vide) |
+| PUT | `/api/groups/{id}/vault` | `{blob, version, timestamp, checksum}` | `{stored:true}` ou 409 + blob courant |
+
+`403` signifie « pas membre de ce groupe » (ou « pas propriétaire » sur la
+gestion des membres) — ce n'est pas un échec d'authentification, lequel est
+`401`. Chaque révocation incrémente `key_version` : le client re-chiffre le
+coffre du groupe avec un nouveau `K_g`, et un membre dont la clé locale est plus
+ancienne doit scanner le nouveau code. Retirer le dernier membre d'un groupe
+supprime le groupe et son blob (cascade).
+
 ## Conflits
 
 « La plus récente gagne » : un `PUT` n'est stocké que si son `timestamp` est

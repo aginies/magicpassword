@@ -569,6 +569,22 @@ class VaultController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Ajoute [tag] aux tags de [entry] (sans doublon) et sauvegarde.
+  ///
+  /// Sert au marquage `partagé:<groupe>` posé sur l'entrée personnelle
+  /// lorsqu'elle est copiée dans un coffre de groupe.
+  Future<void> addTag(Entry entry, String tag) async {
+    final current = entry.tags
+        .split(RegExp(r'[,.]\s*|\s+'))
+        .where((t) => t.isNotEmpty)
+        .toList();
+    if (current.contains(tag)) return;
+    _invalidateCaches();
+    entry.tags = [...current, tag].join(', ');
+    await save();
+    notifyListeners();
+  }
+
   /// Bascule le flag favori d'une entrée et sauvegarde.
   Future<void> toggleFavorite(Entry entry) async {
     _invalidateCaches();

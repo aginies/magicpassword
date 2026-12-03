@@ -9,6 +9,7 @@ import '../platform/secure_clipboard.dart';
 import '../state/vault_controller.dart';
 import 'entry_edit_screen.dart';
 import 'open_url.dart';
+import 'share_in_group.dart';
 import 'share_screen.dart';
 import 'widgets/entry_type_filter.dart';
 import 'widgets/section_title.dart';
@@ -121,6 +122,8 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
                     builder: (_) => ShareScreen(entry: e),
                   ),
                 );
+              } else if (v == 'group') {
+                shareEntryInGroup(context, e);
               } else if (v == 'delete') {
                 _delete();
               }
@@ -139,6 +142,14 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
                 child: ListTile(
                   leading: const Icon(Icons.near_me),
                   title: Text(l10n.shareTitle),
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ),
+              PopupMenuItem(
+                value: 'group',
+                child: ListTile(
+                  leading: const Icon(Icons.groups_outlined),
+                  title: Text(l10n.shareInGroup),
                   contentPadding: EdgeInsets.zero,
                 ),
               ),

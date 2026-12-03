@@ -1,6 +1,8 @@
 # Partage entre utilisateurs — version simple (v2)
 
-> Statut : proposition à valider · 2026-12-02 · Remplace `partage-groupes` v1 (trop lourde).
+> Statut : **livré** (2026-12-02) · Remplace `partage-groupes` v1 (trop lourde).
+> Implémentation : `server` (routes `/api/groups`), `core` (`GroupKeyCode` MPG1),
+> `app` (`GroupController`, `groups_screen`, `group_detail_screen`, `share_in_group`).
 > Principe directeur : **réutiliser ce qui existe** (coffre KDBX + `VaultFile` + sync blob),
 > **zéro nouveau format cryptographique**.
 
@@ -173,9 +175,14 @@ Coût : ~+1 jour. À faire seulement si « scanner un QR » devient gênant.
 | UI (groupes, détail, partage, QR, l10n) | ~1 j |
 | **Total v1 simple** | **~2 j** (contre 4–5 j pour la v1 du plan) |
 
-## 11. Questions à trancher (3)
+## 11. Décisions prises (livraison)
 
-1. **Partage = copie** (recommandé) et non référence, avec tag local — OK ?
-2. **Rejoindre par QR seulement** en v1 (pas d'invitation email) — OK ?
-3. Siège du marquage « Partagé » : **tag** sur l'entrée perso, ou badge purement visuel stocké en
-   `SharedPreferences` ?
+1. **Partage = copie** et non référence, avec tag local `partagé:<groupe>` — retenu : la
+   suppression du tag ne casse rien, et l'entrée perso reste autonome.
+2. **Rejoindre par code MPG1 / QR seulement** (pas d'invitation email) — l'option « niveau 1 »
+   (§9) reste ouverte si le scan devient gênant.
+3. Marquage « Partagé » = **tag** sur l'entrée perso (visible, cherchable, exporté en CSV).
+4. Le partage se déclenche depuis le menu de l'**écran de détail** d'une entrée (la liste n'a pas
+   de menu par ligne) ; les groupes se gèrent dans **Réglages → Groupes de partage**.
+5. Révocation : `key_version++` côté serveur, re-chiffrement du coffre du groupe avec un nouveau
+   `K_g` côté propriétaire, rescénarisation demandée aux membres restants.

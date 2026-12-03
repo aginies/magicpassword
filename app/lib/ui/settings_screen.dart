@@ -13,6 +13,7 @@ import '../sync/sync_client.dart' show SyncException, isAllowedServerUrl;
 import '../sync/sync_format.dart';
 import '../sync/sync_service.dart';
 import 'csv_export.dart';
+import 'groups_screen.dart';
 import 'import_screen.dart';
 import 'trash_screen.dart';
 import 'vault_error_text.dart';
@@ -891,6 +892,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(builder: (_) => const TrashScreen()),
+                ),
+              ),
+              // Groupes de partage : coffres KDBX partagés (clé par QR).
+              ListTile(
+                leading: const Icon(Icons.groups_outlined),
+                title: Text(l10n.groupsTitle),
+                subtitle: Text(l10n.groupsHint),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const GroupsScreen()),
                 ),
               ),
             ],

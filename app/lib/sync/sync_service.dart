@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../storage/vault_storage.dart';
+import 'group_client.dart';
 import 'sync_client.dart';
 import 'sync_credentials.dart';
 
@@ -46,10 +47,15 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     required this._prefs,
     SyncClient Function(String serverUrl)? clientFactory,
     SyncCredentials? credentials,
+    GroupClient Function(String serverUrl, String token)? groupClientFactory,
   }) : _clientFactory = clientFactory ?? _defaultClientFactory,
-       _credentials = credentials ?? SyncCredentials();
+       _credentials = credentials ?? SyncCredentials(),
+       _groupClientFactory = groupClientFactory ?? _defaultGroupClientFactory;
 
   static SyncClient _defaultClientFactory(String url) => SyncClient(url);
+
+  static GroupClient _defaultGroupClientFactory(String url, String token) =>
+      GroupClient(url, token: token);
 
   /// Intervalles proposés pour la synchro automatique (minutes) : 1, 2, 5, 10.
   static const List<int> autoSyncIntervalOptions = [1, 2, 5, 10];
@@ -79,6 +85,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   final SharedPreferences _prefs;
   final SyncClient Function(String serverUrl) _clientFactory;
   final SyncCredentials _credentials;
+  final GroupClient Function(String serverUrl, String token) _groupClientFactory;
 
   /// Callback appelé quand un pull a **remplacé le fichier local** par une
   /// version serveur plus récente. L'app s'en sert pour recharger le coffre
@@ -137,6 +144,16 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   /// : l'app garde la config (serveur + email) mais doit se reconnecter.
   bool get isAuthenticated => _token != null;
   bool get isBusy => _busy;
+
+  /// Client des **groupes de partage** pour la session courante : même serveur,
+  /// même jeton que la sync du coffre. `null` si l'app n'est pas connectée
+  /// (les groupes en ont besoin : le blob du groupe vit sur le serveur).
+  GroupClient? openGroupClient() {
+    final url = serverUrl;
+    final token = _token;
+    if (url == null || url.isEmpty || token == null) return null;
+    return _groupClientFactory(url, token);
+  }
 
   /// Opération de sync **bloquante** en cours (pull, connexion, suppression
   /// de compte) : l'app affiche un voile modal et refuse les modifications
