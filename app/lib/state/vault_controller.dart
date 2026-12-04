@@ -74,6 +74,17 @@ class VaultController extends ChangeNotifier {
   List<Entry>? _listCache;
   String? _listCacheKey;
 
+  // Résultat brut de la recherche courante (avant puce), mémoïsé par requête :
+  // la liste visible et le compteur « Filtrés (N) » partent tous deux de là,
+  // au lieu de reparcourir tout le coffre chacun de leur côté.
+  List<Entry>? _searchResults;
+  String? _searchKey;
+
+  // Tags distincts du coffre : mémoïsés avec les données (le menu de filtrage
+  // est reconstruit à chaque notification, le split+tri était refait à chaque
+  // fois).
+  List<String>? _allTagsCache;
+
   // Carte mot de passe → « faible » (niveau zxcvbn < 2), calculée dans un
   // isolate de fond : zxcvbn est la partie coûteuse du filtre « faibles »
   // (0,2–0,8 ms par mot de passe, bien plus pour les longs — clés API), et
@@ -113,18 +124,22 @@ class VaultController extends ChangeNotifier {
   String get tagFilter => _tagFilter;
 
   /// Tags distincts du coffre (triés, corbeille exclue), pour le menu de
-  /// filtrage. Recomputé à chaque appel : la liste est courte et l'écran ne
-  /// rebuild que quand le contrôleur notifie.
+  /// filtrage.
+  ///
+  /// Mémoïsé et invalidé avec les données ([_invalidateCaches]) : la rangée
+  /// de filtres se reconstruit à chaque notification, mais les tags ne
+  /// changent qu'à l'édition d'une entrée.
   List<String> get allTags {
     if (!isUnlocked) return const [];
+    final cached = _allTagsCache;
+    if (cached != null) return cached;
     final tags = <String>{};
     for (final e in _vault!.entries) {
       for (final t in e.tags.split(RegExp(r'[,.\s]+'))) {
         if (t.isNotEmpty) tags.add(t);
       }
     }
-    final sorted = tags.toList()..sort();
-    return sorted;
+    return _allTagsCache = tags.toList()..sort();
   }
 
   /// Nom du coffre (vide si verrouillé).
@@ -212,7 +227,7 @@ class VaultController extends ChangeNotifier {
 
   List<Entry> _computeVisibleEntries() {
     final vault = _vault!;
-    var list = vault.search(_searchQuery);
+    var list = _searchMatches();
     final type = _typeFilter;
     if (type != null) {
       list = list.where((e) => e.resolvedType == type).toList();
@@ -245,12 +260,30 @@ class VaultController extends ChangeNotifier {
     return list;
   }
 
+  /// Entrées correspondant à la recherche courante (corbeille exclue, avant
+  /// puce de filtre), mémoïsées par requête.
+  ///
+  /// Source unique de [visibleEntries] et de [searchMatchCount] : chacun
+  /// reparcourait tout le coffre de son côté (deux passes de recherche par
+  /// rebuild de l'écran principal).
+  List<Entry> _searchMatches() {
+    final query = _searchQuery;
+    final cached = _searchResults;
+    if (cached != null && _searchKey == query) return cached;
+    final list = query.isEmpty ? _vault!.entries : _vault!.search(query);
+    _searchKey = query;
+    return _searchResults = list;
+  }
+
   /// Invalide le cache de la liste visible (à appeler avant toute mutation).
   void _invalidateListCache() {
     _listCache = null;
     _listCacheKey = null;
     _reusedGroupsCache = null;
     _reusedGroupsKey = null;
+    _searchResults = null;
+    _searchKey = null;
+    _allTagsCache = null;
   }
 
   /// Invalide les caches après un changement de données : liste visible,
@@ -342,7 +375,7 @@ class VaultController extends ChangeNotifier {
   int get searchMatchCount {
     if (!isUnlocked) return 0;
     if (_searchQuery.isEmpty) return allEntries.length;
-    return _vault!.search(_searchQuery).length;
+    return _searchMatches().length;
   }
 
   // -----------------------------------------------------------------
