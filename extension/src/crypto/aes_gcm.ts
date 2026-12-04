@@ -37,31 +37,3 @@ export async function aesGcmDecrypt(
   );
   return new Uint8Array(plain);
 }
-
-/**
- * Chiffre AES-256-GCM (retourne ct || tag).
- */
-export async function aesGcmEncrypt(
-  key: Uint8Array,
-  iv: Uint8Array,
-  plain: Uint8Array,
-  aad?: Uint8Array,
-): Promise<Uint8Array> {
-  const cryptoKey = await crypto.subtle.importKey(
-    'raw',
-    key as BufferSource,
-    { name: 'AES-GCM' },
-    false,
-    ['encrypt'],
-  );
-  const ct = await crypto.subtle.encrypt(
-    {
-      name: 'AES-GCM',
-      iv: iv as BufferSource,
-      additionalData: (aad ?? new Uint8Array(0)) as BufferSource,
-    },
-    cryptoKey,
-    plain as BufferSource,
-  );
-  return new Uint8Array(ct);
-}

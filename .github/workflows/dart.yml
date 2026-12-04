@@ -6,8 +6,8 @@ name: Dart CI
 # - `app` (l'application Flutter : analyze + test + build linux/android),
 # - `app-windows` (la même app compilée sur Windows, runner MSVC),
 # - `server` (le serveur de sync REST + SQLite : analyze + test),
-# - `extension` (l'extension navigateur TypeScript : typecheck + test + build
-#   + packager Chrome/Firefox + lint).
+# - `extension` (l'extension navigateur TypeScript : typecheck + exports + test
+#   + build + packager Chrome/Firefox + lint).
 #
 # Un job `docs` vérifie en plus la synchronisation de la documentation bilingue
 # (anglais par défaut dans `X.md`, français dans `X.fr.md`).
@@ -399,6 +399,14 @@ jobs:
       - name: Typecheck
         working-directory: extension
         run: npm run typecheck
+
+      # Garde-fou « exports morts » : `noUnusedLocals` ne voit pas un export
+      # (exporté = utilisé), angle mort qui a laissé passer `aesGcmEncrypt`.
+      # Ce script résout les imports et échoue si un export de `src/` n'est
+      # importé nulle part ailleurs ni référencé dans son propre fichier.
+      - name: Check exports
+        working-directory: extension
+        run: npm run check:exports
 
       # Test d'interop Dart → JS (ouvrir un coffre généré en Dart) + matching URL.
       - name: Test
