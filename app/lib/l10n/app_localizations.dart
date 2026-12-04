@@ -145,12 +145,6 @@ abstract class AppLocalizations {
   /// **'Rechercher…'**
   String get searchHint;
 
-  /// No description provided for @filterAll.
-  ///
-  /// In fr, this message translates to:
-  /// **'Tous'**
-  String get filterAll;
-
   /// No description provided for @filterAllCount.
   ///
   /// In fr, this message translates to:
@@ -168,18 +162,6 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Favoris'**
   String get filterFavorites;
-
-  /// No description provided for @filterWeak.
-  ///
-  /// In fr, this message translates to:
-  /// **'Faibles'**
-  String get filterWeak;
-
-  /// No description provided for @filterReused.
-  ///
-  /// In fr, this message translates to:
-  /// **'Réutilisés'**
-  String get filterReused;
 
   /// No description provided for @filterReusedCount.
   ///
@@ -2149,12 +2131,6 @@ abstract class AppLocalizations {
   /// **'Aucune clé pour ce groupe : scannez le QR du propriétaire.'**
   String get groupNoKey;
 
-  /// No description provided for @groupRescan.
-  ///
-  /// In fr, this message translates to:
-  /// **'Scanner à nouveau'**
-  String get groupRescan;
-
   /// No description provided for @groupEntriesEmpty.
   ///
   /// In fr, this message translates to:
@@ -2178,18 +2154,6 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Retirée du groupe.'**
   String get groupUnshared;
-
-  /// No description provided for @groupUnshareHint.
-  ///
-  /// In fr, this message translates to:
-  /// **'Glissez une entrée vers la gauche pour la retirer du groupe.'**
-  String get groupUnshareHint;
-
-  /// No description provided for @groupOpen.
-  ///
-  /// In fr, this message translates to:
-  /// **'Ouvrir'**
-  String get groupOpen;
 
   /// No description provided for @groupKeyRotated.
   ///

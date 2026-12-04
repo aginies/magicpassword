@@ -35,9 +35,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get searchHint => 'Search…';
 
   @override
-  String get filterAll => 'All';
-
-  @override
   String filterAllCount(int count) {
     return 'All ($count)';
   }
@@ -49,12 +46,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get filterFavorites => 'Favorites';
-
-  @override
-  String get filterWeak => 'Weak';
-
-  @override
-  String get filterReused => 'Reused';
 
   @override
   String filterReusedCount(int count) {
@@ -1187,9 +1178,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get groupNoKey => 'No key for this group: scan the owner\'s QR code.';
 
   @override
-  String get groupRescan => 'Scan again';
-
-  @override
   String get groupEntriesEmpty => 'No entries in this group.';
 
   @override
@@ -1202,13 +1190,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get groupUnshared => 'Removed from the group.';
-
-  @override
-  String get groupUnshareHint =>
-      'Swipe an entry to the left to remove it from the group.';
-
-  @override
-  String get groupOpen => 'Open';
 
   @override
   String get groupKeyRotated =>
