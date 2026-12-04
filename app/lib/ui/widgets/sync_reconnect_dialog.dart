@@ -7,6 +7,8 @@ import '../../platform/biometric_backend.dart';
 import '../../platform/biometric_factory.dart';
 import '../../sync/sync_client.dart';
 import '../../sync/sync_service.dart';
+import 'busy_button.dart';
+import 'dialog_error_text.dart';
 
 /// Dialogue de reconnexion au serveur de sync (session expirée).
 ///
@@ -258,30 +260,16 @@ class _SyncReconnectDialogState extends State<_SyncReconnectDialog> {
                 label: Text(l10n.syncBiometricReconnect),
               ),
             ],
-            if (_error != null) ...[
-              const SizedBox(height: 12),
-              Text(
-                _error!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-            ],
+            DialogErrorText(_error),
           ],
         ),
       ),
       actions: [
-        TextButton(
-          onPressed: _busy ? null : _close,
-          child: Text(l10n.cancel),
-        ),
-        FilledButton(
-          onPressed: _busy ? null : _submit,
-          child: _busy
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : Text(l10n.syncReconnect),
+        TextButton(onPressed: _busy ? null : _close, child: Text(l10n.cancel)),
+        BusyFilledButton(
+          busy: _busy,
+          label: l10n.syncReconnect,
+          onPressed: _submit,
         ),
       ],
     );

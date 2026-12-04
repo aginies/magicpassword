@@ -19,6 +19,9 @@ import 'groups_screen.dart';
 import 'import_screen.dart';
 import 'trash_screen.dart';
 import 'vault_error_text.dart';
+import 'widgets/busy_button.dart';
+import 'widgets/confirm_dialog.dart';
+import 'widgets/dialog_error_text.dart';
 import 'widgets/pqc_info.dart';
 import 'widgets/sync_reconnect_dialog.dart';
 
@@ -630,45 +633,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
       return;
     }
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.exportTitle),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(
-                  Icons.warning_amber_outlined,
-                  color: Theme.of(ctx).colorScheme.error,
-                ),
-                const SizedBox(width: 8),
-                Expanded(child: Text(l10n.exportWarning)),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Text(
-              l10n.exportDataHint,
-              style: Theme.of(ctx).textTheme.bodySmall,
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l10n.cancel),
+    final confirmed = await confirmDialog(
+      context,
+      title: l10n.exportTitle,
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                Icons.warning_amber_outlined,
+                color: Theme.of(context).colorScheme.error,
+              ),
+              const SizedBox(width: 8),
+              Expanded(child: Text(l10n.exportWarning)),
+            ],
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l10n.exportAction),
+          const SizedBox(height: 12),
+          Text(
+            l10n.exportDataHint,
+            style: Theme.of(context).textTheme.bodySmall,
           ),
         ],
       ),
+      confirmLabel: l10n.exportAction,
     );
-    if (confirmed != true) return;
+    if (!confirmed) return;
 
     try {
       final path = await writeCsvFile(vault.exportCsv());
@@ -1209,13 +1201,7 @@ class _ConnectDialogState extends State<_ConnectDialog> {
                 ),
               ),
             ],
-            if (_error != null) ...[
-              const SizedBox(height: 12),
-              Text(
-                _error!,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-            ],
+            DialogErrorText(_error),
           ],
         ),
       ),
@@ -1224,15 +1210,10 @@ class _ConnectDialogState extends State<_ConnectDialog> {
           onPressed: _busy ? null : () => Navigator.pop(context),
           child: Text(l10n.cancel),
         ),
-        FilledButton(
-          onPressed: _busy ? null : _submit,
-          child: _busy
-              ? const SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : Text(l10n.syncConnect),
+        BusyFilledButton(
+          busy: _busy,
+          label: l10n.syncConnect,
+          onPressed: _submit,
         ),
       ],
     );

@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
+import 'http_transport.dart';
 import 'sync_client.dart';
 
 /// Groupe de partage, vu du client : id **serveur**, nom, rôle de l'utilisateur
@@ -92,46 +93,25 @@ class ShareGroupDetail extends ShareGroup {
 
 /// Client HTTP des groupes de partage.
 ///
-/// Miroir de [SyncClient] pour les sept routes `api/groups…` : mêmes
-/// exceptions ([SyncAuthException], [SyncConflictException],
-/// [SyncNetworkException]), même validation d'URL (https exigé). Il parle au
-/// **même serveur** avec le **même jeton** que la synchronisation du coffre.
+/// Miroir de [SyncClient] pour les sept routes `api/groups…` : même
+/// transport ([SyncTransport]), donc mêmes exceptions
+/// ([SyncAuthException], [SyncConflictException], [SyncNetworkException]) et
+/// même validation d'URL (https exigé). Il parle au **même serveur** avec le
+/// **même jeton** que la synchronisation du coffre.
 ///
 /// Le serveur ne connaît ni la clé de groupe `K_g` ni le contenu des entrées :
 /// le blob est le coffre KDBX déjà chiffré côté client.
 class GroupClient {
   GroupClient(String serverUrl, {required this.token, http.Client? httpClient})
-    : serverUrl = _normalize(serverUrl),
-      _http = httpClient ?? http.Client();
+    : _transport = SyncTransport(serverUrl, httpClient: httpClient);
 
-  final String serverUrl;
+  /// URL, en-têtes, timeout et traduction des erreurs : voir [SyncTransport].
+  final SyncTransport _transport;
+
+  String get serverUrl => _transport.serverUrl;
 
   /// Jeton Bearer de la session de sync.
   final String token;
-
-  final http.Client _http;
-
-  static String _normalize(String url) {
-    final trimmed = url.trim().replaceFirst(RegExp(r'/+$'), '');
-    if (!isAllowedServerUrl(trimmed)) {
-      throw SyncException(
-        'URL de serveur refusée : https:// requis (http:// toléré uniquement sur localhost)',
-      );
-    }
-    return trimmed;
-  }
-
-  Uri _uri(String path) => Uri.parse('$serverUrl/$path');
-
-  /// Timeout par requête : un serveur injoignable ne doit pas figer l'écran
-  /// Groupes (même valeur que [SyncClient]).
-  static const Duration _timeout = Duration(seconds: 15);
-
-  Map<String, String> get _headers => {
-        'authorization': 'Bearer $token',
-        'content-type': 'application/json',
-        'accept': 'application/json',
-      };
 
   /// Groupes dont l'utilisateur est membre.
   Future<List<ShareGroup>> list() async {
@@ -218,42 +198,27 @@ class GroupClient {
     );
   }
 
-  void close() => _http.close();
+  void close() => _transport.close();
 
   // --- interne -----------------------------------------------------------
 
-  Future<http.Response> _send(String method, String path,
-      {Map<String, dynamic>? body}) async {
-    final request = http.Request(method, _uri(path))..headers.addAll(_headers);
-    if (body != null) request.body = jsonEncode(body);
-    try {
-      final streamed = await _http.send(request).timeout(_timeout);
-      return await http.Response.fromStream(streamed);
-    } on SyncException {
-      rethrow;
-    } catch (e) {
-      throw SyncNetworkException('réseau : $e');
-    }
-  }
+  /// Requête authentifiée par le jeton de la session de sync.
+  Future<http.Response> _send(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+  }) => _transport.send(
+    method,
+    path,
+    body: body,
+    headers: SyncTransport.authHeaders(token),
+  );
 
   /// `401` = jeton refusé (session expirée, autre compte) → [SyncAuthException].
   ///
   /// Un `403` n'est **pas** une panne d'authentification : le serveur le
   /// renvoie pour « pas membre » / « pas propriétaire ». Il remonte donc en
   /// [SyncException] (le contrôleur le traduit en `notMember` / `server`).
-  void _requireOk(http.Response res) {
-    if (res.statusCode >= 200 && res.statusCode < 300) return;
-    String message;
-    try {
-      message = (jsonDecode(res.body) as Map<String, dynamic>)['error']
-              as String? ??
-          'HTTP ${res.statusCode}';
-    } catch (_) {
-      message = 'HTTP ${res.statusCode}';
-    }
-    if (res.statusCode == 401) {
-      throw SyncAuthException(message, res.statusCode);
-    }
-    throw SyncException(message, res.statusCode);
-  }
+  /// D'où le jeu réduit à `{401}`, celui de [SyncClient] étant `{401, 403}`.
+  void _requireOk(http.Response res) => _transport.requireOk(res);
 }

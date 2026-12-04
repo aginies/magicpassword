@@ -1,4 +1,3 @@
-import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:magicpassword_core/magicpassword_core.dart';
@@ -186,7 +185,7 @@ class GroupController extends ChangeNotifier {
         blob: blob,
         version: 1,
         timestamp: DateTime.now().millisecondsSinceEpoch,
-        checksum: sha256.convert(blob).toString(),
+        checksum: vaultChecksum(blob),
       );
       try {
         await client.pushVault(groupId, meta);
@@ -351,7 +350,7 @@ class GroupController extends ChangeNotifier {
         blob: blob,
         version: (_base?.version ?? 0) + 1,
         timestamp: DateTime.now().millisecondsSinceEpoch,
-        checksum: sha256.convert(blob).toString(),
+        checksum: vaultChecksum(blob),
       );
       try {
         final result = await client.pushVault(id, meta);
@@ -467,7 +466,7 @@ class GroupController extends ChangeNotifier {
       // contenu doit être repoussé même si l'ancien blob était plus récent.
       version: (_base?.version ?? detail.keyVersion) + 1,
       timestamp: DateTime.now().millisecondsSinceEpoch,
-      checksum: sha256.convert(blob).toString(),
+      checksum: vaultChecksum(blob),
     );
     try {
       final result = await client.pushVault(groupId, meta);

@@ -1,7 +1,28 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
+
+import 'http_transport.dart';
+
+/// Vocabulaire d'erreur et validation d'URL : elles vivent dans le transport
+/// (partagées avec [GroupClient]) mais [SyncClient] reste le point d'entrée
+/// que connaît le reste de l'app — pas besoin de réécrire les imports.
+export 'http_transport.dart'
+    show
+        SyncException,
+        SyncAuthException,
+        SyncConflictException,
+        SyncNetworkException,
+        isAllowedServerUrl;
+
+/// Checksum d'un blob de coffre : SHA-256 en hexadécimal, ce que attend le
+/// champ [VaultMeta.checksum] (et ce que le serveur renvoie tel quel).
+///
+/// Sert aussi d'identité du blob pour la synchro : deux blobs de checksum
+/// identique sont le même contenu, donc rien à pousser.
+String vaultChecksum(Uint8List blob) => sha256.convert(blob).toString();
 
 /// Métadonnées d'un coffre synchronisé (blob chiffré + version/timestamp/
 /// checksum). Le blob est l'enveloppe MPQ1 déjà chiffrée PQC (E2E).
@@ -86,116 +107,88 @@ class PushResult {
   final Uint8List? currentBlob;
 }
 
-/// Exceptions de synchronisation.
-class SyncException implements Exception {
-  SyncException(this.message, [this.status]);
-  final String message;
-  final int? status;
-  @override
-  String toString() => 'SyncException($status): $message';
-}
-
-/// 401/403 : identifiants ou jeton invalides.
-class SyncAuthException extends SyncException {
-  SyncAuthException(super.message, [super.status]);
-}
-
-/// 409 : conflit (email déjà pris, ou coffre serveur plus récent).
-class SyncConflictException extends SyncException {
-  SyncConflictException(super.message, this.currentBlob, [super.status = 409]);
-  final Uint8List? currentBlob;
-}
-
-/// Erreur réseau (pas de serveur, timeout, …).
-class SyncNetworkException extends SyncException {
-  SyncNetworkException(String message) : super(message, null);
-}
-
-/// URL de serveur acceptable : **https obligatoire** — le mot de passe serveur
-/// et le jeton Bearer transitent dans les requêtes ; en http ils seraient
-/// lisibles sur le réseau en clair. `http` n'est toléré que sur localhost (dev/tests).
-bool isAllowedServerUrl(String url) {
-  final trimmed = url.trim();
-  final uri = Uri.tryParse(trimmed);
-  if (uri == null || !uri.hasScheme || uri.host.isEmpty) return false;
-  if (uri.scheme == 'https') return true;
-  if (uri.scheme == 'http') {
-    final host = uri.host.toLowerCase();
-    return host == 'localhost' || host == '127.0.0.1' || host == '::1';
-  }
-  return false;
-}
-
 /// Client HTTP du serveur de synchronisation.
 ///
 /// Ne fait que parler à l'API (register/login/push/pull). L'orchestration
 /// (quand pusher/puller, conflits) est dans [SyncService].
 class SyncClient {
   SyncClient(String serverUrl, {http.Client? httpClient})
-    : serverUrl = _normalize(serverUrl),
-      _http = httpClient ?? http.Client();
+    : _transport = SyncTransport(serverUrl, httpClient: httpClient);
 
-  final String serverUrl;
-  final http.Client _http;
+  /// URL, en-têtes, timeout et traduction des erreurs : voir [SyncTransport].
+  final SyncTransport _transport;
 
-  static String _normalize(String url) {
-    final trimmed = url.trim().replaceFirst(RegExp(r'/+$'), '');
-    if (!isAllowedServerUrl(trimmed)) {
-      throw SyncException(
-        'URL de serveur refusée : https:// requis (http:// toléré uniquement sur localhost)',
-      );
-    }
-    return trimmed;
-  }
+  String get serverUrl => _transport.serverUrl;
 
-  Uri _uri(String path) => Uri.parse('$serverUrl/$path');
+  /// Le coffre de ce compte répond 401 **et** 403 sur un jeton refusé : les
+  /// deux doivent devenir [SyncAuthException] pour que l'UI propose de
+  /// ressaisir le mot de passe serveur. (Pas [GroupClient] : là, 403 veut dire
+  /// « vous n'êtes plus membre », pas « jeton faux ».)
+  static const Set<int> _authStatuses = {401, 403};
 
-  static const Map<String, String> _jsonHeaders = {
-    'content-type': 'application/json',
-    'accept': 'application/json',
-  };
-
-  /// Timeout par requête : sans lui, un serveur injoignable (IP blackholée)
-  /// bloquerait indéfiniment [pullIfNeeded] appelé dans `main()` avant
-  /// `runApp`, et donc le lancement de l'app.
-  static const Duration _timeout = Duration(seconds: 15);
-
-  /// Timeout court pour la vérification de joignabilité (indicateur rouge/vert
-  /// du dialogue de connexion) : on veut une réponse rapide, pas bloquer 15 s.
+  /// Timeout court de [isReachable] : l'indicateur rouge/vert du dialogue de
+  /// connexion doit trancher vite, pas attendre les 15 s du timeout normal.
   static const Duration _probeTimeout = Duration(seconds: 3);
 
-  Map<String, String> _authHeaders(String token) =>
-      {'authorization': 'Bearer $token', ..._jsonHeaders};
+  /// Requête authentifiée par le jeton de session.
+  Future<http.Response> _send(
+    String method,
+    String path,
+    String token, {
+    Map<String, dynamic>? body,
+  }) => _transport.send(
+    method,
+    path,
+    body: body,
+    headers: SyncTransport.authHeaders(token),
+  );
+
+  void _requireOk(http.Response res) =>
+      _transport.requireOk(res, authStatuses: _authStatuses);
 
   /// Crée un compte et renvoie le jeton de session.
   ///
   /// [registrationToken] : exigé si le serveur a un jeton d'inscription
   /// (`REGISTRATION_TOKEN`) ; ignoré sinon.
-  Future<String> register(String email, String password,
-      {String registrationToken = ''}) async {
-    final body = jsonEncode({
-      'email': email,
-      'password': password,
-      if (registrationToken.isNotEmpty) 'registrationToken': registrationToken,
-    });
-    final res = await _post('api/register', body, const {});
-    _requireOk(res, isAuth: true);
+  Future<String> register(
+    String email,
+    String password, {
+    String registrationToken = '',
+  }) async {
+    final res = await _transport.send(
+      'POST',
+      'api/register',
+      body: {
+        'email': email,
+        'password': password,
+        if (registrationToken.isNotEmpty)
+          'registrationToken': registrationToken,
+      },
+      // Route anonyme : aucun en-tête (ni authentification, ni content-type).
+      headers: const {},
+    );
+    _requireOk(res);
     return (jsonDecode(res.body) as Map<String, dynamic>)['token'] as String;
   }
 
   /// Se connecte et renvoie le jeton de session.
   Future<String> login(String email, String password) async {
-    final body = jsonEncode({'email': email, 'password': password});
-    final res = await _post('api/login', body, const {});
-    _requireOk(res, isAuth: true);
+    final res = await _transport.send(
+      'POST',
+      'api/login',
+      body: {'email': email, 'password': password},
+      // Route anonyme : aucun en-tête (voir [register]).
+      headers: const {},
+    );
+    _requireOk(res);
     return (jsonDecode(res.body) as Map<String, dynamic>)['token'] as String;
   }
 
   /// Récupère le coffre stocké, ou `null` s'il n'y en a pas.
   Future<VaultMeta?> pull(String token) async {
-    final res = await _get('api/vault', token);
+    final res = await _send('GET', 'api/vault', token);
     if (res.statusCode == 404) return null;
-    _requireOk(res, isAuth: true);
+    _requireOk(res);
     return VaultMeta.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
   }
 
@@ -205,19 +198,16 @@ class SyncClient {
   /// La synchro périodique passe par ici : quelques dizaines d'octets suffisent
   /// à savoir s'il faut télécharger l'enveloppe (voir [VaultMetaInfo]).
   Future<VaultMetaInfo?> pullMeta(String token) async {
-    final res = await _get('api/vault/meta', token);
+    final res = await _send('GET', 'api/vault/meta', token);
     if (res.statusCode == 404) return null;
-    _requireOk(res, isAuth: true);
-    return VaultMetaInfo.fromJson(
-      jsonDecode(res.body) as Map<String, dynamic>,
-    );
+    _requireOk(res);
+    return VaultMetaInfo.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
   }
 
   /// Pousse le coffre. Renvoie [PushResult] : soit stocké, soit conflit
   /// (le serveur a une version plus récente, renvoyée dans [PushResult.currentBlob]).
   Future<PushResult> push(String token, VaultMeta meta) async {
-    final body = jsonEncode(meta.toJson());
-    final res = await _put('api/vault', body, _authHeaders(token));
+    final res = await _send('PUT', 'api/vault', token, body: meta.toJson());
     if (res.statusCode == 409) {
       final j = jsonDecode(res.body) as Map<String, dynamic>;
       throw SyncConflictException(
@@ -225,7 +215,7 @@ class SyncClient {
         base64.decode(j['blob'] as String),
       );
     }
-    _requireOk(res, isAuth: true);
+    _requireOk(res);
     final j = jsonDecode(res.body) as Map<String, dynamic>;
     return PushResult(
       stored: j['stored'] as bool,
@@ -242,35 +232,33 @@ class SyncClient {
   /// expiration (24 h) pour qui en avait une copie (sauvegarde, autre profil).
   /// Un 401 est tenu pour « déjà révoqué » (idempotent).
   Future<void> logout(String token) async {
-    final res = await _http
-        .delete(_uri('api/session'), headers: _authHeaders(token))
-        .timeout(_timeout)
-        .catchNetwork();
+    final res = await _send('DELETE', 'api/session', token);
     if (res.statusCode == 401) return;
-    _requireOk(res, isAuth: true);
+    _requireOk(res);
   }
 
   /// Supprime le compte (et le coffre stocké).
   Future<void> deleteAccount(String token) async {
-    final res = await _http
-        .delete(_uri('api/account'), headers: _authHeaders(token))
-        .timeout(_timeout)
-        .catchNetwork();
-    _requireOk(res, isAuth: true);
+    final res = await _send('DELETE', 'api/account', token);
+    _requireOk(res);
   }
 
   /// Change le mot de passe du compte. Le serveur vérifie le mot de passe
   /// courant [currentPassword] (un jeton de session volé ne peut donc pas le
   /// changer) et déconnecte les autres sessions ; le jeton courant reste
   /// valide. Lève [SyncAuthException] (401) si le courant est erroné.
-  Future<void> changePassword(String token, String currentPassword,
-      String newPassword) async {
-    final body = jsonEncode({
-      'currentPassword': currentPassword,
-      'newPassword': newPassword,
-    });
-    final res = await _post('api/password', body, _authHeaders(token));
-    _requireOk(res, isAuth: true);
+  Future<void> changePassword(
+    String token,
+    String currentPassword,
+    String newPassword,
+  ) async {
+    final res = await _send(
+      'POST',
+      'api/password',
+      token,
+      body: {'currentPassword': currentPassword, 'newPassword': newPassword},
+    );
+    _requireOk(res);
   }
 
   /// Vérifie que le serveur est joignable, sans session.
@@ -282,7 +270,12 @@ class SyncClient {
     try {
       // GET sur un endpoint existant : le serveur répond (404 si la méthode ne
       // convient pas), donc il est joignable.
-      await _http.get(_uri('api/login')).timeout(_probeTimeout);
+      await _transport.send(
+        'GET',
+        'api/login',
+        headers: const {},
+        requestTimeout: _probeTimeout,
+      );
       return true;
     } catch (_) {
       return false;
@@ -290,52 +283,5 @@ class SyncClient {
   }
 
   /// Ferme le client HTTP sous-jacent (libère les connexions).
-  void close() => _http.close();
-
-  // --- interne -----------------------------------------------------------
-
-  Future<http.Response> _post(String path, String body, Map<String, String> headers) {
-    return _http
-        .post(_uri(path), headers: headers, body: body)
-        .timeout(_timeout)
-        .catchNetwork();
-  }
-
-  Future<http.Response> _put(String path, String body, Map<String, String> headers) {
-    return _http
-        .put(_uri(path), headers: headers, body: body)
-        .timeout(_timeout)
-        .catchNetwork();
-  }
-
-  Future<http.Response> _get(String path, String token) {
-    return _http
-        .get(_uri(path), headers: _authHeaders(token))
-        .timeout(_timeout)
-        .catchNetwork();
-  }
-
-  void _requireOk(http.Response res, {required bool isAuth}) {
-    if (res.statusCode >= 200 && res.statusCode < 300) return;
-    String message;
-    try {
-      message = (jsonDecode(res.body) as Map<String, dynamic>)['error'] as String? ??
-          'HTTP ${res.statusCode}';
-    } catch (_) {
-      message = 'HTTP ${res.statusCode}';
-    }
-    if (isAuth && (res.statusCode == 401 || res.statusCode == 403)) {
-      throw SyncAuthException(message, res.statusCode);
-    }
-    throw SyncException(message, res.statusCode);
-  }
-}
-
-/// Convertit une [ClientException] réseau en [SyncNetworkException].
-extension on Future<http.Response> {
-  Future<http.Response> catchNetwork() {
-    return catchError((Object e) {
-      throw SyncNetworkException('réseau : $e');
-    });
-  }
+  void close() => _transport.close();
 }

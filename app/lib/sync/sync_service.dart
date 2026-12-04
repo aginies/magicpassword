@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart';
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -744,7 +743,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     if (client == null || token == null) return false;
     _setBusy(true);
     try {
-      final checksum = sha256.convert(blob).toString();
+      final checksum = vaultChecksum(blob);
       // Le serveur détient déjà exactement ce blob : rien à envoyer (et rien à
       // réessayer). Cas courant : un pull vient de remplacer le local, ou
       // l'utilisateur re-bascule un favori qu'il venait de basculer.

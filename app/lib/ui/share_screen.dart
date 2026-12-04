@@ -8,7 +8,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../l10n/app_localizations.dart';
 import '../lock/user_activity.dart';
 import '../platform/camera.dart';
-import '../platform/secure_clipboard.dart';
+import 'widgets/copy_secret.dart';
 import 'widgets/qr_scanner_screen.dart';
 import 'widgets/section_title.dart';
 
@@ -136,25 +136,6 @@ class _ShareScreenState extends State<ShareScreen> {
     _handleQrContent(result);
   }
 
-  /// Copie [text] comme un secret ordinaire.
-  ///
-  /// Ce que l'on copie ici est toujours du secret — le QR scellé contient le
-  /// secret chiffré, et le second bouton le secret déchiffré — donc on passe
-  /// par [SecureClipboard] : effacement automatique (60 s) et purge au
-  /// verrouillage, comme partout ailleurs dans l'app. Un `Clipboard.setData`
-  /// direct laisserait le payload en clair indéfiniment.
-  Future<void> _copy(String text, String label) async {
-    await SecureClipboard.copySecret(text);
-    if (!mounted) return;
-    final l10n = AppLocalizations.of(context);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(l10n.copied(label)),
-        duration: const Duration(seconds: 1),
-      ),
-    );
-  }
-
   // Génère l'identité de réception (une fois).
   void _ensureIdentity() {
     if (_pk == null) {
@@ -262,7 +243,7 @@ class _ShareScreenState extends State<ShareScreen> {
         ..add(const SizedBox(height: 8))
         ..add(
           TextButton.icon(
-            onPressed: () => _copy(b64, l10n.shareSealedQr),
+            onPressed: () => copySecret(context, b64, l10n.shareSealedQr),
             icon: const Icon(Icons.copy),
             label: Text(l10n.copy),
           ),
@@ -318,8 +299,11 @@ class _ShareScreenState extends State<ShareScreen> {
                   IconButton(
                     tooltip: l10n.copy,
                     icon: const Icon(Icons.copy),
-                    onPressed: () =>
-                        _copy(_received!, l10n.shareReceivedSecret),
+                    onPressed: () => copySecret(
+                      context,
+                      _received!,
+                      l10n.shareReceivedSecret,
+                    ),
                   ),
                 ],
               ),

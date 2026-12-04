@@ -5,7 +5,6 @@ import 'package:magicpassword_core/magicpassword_core.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/app_localizations.dart';
-import '../platform/secure_clipboard.dart';
 import '../state/group_controller.dart';
 import '../state/vault_controller.dart';
 import 'entry_edit_screen.dart';
@@ -13,6 +12,8 @@ import 'group_error_text.dart';
 import 'open_url.dart';
 import 'share_in_group.dart';
 import 'share_screen.dart';
+import 'widgets/confirm_dialog.dart';
+import 'widgets/copy_secret.dart';
 import 'widgets/entry_type_filter.dart';
 import 'widgets/section_title.dart';
 import 'widgets/secret_text.dart';
@@ -49,40 +50,16 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
   /// actions côté [GroupController]).
   bool get _inGroup => widget.groupName != null;
 
-  Future<void> _copy(String value, String label) async {
-    await SecureClipboard.copySecret(value);
-    if (mounted) {
-      final l10n = AppLocalizations.of(context);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(l10n.copied(label)),
-          duration: const Duration(seconds: 1),
-        ),
-      );
-    }
-  }
-
   Future<void> _delete() async {
     final vault = context.read<VaultController>();
     final l10n = AppLocalizations.of(context);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(l10n.deleteEntryTitle),
-        content: Text(l10n.deleteEntryMsg(widget.entry.title)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(l10n.delete),
-          ),
-        ],
-      ),
+    final confirmed = await confirmDialog(
+      context,
+      title: l10n.deleteEntryTitle,
+      content: Text(l10n.deleteEntryMsg(widget.entry.title)),
+      confirmLabel: l10n.delete,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     if (!vault.isUnlocked) return;
     await vault.deleteEntry(widget.entry);
     if (mounted) Navigator.of(context).pop();
@@ -125,24 +102,13 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
     final l10n = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
     final entry = widget.entry;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.groupUnshare),
-        content: Text(l10n.groupUnshareMsg(entry.title)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l10n.groupUnshare),
-          ),
-        ],
-      ),
+    final confirmed = await confirmDialog(
+      context,
+      title: l10n.groupUnshare,
+      content: Text(l10n.groupUnshareMsg(entry.title)),
+      confirmLabel: l10n.groupUnshare,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     try {
       await groups.deleteEntry(entry);
       if (!mounted) return;
@@ -320,14 +286,14 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
               icon: Icons.person,
               label: l10n.usernameField,
               value: e.username,
-              onCopy: () => _copy(e.username, l10n.usernameField),
+              onCopy: () => copySecret(context, e.username, l10n.usernameField),
             ),
           if (e.url.isNotEmpty)
             _InfoRow(
               icon: Icons.language,
               label: l10n.urlField,
               value: e.url,
-              onCopy: () => _copy(e.url, l10n.urlField),
+              onCopy: () => copySecret(context, e.url, l10n.urlField),
               // http/https uniquement (openableUrl) : une URL ssh://, …
               // n'affiche pas le bouton.
               onOpen: openableUrl(e.url) == null
@@ -339,7 +305,7 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
               icon: Icons.email,
               label: l10n.email,
               value: e.email,
-              onCopy: () => _copy(e.email, l10n.email),
+              onCopy: () => copySecret(context, e.email, l10n.email),
             ),
 
           // Code TOTP (2FA)
@@ -347,7 +313,7 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
             const SizedBox(height: 16),
             _TotpCodeCard(
               otp: otp,
-              onCopy: (code) => _copy(code, l10n.totpCode),
+              onCopy: (code) => copySecret(context, code, l10n.totpCode),
             ),
           ] else if (otpAuth != null && otpAuth.trim().isNotEmpty) ...[
             const SizedBox(height: 16),
@@ -355,7 +321,7 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
               icon: Icons.qr_code_2,
               label: l10n.totpUriField,
               value: otpAuth,
-              onCopy: () => _copy(otpAuth, l10n.totpUriField),
+              onCopy: () => copySecret(context, otpAuth, l10n.totpUriField),
             ),
           ],
 
@@ -367,7 +333,7 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
               label: l10n.apiKey,
               value: e.apiKey,
               icon: Icons.key,
-              onCopy: () => _copy(e.apiKey, l10n.apiKey),
+              onCopy: () => copySecret(context, e.apiKey, l10n.apiKey),
             ),
           ],
 
@@ -404,7 +370,11 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
                           tooltip: l10n.copy,
                           onPressed: password.isEmpty
                               ? null
-                              : () => _copy(password, l10n.passwordField),
+                              : () => copySecret(
+                                  context,
+                                  password,
+                                  l10n.passwordField,
+                                ),
                         ),
                       ],
                     ),
@@ -427,7 +397,7 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
               label: l10n.apiKey,
               value: e.apiKey,
               icon: Icons.api,
-              onCopy: () => _copy(e.apiKey, l10n.apiKey),
+              onCopy: () => copySecret(context, e.apiKey, l10n.apiKey),
             ),
           ],
 
@@ -442,29 +412,43 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
                 icon: Icons.language,
                 label: l10n.passkeyRelyingParty,
                 value: e.passkeyRelyingParty,
-                onCopy: () =>
-                    _copy(e.passkeyRelyingParty, l10n.passkeyRelyingParty),
+                onCopy: () => copySecret(
+                  context,
+                  e.passkeyRelyingParty,
+                  l10n.passkeyRelyingParty,
+                ),
               ),
             if (e.passkeyUsername.isNotEmpty)
               _InfoRow(
                 icon: Icons.person,
                 label: l10n.passkeyUsername,
                 value: e.passkeyUsername,
-                onCopy: () => _copy(e.passkeyUsername, l10n.passkeyUsername),
+                onCopy: () => copySecret(
+                  context,
+                  e.passkeyUsername,
+                  l10n.passkeyUsername,
+                ),
               ),
             _InfoRow(
               icon: Icons.fingerprint,
               label: l10n.passkeyCredentialId,
               value: e.passkeyCredentialId,
-              onCopy: () =>
-                  _copy(e.passkeyCredentialId, l10n.passkeyCredentialId),
+              onCopy: () => copySecret(
+                context,
+                e.passkeyCredentialId,
+                l10n.passkeyCredentialId,
+              ),
             ),
             if (e.passkeyUserHandle.isNotEmpty)
               _InfoRow(
                 icon: Icons.badge,
                 label: l10n.passkeyUserHandle,
                 value: e.passkeyUserHandle,
-                onCopy: () => _copy(e.passkeyUserHandle, l10n.passkeyUserHandle),
+                onCopy: () => copySecret(
+                  context,
+                  e.passkeyUserHandle,
+                  l10n.passkeyUserHandle,
+                ),
               ),
             _InfoRow(
               icon: Icons.lock,
@@ -481,7 +465,7 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
               icon: Icons.credit_card,
               label: l10n.cardNumber,
               value: e.cardNumber,
-              onCopy: () => _copy(e.cardNumber, l10n.cardNumber),
+              onCopy: () => copySecret(context, e.cardNumber, l10n.cardNumber),
             ),
             if (e.cardName.isNotEmpty)
               _InfoRow(
@@ -576,14 +560,19 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
                 icon: Icons.travel_explore,
                 label: l10n.passportNumber,
                 value: e.passportNumber,
-                onCopy: () => _copy(e.passportNumber, l10n.passportNumber),
+                onCopy: () =>
+                    copySecret(context, e.passportNumber, l10n.passportNumber),
               ),
             if (e.nationalIdNumber.isNotEmpty)
               _InfoRow(
                 icon: Icons.credit_card,
                 label: l10n.nationalIdNumber,
                 value: e.nationalIdNumber,
-                onCopy: () => _copy(e.nationalIdNumber, l10n.nationalIdNumber),
+                onCopy: () => copySecret(
+                  context,
+                  e.nationalIdNumber,
+                  l10n.nationalIdNumber,
+                ),
               ),
           ],
 

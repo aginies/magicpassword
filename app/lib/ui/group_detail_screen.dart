@@ -8,6 +8,7 @@ import '../state/group_controller.dart';
 import '../sync/group_client.dart';
 import 'entry_detail_screen.dart';
 import 'group_error_text.dart';
+import 'widgets/confirm_dialog.dart';
 import 'widgets/entry_tile.dart';
 import 'widgets/group_code_dialog.dart';
 
@@ -148,24 +149,13 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
     final groups = context.read<GroupController>();
     final l10n = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.groupRevoke),
-        content: Text(l10n.groupRevokeConfirm),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l10n.groupRevoke),
-          ),
-        ],
-      ),
+    final confirmed = await confirmDialog(
+      context,
+      title: l10n.groupRevoke,
+      content: Text(l10n.groupRevokeConfirm),
+      confirmLabel: l10n.groupRevoke,
     );
-    if (confirmed != true) return;
+    if (!confirmed) return;
     try {
       final fresh = await groups.removeMember(member.userId);
       if (sheet.mounted) Navigator.pop(sheet);
@@ -200,24 +190,13 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
     final groups = context.read<GroupController>();
     final l10n = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.groupUnshare),
-        content: Text(l10n.groupUnshareMsg(entry.title)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l10n.groupUnshare),
-          ),
-        ],
-      ),
+    final confirmed = await confirmDialog(
+      context,
+      title: l10n.groupUnshare,
+      content: Text(l10n.groupUnshareMsg(entry.title)),
+      confirmLabel: l10n.groupUnshare,
     );
-    if (confirmed != true) return;
+    if (!confirmed) return;
     try {
       await groups.deleteEntry(entry);
       messenger.showSnackBar(SnackBar(content: Text(l10n.groupUnshared)));

@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 
 import '../l10n/app_localizations.dart';
 import '../state/vault_controller.dart';
+import 'widgets/confirm_dialog.dart';
+import 'widgets/empty_state.dart';
 import 'widgets/entry_type_filter.dart';
 
 /// Écran « Corbeille » : les entrées supprimées, à restaurer (dans leur groupe
@@ -34,7 +36,12 @@ class TrashScreen extends StatelessWidget {
         ],
       ),
       body: entries.isEmpty
-          ? const _EmptyTrash()
+          ? EmptyState(
+              icon: Icons.delete_outline,
+              title: l10n.trashEmpty,
+              hint: l10n.trashEmptyHint,
+              titleTextStyle: Theme.of(context).textTheme.bodyLarge,
+            )
           : ListView.builder(
               padding: const EdgeInsets.only(bottom: 16),
               itemCount: entries.length,
@@ -49,72 +56,20 @@ class TrashScreen extends StatelessWidget {
     final vault = context.read<VaultController>();
     final count = vault.trashCount;
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.trashEmptyAction),
-        content: Text(l10n.trashEmptyConfirm(count)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(ctx).colorScheme.error,
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l10n.trashEmptyAction),
-          ),
-        ],
-      ),
+    final confirmed = await confirmDialog(
+      context,
+      title: l10n.trashEmptyAction,
+      content: Text(l10n.trashEmptyConfirm(count)),
+      confirmLabel: l10n.trashEmptyAction,
+      destructive: true,
     );
-    if (confirmed != true) return;
+    if (!confirmed) return;
     await vault.emptyTrash();
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(l10n.trashEmptied)),
       );
     }
-  }
-}
-
-/// État vide de la corbeille.
-class _EmptyTrash extends StatelessWidget {
-  const _EmptyTrash();
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final scheme = Theme.of(context).colorScheme;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.delete_outline,
-              size: 64,
-              color: scheme.outline,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              l10n.trashEmpty,
-              style: Theme.of(context).textTheme.bodyLarge,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              l10n.trashEmptyHint,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-      ),
-    );
   }
 }
 
@@ -189,27 +144,14 @@ class _TrashTile extends StatelessWidget {
     final vault = context.read<VaultController>();
     final title = entry.title.isNotEmpty ? entry.title : l10n.noTitle;
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.trashDeleteForever),
-        content: Text(l10n.trashDeleteForeverConfirm(title)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(ctx).colorScheme.error,
-            ),
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l10n.trashDeleteForever),
-          ),
-        ],
-      ),
+    final confirmed = await confirmDialog(
+      context,
+      title: l10n.trashDeleteForever,
+      content: Text(l10n.trashDeleteForeverConfirm(title)),
+      confirmLabel: l10n.trashDeleteForever,
+      destructive: true,
     );
-    if (confirmed != true) return;
+    if (!confirmed) return;
     await vault.deleteEntryPermanently(entry);
     if (context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(

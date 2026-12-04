@@ -11,6 +11,8 @@ import '../state/otp_entry.dart';
 import '../state/vault_controller.dart';
 import 'entry_detail_screen.dart';
 import 'entry_edit_screen.dart';
+import 'widgets/confirm_dialog.dart';
+import 'widgets/empty_state.dart';
 import 'widgets/entry_tile.dart';
 import 'widgets/entry_type_filter.dart';
 import 'widgets/qr_scanner_screen.dart';
@@ -158,24 +160,13 @@ class _VaultScreenState extends State<VaultScreen> {
     final count = _selected.length;
     if (count == 0) return;
     final l10n = AppLocalizations.of(context);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(l10n.deleteSelectedTitle),
-        content: Text(l10n.deleteSelectedMsg(count)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: Text(l10n.delete),
-          ),
-        ],
-      ),
+    final confirmed = await confirmDialog(
+      context,
+      title: l10n.deleteSelectedTitle,
+      content: Text(l10n.deleteSelectedMsg(count)),
+      confirmLabel: l10n.delete,
     );
-    if (confirmed != true || !mounted) return;
+    if (!confirmed || !mounted) return;
     final vault = context.read<VaultController>();
     if (!vault.isUnlocked) return;
     // On quitte le mode sélection immédiatement (mise à jour synchrone de
@@ -592,6 +583,8 @@ class _TagFilterDropdown extends StatelessWidget {
   }
 }
 
+/// État vide du coffre : « aucun résultat » pendant une recherche filtrée,
+/// message d'accueil sinon (voir [EmptyState]).
 class _EmptyState extends StatelessWidget {
   const _EmptyState({required this.isSearching});
 
@@ -600,34 +593,10 @@ class _EmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    final scheme = Theme.of(context).colorScheme;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              isSearching ? Icons.search_off : Icons.lock_open,
-              size: 64,
-              color: scheme.outline,
-            ),
-            const SizedBox(height: 16),
-            Text(
-              isSearching ? l10n.emptyNoResults : l10n.emptyVault,
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 8),
-            Text(
-              isSearching ? l10n.emptyNoResultsHint : l10n.emptyVaultHint,
-              style: Theme.of(
-                context,
-              ).textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
-      ),
+    return EmptyState(
+      icon: isSearching ? Icons.search_off : Icons.lock_open,
+      title: isSearching ? l10n.emptyNoResults : l10n.emptyVault,
+      hint: isSearching ? l10n.emptyNoResultsHint : l10n.emptyVaultHint,
     );
   }
 }

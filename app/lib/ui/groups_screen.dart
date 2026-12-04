@@ -10,6 +10,7 @@ import '../state/group_controller.dart';
 import '../sync/group_client.dart';
 import 'group_detail_screen.dart';
 import 'group_error_text.dart';
+import 'widgets/confirm_dialog.dart';
 import 'widgets/group_code_dialog.dart';
 import 'widgets/qr_scanner_screen.dart';
 
@@ -149,24 +150,13 @@ class _GroupsScreenState extends State<GroupsScreen> {
     final l10n = AppLocalizations.of(context);
     final groups = context.read<GroupController>();
     final messenger = ScaffoldMessenger.of(context);
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l10n.groupLeave),
-        content: Text(l10n.groupLeaveConfirm),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: Text(l10n.groupLeave),
-          ),
-        ],
-      ),
+    final confirmed = await confirmDialog(
+      context,
+      title: l10n.groupLeave,
+      content: Text(l10n.groupLeaveConfirm),
+      confirmLabel: l10n.groupLeave,
     );
-    if (confirmed != true) return;
+    if (!confirmed) return;
     try {
       await groups.leave(group.id);
       _redraw();
