@@ -26,6 +26,14 @@ class VaultController extends ChangeNotifier {
   VaultError? _error;
   bool _busy = false;
 
+  /// Sauvegarde différée en cours (voir [scheduleSave]).
+  Timer? _saveTimer;
+
+  /// Regroupement des mutations rapprochées (favori, tag) : une seule écriture
+  /// et un seul push pour une rafale de clics, au lieu d'une sauvegarde
+  /// complète (~0,3–0,6 s sur un gros coffre) par clic.
+  static const Duration saveDebounce = Duration(milliseconds: 400);
+
   /// Mot de passe maître retenu **en mémoire** pendant la session déverrouillée
   /// (effacé par [lock]). Sert uniquement à recharger le coffre après un pull
   /// de synchro (fichier remplacé sur le disque) sans reverrouiller l'app.
@@ -448,8 +456,13 @@ class VaultController extends ChangeNotifier {
   }
 
   /// Verrouille le coffre et efface la clé KDF en mémoire.
+  ///
+  /// Une sauvegarde encore différée ([scheduleSave]) ou des objets modifiés ne
+  /// doivent pas être perdus par le verrouillage (auto-lock, verrou manuel) :
+  /// le blob est écrit **avant** que la clé ne soit effacée.
   void lock() {
-    _vault?.lock();
+    final vault = _vault;
+    if (vault != null) _flushBeforeLock(vault);
     _vault = null;
     _masterPassword = null;
     _searchQuery = '';
@@ -458,13 +471,45 @@ class VaultController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Écrit une dernière fois le coffre qui va être verrouillé.
+  ///
+  /// [lock] est synchrone (appelé par l'auto-lock et par l'UI) : l'écriture ne
+  /// peut pas être attendue, mais elle doit précéder l'effacement de la clé KDF
+  /// — d'où le `unawaited` + verrouillage en fin de chaîne.
+  void _flushBeforeLock(UnlockedVault vault) {
+    _saveTimer?.cancel();
+    _saveTimer = null;
+    if (!vault.isDirty) {
+      vault.lock();
+      return;
+    }
+    unawaited(
+      _writeVault(vault)
+          .then((bytes) => onSaved?.call(bytes))
+          .catchError((Object e) {
+            _error = VaultError(VaultErrorKind.saveFailed, detail: '$e');
+            notifyListeners();
+          })
+          .whenComplete(vault.lock),
+    );
+  }
+
   /// Sauvegarde le coffre sur le disque (zéro KDF) et pousse le blob vers le
   /// serveur de sync (si connecté).
-  Future<void> save() async {
+  ///
+  /// Ne fait rien si le coffre n'a pas changé : la sérialisation + le
+  /// chiffrement du KDBX4 (~0,6 s pour 250 Ko) et l'envoi du blob entier
+  /// n'ont aucun intérêt quand rien n'a bougé (verrouillage, pull de synchro,
+  /// `save()` défensif dans l'UI). [force] écrit même sans modification.
+  Future<void> save({bool force = false}) async {
     if (!isUnlocked) return;
+    final vault = _vault!;
+    _saveTimer?.cancel();
+    _saveTimer = null;
+    if (!force && !vault.isDirty) return;
     _setBusy(true);
     try {
-      final bytes = await _writeVault(_vault!);
+      final bytes = await _writeVault(vault);
       await onSaved?.call(bytes);
       notifyListeners();
     } on Exception catch (e) {
@@ -473,6 +518,35 @@ class VaultController extends ChangeNotifier {
     } finally {
       _setBusy(false);
     }
+  }
+
+  /// Programme une sauvegarde dans [saveDebounce] (voir [save]).
+  ///
+  /// Pour les mutations « légères » d'un objet déjà ouvert (favori, tag) :
+  /// cliquer trois fois sur l'étoile ne doit produire qu'une écriture. Le
+  /// contenu est modifié tout de suite en mémoire (`notifyListeners`), seule
+  /// l'écriture attend ; [lock] et [save] la vident.
+  void scheduleSave() {
+    if (!isUnlocked) return;
+    _saveTimer?.cancel();
+    _saveTimer = Timer(saveDebounce, () {
+      _saveTimer = null;
+      unawaited(save());
+    });
+  }
+
+  @override
+  void dispose() {
+    _saveTimer?.cancel();
+    _saveTimer = null;
+    // Rien ne viendra plus vider la sauvegarde différée : on l'écrit.
+    final vault = _vault;
+    if (vault != null && vault.isDirty) {
+      unawaited(
+        _writeVault(vault).catchError((Object _) => Uint8List(0)),
+      );
+    }
+    super.dispose();
   }
 
   /// Change le mot de passe maître du coffre.
@@ -486,7 +560,10 @@ class VaultController extends ChangeNotifier {
     try {
       await _requireVault().changePassword(newPassword);
       _masterPassword = newPassword;
-      await save();
+      // `force` : le changement porte sur les identifiants/en-têtes du coffre,
+      // pas sur ses objets — le dirty check ne le verrait pas et le fichier
+      // resterait chiffré avec l'ancien mot de passe.
+      await save(force: true);
     } on Exception catch (e) {
       _error = VaultError(VaultErrorKind.changePasswordFailed, detail: '$e');
       notifyListeners();
@@ -581,7 +658,7 @@ class VaultController extends ChangeNotifier {
     if (current.contains(tag)) return;
     _invalidateCaches();
     entry.tags = [...current, tag].join(', ');
-    await save();
+    scheduleSave();
     notifyListeners();
   }
 
@@ -589,7 +666,7 @@ class VaultController extends ChangeNotifier {
   Future<void> toggleFavorite(Entry entry) async {
     _invalidateCaches();
     entry.isFavorite = !entry.isFavorite;
-    await save();
+    scheduleSave();
     notifyListeners();
   }
 

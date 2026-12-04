@@ -314,6 +314,12 @@ void main() {
 
     // … et l'entrée personnelle porte le tag de provenance.
     expect(entry.tags, contains('partagé:Family'));
+
+    // Le tag est écrit par une sauvegarde différée (400 ms,
+    // `VaultController.scheduleSave`) : on la vide ici, sinon flutter_test
+    // échoue en fin de test sur un timer encore en attente.
+    await tester.runAsync(() => vault.save());
+    await tester.pump();
   });
 
   testWidgets('GroupsScreen — rejoindre avec un code', (tester) async {
