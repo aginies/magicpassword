@@ -122,7 +122,33 @@ app/
 │       ├── theme.dart                 # light / dark themes
 │       └── widgets/                   # EntryTile, EntryTypeFilterButton, …
 └── test/                          # widget / unit tests (vault, sync, import…)
+
+linux/
+├── icons/                         # launcher icons, 16…256 px (scripts/gen-linux-icons.py)
+├── runner/resources/icon.png      # window icon, loaded at startup from the bundle
+└── com.magicpassword.magicpassword.desktop
 ```
+
+## Icons
+
+Three different icons play three different roles — a missing one is visible in
+a different place:
+
+| File | Where it shows up |
+|---|---|
+| `icon.png` (repo root) | source of everything below, plus `flutter_launcher_icons` (Android adaptive, Windows, macOS) |
+| `linux/runner/resources/icon.png` | **window icon** (title bar, taskbar); read next to the executable, so it travels with the bundle |
+| `linux/icons/<size>x<size>.png` | **launcher icon** (applications menu, dock), installed into an icon theme |
+
+Regenerate the launcher icons after changing `icon.png`:
+
+```sh
+python3 scripts/gen-linux-icons.py   # needs ImageMagick
+```
+
+Installing the launcher icon (menu + dock) is a system-side step — the
+applications menu looks icons up **by name** in `XDG_DATA_DIRS`, not next to
+the binary. `INSTALL.md` → *App (Android, Linux, Windows)* has the commands.
 
 ## Build and test
 

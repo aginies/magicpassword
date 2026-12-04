@@ -133,7 +133,33 @@ app/
 │       ├── theme.dart                 # thèmes clair / sombre
 │       └── widgets/                   # EntryTile, bouton filtre par type, …
 └── test/                          # tests widget / unit (coffre, sync, import…)
+
+linux/
+├── icons/                         # icônes du lanceur, 16…256 px (scripts/gen-linux-icons.py)
+├── runner/resources/icon.png      # icône de fenêtre, chargée au démarrage depuis le bundle
+└── com.magicpassword.magicpassword.desktop
 ```
+
+## Icônes
+
+Trois icônes, trois rôles — l'absence de l'une se voit à un endroit différent :
+
+| Fichier | Où elle apparaît |
+|---|---|
+| `icon.png` (racine du dépôt) | source de tout ce qui suit, plus `flutter_launcher_icons` (adaptative Android, Windows, macOS) |
+| `linux/runner/resources/icon.png` | **icône de fenêtre** (barre de titre, barre des tâches) ; lue à côté de l'exécutable, donc embarquée dans le bundle |
+| `linux/icons/<taille>x<taille>.png` | **icône du lanceur** (menu des applications, dock), installée dans un thème d'icônes |
+
+Régénérer les icônes du lanceur après avoir modifié `icon.png` :
+
+```sh
+python3 scripts/gen-linux-icons.py   # nécessite ImageMagick
+```
+
+Installer l'icône du lanceur (menu + dock) est une étape côté système : le menu
+des applications cherche l'icône **par nom** dans `XDG_DATA_DIRS`, pas à côté de
+l'exécutable. Les commandes sont dans `INSTALL.fr.md` → *App (Android, Linux,
+Windows)*.
 
 ## Build et test
 

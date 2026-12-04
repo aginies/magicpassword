@@ -107,6 +107,31 @@ Dans l'app (*Réglages → compte de sync*), saisir l'URL du serveur
 
 - **Linux** : `app/build/linux/x64/release/bundle/magicpassword` — un bundle
   déplaçable, copier tout le dossier `bundle/` où l'on veut et le lancer.
+  L'icône de **fenêtre** est embarquée (`bundle/resources/icon.png`) et chargée
+  au démarrage : l'app en a une dès qu'elle est lancée depuis le bundle.
+  L'icône du **menu / du dock** (« Afficher les applications », dash de GNOME)
+  exige en plus le `.desktop` et les icônes installés sous un préfixe que le
+  bureau parcourt réellement (`/usr`, ou un répertoire dans `XDG_DATA_DIRS`).
+  `flutter build linux` produit déjà cette arborescence —
+  `bundle/share/icons/hicolor/…` et `bundle/share/applications/…` — il la place
+  simplement dans le répertoire de build. Installation une fois, bundle dans
+  `/opt/magicpassword` :
+
+  ```sh
+  sudo mkdir -p /opt/magicpassword
+  sudo cp -r app/build/linux/x64/release/bundle/. /opt/magicpassword/
+  sudo cp -r app/build/linux/x64/release/bundle/share/. /usr/share/
+  sudo gtk4-update-icon-cache -q -f -t /usr/share/icons/hicolor
+  sudo update-desktop-database /usr/share/applications
+  # L'app apparaît alors au menu et se lance de partout :
+  sudo ln -sf /opt/magicpassword/magicpassword /usr/local/bin/magicpassword
+  ```
+
+  `app/linux/CMakeLists.txt` installe la même arborescence ; `cmake --install`
+  avec `CMAKE_INSTALL_PREFIX=/usr` fait tout d'un coup si tu préfères.
+
+  Sans l'une ni l'autre, l'app fonctionne et garde son icône de fenêtre — elle
+  n'a tout simplement aucune tuile au menu des applications.
 - **Android** :
   - `app/build/app/outputs/flutter-apk/app-release.apk` — installation directe
     (`adb install` ou copie sur le téléphone) ;

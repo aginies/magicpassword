@@ -104,6 +104,30 @@ In the app (*Settings → sync account*), enter the server URL
 
 - **Linux**: `app/build/linux/x64/release/bundle/magicpassword` — a
   relocatable bundle, copy the whole `bundle/` directory anywhere and run it.
+  The window icon is bundled (`bundle/resources/icon.png`) and picked up at
+  startup, so the app already has one when you run it from the bundle.
+  **Menu / dock icon** ("Show Applications", GNOME dash) needs the `.desktop`
+  file and the icons installed under a prefix the desktop actually searches
+  (`/usr`, or a directory listed in `XDG_DATA_DIRS`). `flutter build linux`
+  already produces that tree — `bundle/share/icons/hicolor/…` and
+  `bundle/share/applications/…` — it just writes it inside the build directory.
+  So install it once, with the bundle in `/opt/magicpassword`:
+
+  ```sh
+  sudo mkdir -p /opt/magicpassword
+  sudo cp -r app/build/linux/x64/release/bundle/. /opt/magicpassword/
+  sudo cp -r app/build/linux/x64/release/bundle/share/. /usr/share/
+  sudo gtk4-update-icon-cache -q -f -t /usr/share/icons/hicolor
+  sudo update-desktop-database /usr/share/applications
+  # Then it shows up in the menu and launches from anywhere:
+  sudo ln -sf /opt/magicpassword/magicpassword /usr/local/bin/magicpassword
+  ```
+
+  `app/linux/CMakeLists.txt` installs the same tree; `cmake --install` with
+  `CMAKE_INSTALL_PREFIX=/usr` does it in one shot if you prefer that route.
+
+  Without either, the app still runs and keeps its window icon — it just has no
+  tile in the applications menu.
 - **Android**:
   - `app/build/app/outputs/flutter-apk/app-release.apk` — direct install
     (`adb install` or copy to the phone);

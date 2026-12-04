@@ -131,11 +131,68 @@ if(NOT CMAKE_BUILD_TYPE MATCHES "Debug")
     COMPONENT Runtime)
 endif()
 
-# Application icon (window icon, .desktop) : copied next to the executable so
-# the runner can find resources/icon.png relative to the binary.
+# Application icon (window icon) : copied next to the executable so the runner
+# can find resources/icon.png relative to the binary — utile quand le bundle est
+# lancé tel quel (`./magicpassword`), où aucun thème d'icônes n'est encore
+# consulté. Le lanceur d'applications, lui, passe par les règles plus bas.
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/runner/resources/icon.png"
   DESTINATION "${CMAKE_INSTALL_PREFIX}/resources"
   COMPONENT Runtime)
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/com.magicpassword.magicpassword.desktop"
   DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)
+
+# ── Icônes du lanceur d'applications ────────────────────────────────────────
+# Un `.desktop` seul ne donne pas d'icône : GNOME Shell, les docks et
+# « Afficher les applications » cherchent l'icône **par nom** dans les thèmes
+# (`$XDG_DATA_DIRS/icons/<thème>/apps/…`, repli `hicolor`). L'ancien
+# `Icon=resources/icon.png` n'était résolu que par rapport au `.desktop`, donc
+# uniquement quand celui-ci était à côté de l'exécutable — d'où l'absence
+# d'icône après simple décompression du bundle.
+#
+# Le `.desktop` est en plus installé dans `applications/` : c'est le répertoire
+# que le lanceur parcourt réellement.
+#
+# Ces deux installations visent un préfixe **système** (`/usr`, `/opt/…`) :
+# `flutter build linux` écrit dans `build/`, que personne n'installe. D'où le
+# passage par `make install` :
+#
+#     cmake -DCMAKE_INSTALL_PREFIX=/opt/magicpassword -B build-install …
+#     cmake --install build-install
+#
+# Désactivable si l'on ne veut que le bundle relocatable (cas du tarball de
+# Release, qui garde le `.desktop` à côté de l'exécutable).
+option(FLUTTER_INSTALL_ICON "Installer .desktop + icônes hicolor (make install)" ON)
+if(FLUTTER_INSTALL_ICON)
+  include(GNUInstallDirs)
+  # `icons/hicolor/<NxN>/apps/<nom>.png` : un fichier par taille, nom == valeur
+  # de `Icon=` dans le `.desktop` (voir le fichier à la racine de ce répertoire).
+  foreach(_icon_size 16 22 24 32 48 64 128 256)
+    install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/icons/${_icon_size}x${_icon_size}.png"
+      DESTINATION "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_DATADIR}/icons/hicolor/${_icon_size}x${_icon_size}/apps"
+      RENAME "${APPLICATION_ID}.png"
+      COMPONENT Runtime)
+  endforeach()
+  # Repli « scalable » : une seule image sert toutes les tailles, pour les
+  # thèmes qui ne déclinent pas 16…256 px (et les écrans HiDPI).
+  install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/icons/256x256.png"
+    DESTINATION "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps"
+    RENAME "${APPLICATION_ID}.svg"
+    COMPONENT Runtime)
+  install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/com.magicpassword.magicpassword.desktop"
+    DESTINATION "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_DATADIR}/applications"
+    COMPONENT Runtime)
+  # Cache du thème : sans `icon-theme.cache`, un thème qui n'a pas été touché
+  # depuis peut ignorer l'icône qu'on vient d'y poser.
+  install(CODE "
+    set(_hicolor \"\${CMAKE_INSTALL_PREFIX}/\${CMAKE_INSTALL_DATADIR}/icons/hicolor\")
+    find_program(_GTK_ICON_CACHE gtk4-update-icon-cache)
+    if(NOT _GTK_ICON_CACHE)
+      find_program(_GTK_ICON_CACHE gtk-update-icon-cache)
+    endif()
+    if(_GTK_ICON_CACHE)
+      execute_process(COMMAND \${_GTK_ICON_CACHE} -q -f -t \${_hicolor}
+        OUTPUT_QUIET ERROR_QUIET)
+    endif()
+    " COMPONENT Runtime)
+endif()
