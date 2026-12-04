@@ -35,9 +35,9 @@ Firefox chargé dans Chrome n'aurait aucun background, `background.scripts` y
 - **Background** (service worker) : seul à ouvrir le coffre et à détenir les
   entrées déchiffrées. Elles vivent dans `chrome.storage.session` (mémoire,
   purgée à la fermeture du navigateur) avec un **auto-lock après 5 min**
-  d'inactivité utilisateur, appliqué par une alarme `vault-lock` (survit aux
-  arrêts du service worker ; l'activité passive d'une page ne le reporte
-  jamais). Le mot de passe maître n'est **jamais persisté**. Le coffre déchiffré
+  d'inactivité utilisateur (réglable de 1 min à 24 h), appliqué par une alarme
+  `vault-lock` (survit aux arrêts du service worker ; l'activité passive d'une
+  page ne le reporte jamais). Le mot de passe maître n'est **jamais persisté**. Le coffre déchiffré
   est aussi gardé **en mémoire** du service worker : `storage.session` reste la
   source de vérité (il survit à la suspension du worker), mais chaque lecture y
   coûtait une IPC et un clone de toutes les entrées — seules les transitions

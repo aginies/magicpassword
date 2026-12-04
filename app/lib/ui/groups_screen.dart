@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/app_localizations.dart';
+import '../lock/user_activity.dart';
 import 'mono_font.dart';
 import '../platform/camera.dart';
 import '../state/group_controller.dart';
@@ -351,7 +352,10 @@ class _CreateGroupDialogState extends State<_CreateGroupDialog> {
             autofocus: true,
             textCapitalization: TextCapitalization.sentences,
             decoration: InputDecoration(labelText: l10n.groupNameLabel),
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) {
+              UserActivity.ping();
+              setState(() {});
+            },
             onSubmitted: (_) {
               if (name.isNotEmpty) Navigator.pop(context, name);
             },
@@ -467,6 +471,7 @@ class _JoinGroupDialogState extends State<_JoinGroupDialog> {
               errorText: _invalid ? l10n.groupCodeInvalid : null,
             ),
             onChanged: (value) {
+              UserActivity.ping();
               setState(() => _invalid = value.trim().isNotEmpty &&
                   !_isGroupCode(value.trim()));
             },

@@ -85,7 +85,7 @@
     "message": "En ligne : le coffre est récupéré sur le serveur (lecture seule). Le mot de passe serveur est demandé à la première connexion de la session, puis le jeton est conservé."
   },
   "autoLock": {
-    "message": "Auto-verrouillage (minutes)"
+    "message": "Auto-verrouillage"
   },
   "configTitle": {
     "message": "Configuration"
@@ -107,6 +107,21 @@
   },
   "autoLock5": {
     "message": "5 minutes"
+  },
+  "autoLock10": {
+    "message": "10 minutes"
+  },
+  "autoLock30": {
+    "message": "30 minutes"
+  },
+  "autoLock60": {
+    "message": "1 heure"
+  },
+  "autoLock720": {
+    "message": "12 heures"
+  },
+  "autoLock1440": {
+    "message": "24 heures"
   },
   "errorChooseFile": {
     "message": "Choisissez d’abord le fichier du coffre."

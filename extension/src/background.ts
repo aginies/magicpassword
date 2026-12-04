@@ -49,8 +49,16 @@ import type { Runtime } from 'webextension-polyfill';
 
 /** Durée d'inactivité avant verrouillage automatique (défaut, en minutes). */
 const DEFAULT_AUTO_LOCK_MIN = 5;
-/** Plafond de l'auto-lock (réglable de 1 à 5 min). */
-const AUTO_LOCK_MIN_MAX = 5;
+/**
+ * Durées d'auto-lock proposées (minutes), alignées sur les `<option>` de
+ * `welcome.html` : de la minute au jour.
+ *
+ * C'est une liste fermée, pas un intervalle : une valeur arbitraire venue de
+ * `storage.local` (écriture par une autre version, réglage bricolé) est
+ * ignorée au profit du défaut. Sans cela, un « 0 » ou un « 100000 » stocké
+ * allongerait la session déverrouillée hors de tout contrôle.
+ */
+const AUTO_LOCK_CHOICES: readonly number[] = [1, 2, 3, 4, 5, 10, 30, 60, 720, 1440];
 const VAULT_KEY = 'vault';
 /**
  * Timestamp d'activité du coffre, dans une clé **séparée**.
@@ -74,7 +82,7 @@ const PENDING_FILL_TTL_MS = 10_000;
 // ─── Réglages non sensibles (storage.local) ─────────────────────────────────
 /** Clé `storage.local` de la source du coffre ('local' | 'online'). */
 const VAULT_SOURCE_KEY = 'vaultSource';
-/** Clé `storage.local` de l'auto-lock en minutes (1–5). */
+/** Clé `storage.local` de l'auto-lock en minutes (voir [AUTO_LOCK_CHOICES]). */
 const AUTO_LOCK_KEY = 'autoLockMinutes';
 /** Clé `storage.local` de l'URL du serveur (mode online). */
 const SERVER_URL_KEY = 'serverUrl';
@@ -173,7 +181,7 @@ interface StoredVault {
 }
 
 /**
- * Durée d'inactivité avant verrouillage (ms), lue des réglages (1–5 min).
+ * Durée d'inactivité avant verrouillage (ms), lue des réglages (1 min → 24 h).
  *
  * Non bloquant : un échec de lecture retombe sur le défaut (5 min).
  */
@@ -184,7 +192,7 @@ async function getLockMs(): Promise<number> {
       number | undefined
     >;
     const min = stored[AUTO_LOCK_KEY];
-    if (typeof min === 'number' && min >= 1 && min <= AUTO_LOCK_MIN_MAX) {
+    if (typeof min === 'number' && AUTO_LOCK_CHOICES.includes(min)) {
       return min * 60_000;
     }
   } catch {
@@ -306,14 +314,12 @@ async function getSettings(): Promise<ExtensionSettings> {
     SERVER_URL_KEY,
     EMAIL_KEY,
   ])) as Record<string, unknown>;
+  const storedLock = stored[AUTO_LOCK_KEY];
   settingsCache = {
     vaultSource: stored[VAULT_SOURCE_KEY] === 'online' ? 'online' : 'local',
     autoLockMinutes:
-      typeof stored[AUTO_LOCK_KEY] === 'number'
-        ? Math.min(
-            Math.max(Math.round(stored[AUTO_LOCK_KEY] as number), 1),
-            AUTO_LOCK_MIN_MAX,
-          )
+      typeof storedLock === 'number' && AUTO_LOCK_CHOICES.includes(storedLock)
+        ? storedLock
         : DEFAULT_AUTO_LOCK_MIN,
     serverUrl:
       typeof stored[SERVER_URL_KEY] === 'string'
@@ -329,8 +335,10 @@ async function setSettings(partial: Partial<ExtensionSettings>): Promise<void> {
   const updates: Record<string, unknown> = {};
   if (partial.vaultSource !== undefined) updates[VAULT_SOURCE_KEY] = partial.vaultSource;
   if (partial.autoLockMinutes !== undefined) {
-    const min = Math.min(Math.max(Math.round(partial.autoLockMinutes), 1), AUTO_LOCK_MIN_MAX);
-    updates[AUTO_LOCK_KEY] = min;
+    // Hors liste (page modifiée, message forgé) : on retombe sur le défaut
+    // plutôt que d'inventer une durée.
+    const min = Math.round(partial.autoLockMinutes);
+    updates[AUTO_LOCK_KEY] = AUTO_LOCK_CHOICES.includes(min) ? min : DEFAULT_AUTO_LOCK_MIN;
   }
   if (partial.serverUrl !== undefined) updates[SERVER_URL_KEY] = partial.serverUrl.trim();
   if (partial.email !== undefined) updates[EMAIL_KEY] = partial.email.trim();

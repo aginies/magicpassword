@@ -137,7 +137,7 @@ export interface GetSettingsMsg {
 export interface SetSettingsMsg {
   type: 'SET_SETTINGS';
   vaultSource?: VaultSource;
-  /** Durée d'inactivité avant verrouillage (1–5 min). */
+  /** Durée d'inactivité avant verrouillage, en minutes (1 min → 24 h). */
   autoLockMinutes?: number;
   serverUrl?: string;
   email?: string;

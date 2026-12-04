@@ -3,6 +3,7 @@ import 'package:magicpassword_core/magicpassword_core.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/app_localizations.dart';
+import '../lock/user_activity.dart';
 import '../state/vault_controller.dart';
 import 'csv_import.dart';
 
@@ -322,6 +323,7 @@ class _ImportScreenState extends State<ImportScreen> {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
           child: TextField(
+            onChanged: (_) => UserActivity.ping(),
             controller: _groupCtrl,
             decoration: InputDecoration(
               labelText: l10n.importTargetGroup,

@@ -5,6 +5,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/app_localizations.dart';
+import '../lock/user_activity.dart';
 import '../platform/biometric_backend.dart';
 import '../platform/biometric_factory.dart';
 import '../state/group_controller.dart';
@@ -260,6 +261,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 const SizedBox(height: 12),
                 TextField(
+                  onChanged: (_) => UserActivity.ping(),
                   controller: ctrl,
                   obscureText: obscure,
                   autofocus: true,
@@ -319,6 +321,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 TextField(
+                  onChanged: (_) => UserActivity.ping(),
                   controller: newCtrl,
                   decoration: InputDecoration(labelText: l10n.newPassword),
                   obscureText: true,
@@ -326,6 +329,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 const SizedBox(height: 8),
                 TextField(
+                  onChanged: (_) => UserActivity.ping(),
                   controller: confirmCtrl,
                   decoration: InputDecoration(
                     labelText: l10n.confirmNewPassword,
@@ -465,6 +469,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 const SizedBox(height: 12),
                 TextField(
+                  onChanged: (_) => UserActivity.ping(),
                   controller: currentCtrl,
                   decoration:
                       InputDecoration(labelText: l10n.syncCurrentPassword),
@@ -474,6 +479,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 const SizedBox(height: 8),
                 TextField(
+                  onChanged: (_) => UserActivity.ping(),
                   controller: newCtrl,
                   decoration:
                       InputDecoration(labelText: l10n.newPassword),
@@ -482,6 +488,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 const SizedBox(height: 8),
                 TextField(
+                  onChanged: (_) => UserActivity.ping(),
                   controller: confirmCtrl,
                   decoration:
                       InputDecoration(labelText: l10n.confirmNewPassword),
@@ -1151,7 +1158,10 @@ class _ConnectDialogState extends State<_ConnectDialog> {
             TextField(
               controller: _urlCtrl,
               enabled: !_busy,
-              onChanged: _scheduleCheck,
+              onChanged: (v) {
+                UserActivity.ping();
+                _scheduleCheck(v);
+              },
               decoration: InputDecoration(
                 labelText: 'https://…',
                 hintText: 'https://sync.example.com',
@@ -1163,12 +1173,14 @@ class _ConnectDialogState extends State<_ConnectDialog> {
             ),
             const SizedBox(height: 8),
             TextField(
+              onChanged: (_) => UserActivity.ping(),
               controller: _emailCtrl,
               enabled: !_busy,
               decoration: InputDecoration(labelText: l10n.syncEmail),
             ),
             const SizedBox(height: 8),
             TextField(
+              onChanged: (_) => UserActivity.ping(),
               controller: _pwCtrl,
               enabled: !_busy,
               decoration: InputDecoration(labelText: l10n.syncPassword),
@@ -1188,6 +1200,7 @@ class _ConnectDialogState extends State<_ConnectDialog> {
             if (_isRegister) ...[
               const SizedBox(height: 8),
               TextField(
+                onChanged: (_) => UserActivity.ping(),
                 controller: _regTokenCtrl,
                 enabled: !_busy,
                 decoration: InputDecoration(
