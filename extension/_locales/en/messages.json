@@ -83,7 +83,7 @@
     "message": "Online: the vault is fetched from the server (read-only). The server password is asked at the first connection of the session, then the token is kept."
   },
   "autoLock": {
-    "message": "Auto-lock (minutes)"
+    "message": "Auto-lock"
   },
   "configTitle": {
     "message": "Settings"
@@ -105,6 +105,21 @@
   },
   "autoLock5": {
     "message": "5 minutes"
+  },
+  "autoLock10": {
+    "message": "10 minutes"
+  },
+  "autoLock30": {
+    "message": "30 minutes"
+  },
+  "autoLock60": {
+    "message": "1 hour"
+  },
+  "autoLock720": {
+    "message": "12 hours"
+  },
+  "autoLock1440": {
+    "message": "24 hours"
   },
   "errorChooseFile": {
     "message": "Choose the vault file first."

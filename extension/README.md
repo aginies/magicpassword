@@ -33,9 +33,9 @@ ignored there).
 
 - **Background** (service worker): the only place that opens the vault and holds
   the decrypted entries. They live in `chrome.storage.session` (memory, purged
-  when the browser closes) with a **5 min auto-lock** after user inactivity,
-  enforced by a `vault-lock` alarm (survives service-worker restarts; passive
-  page activity never extends it). The master password is **never persisted**.
+  when the browser closes) with a **5 min auto-lock** after user inactivity
+  (configurable, 1 min to 24 h), enforced by a `vault-lock` alarm (survives
+  service-worker restarts; passive page activity never extends it). The master password is **never persisted**.
   The decrypted vault is also kept **in the worker's memory**: `storage.session`
   remains the source of truth (it survives worker suspension), but every read
   cost an IPC round-trip plus a clone of all entries — only transitions (open,

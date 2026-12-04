@@ -83,7 +83,7 @@
     "message": "Online: Der Tresor wird vom Server abgerufen (nur Lesezugriff). Das Server-Passwort wird bei der ersten Verbindung der Sitzung abgefragt, dann wird das Token aufbewahrt."
   },
   "autoLock": {
-    "message": "Auto-Sperre (Minuten)"
+    "message": "Auto-Sperre"
   },
   "configTitle": {
     "message": "Einstellungen"
@@ -105,6 +105,21 @@
   },
   "autoLock5": {
     "message": "5 Minuten"
+  },
+  "autoLock10": {
+    "message": "10 Minuten"
+  },
+  "autoLock30": {
+    "message": "30 Minuten"
+  },
+  "autoLock60": {
+    "message": "1 Stunde"
+  },
+  "autoLock720": {
+    "message": "12 Stunden"
+  },
+  "autoLock1440": {
+    "message": "24 Stunden"
   },
   "errorChooseFile": {
     "message": "Wählen Sie zuerst die Tresor-Datei."
