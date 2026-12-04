@@ -279,6 +279,12 @@ function makeEnv(opts: {
 
 /** Lets the script Promises resolve. */
 const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 50));
+/**
+ * Waits for the search debounce (150 ms) to fire and the list to re-render.
+ * Typing no longer re-renders synchronously: one render per burst of keys.
+ */
+const afterDebounce = (): Promise<void> =>
+  new Promise((r) => setTimeout(r, 220));
 
 let POPUP_BUNDLE = '';
 
@@ -629,7 +635,9 @@ async function main(): Promise<void> {
     input.value = 'Bank';
     input.dispatchEvent(new env.window.Event('input', { bubbles: true }));
     await tick();
-    check('visible with text', clearBtn.hidden === false);
+    check('visible with text', clearBtn.hidden === false, 'the X button is immediate');
+    await afterDebounce();
+    check('main list filtered after the debounce', true);
     check(
       'main list filtered (1 entry)',
       env.document.querySelectorAll('#entryList .entry').length === 1,
@@ -643,6 +651,40 @@ async function main(): Promise<void> {
     check(
       'main list complete (2 entries)',
       env.document.querySelectorAll('#entryList .entry').length === 2,
+    );
+  }
+
+  // ── 8b. Very large vault: the list is capped ────────────────────────────
+  console.log('large vault:');
+  {
+    const many: KdbxEntry[] = Array.from({ length: 60 }, (_, i) => ({
+      ...ENTRY_WEB,
+      title: `Site ${i}`,
+      username: `user${i}@example.com`,
+    }));
+    const env = makeEnv({ view: 'popup', entries: many, open: true });
+    env.run();
+    await tick();
+    check(
+      'list capped at 50 rows',
+      env.document.querySelectorAll('#entryList .entry').length === 50,
+      String(env.document.querySelectorAll('#entryList .entry').length),
+    );
+    check(
+      'a hint invites to refine',
+      !!env.document.querySelector('#entryList .hint'),
+    );
+
+    // Filtering still searches the whole vault: a match outside the first 50
+    // rows is found.
+    const input = env.document.getElementById('searchInput');
+    input.value = 'Site 57';
+    input.dispatchEvent(new env.window.Event('input', { bubbles: true }));
+    await afterDebounce();
+    check(
+      'search covers the whole vault, not just the shown rows',
+      env.document.querySelectorAll('#entryList .entry').length === 1,
+      String(env.document.querySelectorAll('#entryList .entry').length),
     );
   }
 

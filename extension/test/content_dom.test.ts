@@ -1100,6 +1100,44 @@ async function main(): Promise<void> {
     );
   }
 
+  // ── 15b. Nested shadow roots (component inside a component) ─────────────
+  console.log('form inside nested shadow roots:');
+  {
+    const INNER_FORM = `<form>
+      <input type="text" name="username" autocomplete="username">
+      <input type="password" name="password">
+    </form>`;
+    const env = makeEnv({
+      html: '<!DOCTYPE html><html><body><x-outer></x-outer></body></html>',
+      pageUrl: 'https://bank.example/login',
+      entries: [ENTRY],
+      autofill: true,
+      before(document) {
+        const outer = document.querySelector('x-outer');
+        const outerRoot = outer.attachShadow({ mode: 'open' });
+        const inner = document.createElement('x-inner');
+        outerRoot.appendChild(inner);
+        inner.attachShadow({ mode: 'open' }).innerHTML = INNER_FORM;
+      },
+    });
+    env.run();
+    await tick();
+    const innerRoot = env.document
+      .querySelector('x-outer')
+      .shadowRoot.querySelector('x-inner').shadowRoot;
+    check('badge mounted', !!env.document.querySelector('mp-autofill-host'));
+    check(
+      'nested: password filled',
+      innerRoot.querySelector('input[name=password]').value === 's3cr3t!',
+      innerRoot.querySelector('input[name=password]').value,
+    );
+    check(
+      'nested: username filled',
+      innerRoot.querySelector('input[name=username]').value === 'me@example.com',
+      innerRoot.querySelector('input[name=username]').value,
+    );
+  }
+
   // ── 16. Password masked by CSS (`type=text` + -webkit-text-security) ────
   console.log('password masked by CSS:');
   {

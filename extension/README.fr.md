@@ -37,7 +37,11 @@ Firefox chargé dans Chrome n'aurait aucun background, `background.scripts` y
   purgée à la fermeture du navigateur) avec un **auto-lock après 5 min**
   d'inactivité utilisateur, appliqué par une alarme `vault-lock` (survit aux
   arrêts du service worker ; l'activité passive d'une page ne le reporte
-  jamais). Le mot de passe maître n'est **jamais persisté**.
+  jamais). Le mot de passe maître n'est **jamais persisté**. Le coffre déchiffré
+  est aussi gardé **en mémoire** du service worker : `storage.session` reste la
+  source de vérité (il survit à la suspension du worker), mais chaque lecture y
+  coûtait une IPC et un clone de toutes les entrées — seules les transitions
+  (ouverture, verrouillage, activité) y écrivent désormais.
   `GET_ENTRIES` venu d'un content script est **filtré sur l'URL de la frame
   émettrice** (`sender.url`) : une page ne reçoit passivement que ses propres
   entrées ; la liste complète exige une action explicite (`GET_ALL_ENTRIES` :
@@ -103,7 +107,16 @@ ci-dessous.
 - **Shadow DOM** : la détection traverse les **shadow roots ouverts**, donc un
   formulaire de connexion en web component (hors de portée de
   `document.querySelectorAll`) est trouvé, et chaque racine découverte reçoit son
-  propre `MutationObserver`.
+  propre `MutationObserver`. La liste des racines connues est maintenue à part :
+  un rafraîchissement interroge `document.querySelectorAll('input')` puis chaque
+  racine nativement — pas de parcours manuel du DOM à chaque mutation, donc un
+  thread de page rendu à l'utilisateur (un formulaire apparaissant dans un web
+  component est vu en 150 ms, et un rendu dont le formulaire n'a pas changé
+  s'arrête sans toucher au DOM).
+- **Popup** : la liste est plafonnée à 50 lignes (au-delà, « affinez la
+  recherche » — le filtrage, lui, porte sur tout le coffre) et la recherche est
+  décalée de 150 ms : sur un coffre de plusieurs milliers d'entrées, on ne
+  reconstruit plus toutes les lignes à chaque frappe.
 - **Panneau** : d'abord les entrées dont l'URL correspond à la page
   (`matchesUrl()` : même hôte, plus le préfixe de chemin si l'entrée a un
   chemin ; une entrée `https` ne correspond jamais à une page `http` — pas de

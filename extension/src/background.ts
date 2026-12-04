@@ -52,6 +52,14 @@ const DEFAULT_AUTO_LOCK_MIN = 5;
 /** Plafond de l'auto-lock (réglable de 1 à 5 min). */
 const AUTO_LOCK_MIN_MAX = 5;
 const VAULT_KEY = 'vault';
+/**
+ * Timestamp d'activité du coffre, dans une clé **séparée**.
+ *
+ * `touchVault` est appelé à chaque action utilisateur ; réécrire l'objet
+ * `vault` complet (toutes les entrées) à chaque fois coûtait un
+ * structured-clone de plusieurs centaines de Ko. La date seule est un nombre.
+ */
+const VAULT_ACTIVITY_KEY = 'vaultActivity';
 /** Alarme de verrouillage dur (purge même sans aucune requête). */
 const LOCK_ALARM = 'vault-lock';
 /** Alarme d'effacement du presse-papiers après copie d'un secret. */
@@ -192,17 +200,53 @@ async function scheduleVaultLock(): Promise<void> {
   await browser.alarms.create(LOCK_ALARM, { delayInMinutes: ms / 60_000 });
 }
 
+/**
+ * Copie mémoire du coffre déchiffré (`null` = pas lu / verrouillé).
+ *
+ * `storage.session` reste la source de vérité — il survit à la suspension du
+ * service worker (MV3), la mémoire non. Mais chaque lecture y coûte une IPC
+ * **et** un structured-clone de toutes les entrées : sur le chemin chaud
+ * (badge → `GET_ENTRIES` → panneau), c'est le poste le plus lourd d'un gros
+ * coffre. L'objet est donc gardé en mémoire et n'est réécrit qu'aux
+ * transitions ; [storeVault] et [clearVault] sont les seuls écrivains.
+ */
+let vaultCache: StoredVault | null = null;
+
+/** Écrit le coffre (mémoire + `storage.session`). */
+async function storeVault(vault: StoredVault): Promise<void> {
+  vaultCache = vault;
+  await browser.storage.session.set({
+    [VAULT_KEY]: vault,
+    [VAULT_ACTIVITY_KEY]: vault.lastActivity,
+  });
+}
+
+/** Efface le coffre (mémoire + `storage.session`). */
+async function clearVault(): Promise<void> {
+  vaultCache = null;
+  await browser.storage.session.remove([VAULT_KEY, VAULT_ACTIVITY_KEY]);
+}
+
 /** Lit le coffre stocké ; verrouille s'il est périmé (auto-lock). */
 async function getVault(): Promise<StoredVault | null> {
-  const stored = (await browser.storage.session.get(VAULT_KEY)) as Record<
-    string,
-    StoredVault | undefined
-  >;
-  const vault = stored[VAULT_KEY];
+  let vault = vaultCache;
+  if (!vault) {
+    // Chemin froid (service worker réveillé) : la session fait foi.
+    const stored = (await browser.storage.session.get([
+      VAULT_KEY,
+      VAULT_ACTIVITY_KEY,
+    ])) as Record<string, unknown>;
+    vault = (stored[VAULT_KEY] as StoredVault | undefined) ?? null;
+    const activity = stored[VAULT_ACTIVITY_KEY];
+    if (vault && typeof activity === 'number' && activity > vault.lastActivity) {
+      vault.lastActivity = activity;
+    }
+    vaultCache = vault;
+  }
   if (!vault) return null;
   const lockMs = await getLockMs();
   if (Date.now() - vault.lastActivity > lockMs) {
-    await browser.storage.session.remove(VAULT_KEY);
+    await clearVault();
     await browser.alarms.clear(LOCK_ALARM);
     return null;
   }
@@ -219,7 +263,9 @@ async function getVault(): Promise<StoredVault | null> {
  */
 async function touchVault(vault: StoredVault): Promise<void> {
   vault.lastActivity = Date.now();
-  await browser.storage.session.set({ [VAULT_KEY]: vault });
+  vaultCache = vault;
+  // Seule la date est réécrite : inutile de re-sérialiser toutes les entrées.
+  await browser.storage.session.set({ [VAULT_ACTIVITY_KEY]: vault.lastActivity });
   await scheduleVaultLock();
 }
 
@@ -251,14 +297,17 @@ interface ExtensionSettings {
  * Lit les réglages (`storage.local`) avec leurs valeurs par défaut : source
  * `local`, auto-lock 5 min, serveur/email vides.
  */
+let settingsCache: ExtensionSettings | null = null;
+
 async function getSettings(): Promise<ExtensionSettings> {
+  if (settingsCache) return settingsCache;
   const stored = (await browser.storage.local.get([
     VAULT_SOURCE_KEY,
     AUTO_LOCK_KEY,
     SERVER_URL_KEY,
     EMAIL_KEY,
   ])) as Record<string, unknown>;
-  return {
+  settingsCache = {
     vaultSource: stored[VAULT_SOURCE_KEY] === 'online' ? 'online' : 'local',
     autoLockMinutes:
       typeof stored[AUTO_LOCK_KEY] === 'number'
@@ -273,6 +322,7 @@ async function getSettings(): Promise<ExtensionSettings> {
         : '',
     email: typeof stored[EMAIL_KEY] === 'string' ? (stored[EMAIL_KEY] as string) : '',
   };
+  return settingsCache;
 }
 
 /** Écrit les réglages fournis (les autres sont laissés tels quels). */
@@ -286,6 +336,9 @@ async function setSettings(partial: Partial<ExtensionSettings>): Promise<void> {
   if (partial.serverUrl !== undefined) updates[SERVER_URL_KEY] = partial.serverUrl.trim();
   if (partial.email !== undefined) updates[EMAIL_KEY] = partial.email.trim();
   if (Object.keys(updates).length) await browser.storage.local.set(updates);
+  // Le cache mémoire ne doit jamais masquer une écriture : on l'invalide (le
+  // service worker va relire `storage.local`, seule source de vérité).
+  settingsCache = null;
 }
 
 // ─── Synchronisation (serveur en ligne, lecture seule) ─────────────────────
@@ -398,13 +451,11 @@ async function syncUnlock(
   const { innerKdbx, kdfKey } = await openEnvelope(bytes, masterPassword);
   const parsed = await parseKdbx(innerKdbx, kdfKey);
   const now = Date.now();
-  await browser.storage.session.set({
-    [VAULT_KEY]: {
-      name: parsed.name,
-      entries: parsed.entries,
-      openedAt: now,
-      lastActivity: now,
-    } satisfies StoredVault,
+  await storeVault({
+    name: parsed.name,
+    entries: parsed.entries,
+    openedAt: now,
+    lastActivity: now,
   });
   await scheduleVaultLock();
   return { name: parsed.name, count: parsed.entries.length };
@@ -437,7 +488,7 @@ browser.runtime.onInstalled.addListener(
  */
 browser.alarms.onAlarm.addListener((alarm: { name: string }): void => {
   if (alarm.name === LOCK_ALARM) {
-    void browser.storage.session.remove(VAULT_KEY);
+    void clearVault();
   } else if (alarm.name === CLIPBOARD_ALARM) {
     void clearClipboard();
   }
@@ -671,13 +722,11 @@ browser.runtime.onMessage.addListener(
             const { innerKdbx, kdfKey } = await openEnvelope(bytes, msg.password);
             const parsed = await parseKdbx(innerKdbx, kdfKey);
             const now = Date.now();
-            await browser.storage.session.set({
-              [VAULT_KEY]: {
-                name: parsed.name,
-                entries: parsed.entries,
-                openedAt: now,
-                lastActivity: now,
-              } satisfies StoredVault,
+            await storeVault({
+              name: parsed.name,
+              entries: parsed.entries,
+              openedAt: now,
+              lastActivity: now,
             });
             await scheduleVaultLock();
             return {
@@ -797,8 +846,8 @@ browser.runtime.onMessage.addListener(
             // blob caché partent. Le jeton persisté « rester connecté »
             // survit : il ne donne aucun accès au contenu (le mot de passe
             // maître reste requis) et expire côté serveur.
+            await clearVault();
             await browser.storage.session.remove([
-              VAULT_KEY,
               SYNC_TOKEN_KEY,
               LAST_BLOB_KEY,
             ]);

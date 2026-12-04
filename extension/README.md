@@ -36,6 +36,10 @@ ignored there).
   when the browser closes) with a **5 min auto-lock** after user inactivity,
   enforced by a `vault-lock` alarm (survives service-worker restarts; passive
   page activity never extends it). The master password is **never persisted**.
+  The decrypted vault is also kept **in the worker's memory**: `storage.session`
+  remains the source of truth (it survives worker suspension), but every read
+  cost an IPC round-trip plus a clone of all entries — only transitions (open,
+  lock, activity) write to it now.
   `GET_ENTRIES` from a content script is **filtered on the sender frame's URL**
   (`sender.url`): a page only ever receives its own entries passively; the full
   list requires an explicit user action (`GET_ALL_ENTRIES`: “show all entries”
@@ -97,7 +101,15 @@ below.
   either — the existing password would fail there.
 - **Shadow DOM**: detection walks **open shadow roots**, so a login form built as
   a web component (no `document.querySelectorAll` reach) is found, and each
-  discovered root gets its own `MutationObserver`.
+  discovered root gets its own `MutationObserver`. The set of known roots is
+  kept aside: a refresh queries `document.querySelectorAll('input')` then each
+  root natively — no hand-written DOM walk per mutation, so the page thread
+  stays with the user (a form appearing in a web component is seen in 150 ms,
+  and a refresh whose form did not change calls no DOM API at all).
+- **Popup**: the list is capped at 50 rows (beyond that, “refine your search” —
+  filtering itself covers the whole vault) and the search is debounced by
+  150 ms: on a vault of several thousand entries, all rows are no longer rebuilt
+  on every keystroke.
 - **Panel**: entries whose URL matches the page first (`matchesUrl()`: same
   hostname, plus path prefix when the entry has a path; an `https` entry never
   matches an `http` page — no password over plaintext), the rest behind a

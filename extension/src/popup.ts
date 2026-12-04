@@ -129,6 +129,15 @@ let email = '';
 /** Clé `storage.local` du remplissage automatique (lue aussi par `content.ts`). */
 const AUTOFILL_KEY = 'autofillOnLoad';
 
+/**
+ * Nombre maximal de lignes rendues dans la liste principale du popup.
+ *
+ * Le popup s'ouvre sur **tout** le coffre : 2000 entrées = 2000 `<li>` et leurs
+ * boutons, à chaque frappe. Au-delà du plafond, on invite à affiner — le
+ * filtrage, lui, reste complet (le total cherché ne change pas).
+ */
+const MAX_ROWS = 50;
+
 // ─── Utilitaires base64 ──────────────────────────────────────────────────────
 
 function bytesToB64(bytes: Uint8Array): string {
@@ -163,10 +172,23 @@ function renderEntries(): void {
   // peut apparaître deux fois (liste principale + section Favoris).
   totpCodeEls = [];
 
-  // Liste principale : toutes les entrées, filtrées par la recherche.
+  // Liste principale : les entrées filtrées, plafonnées. Un coffre de plusieurs
+  // milliers d'entrées reconstruisait autant de lignes DOM à chaque frappe ;
+  // au-delà de [MAX_ROWS], on invite à affiner (la recherche, elle, porte sur
+  // tout le coffre).
   entryList.innerHTML = '';
-  for (const entry of filtered) {
+  const shown = filtered.slice(0, MAX_ROWS);
+  for (const entry of shown) {
     entryList.appendChild(makeEntryLi(entry));
+  }
+  if (filtered.length > shown.length) {
+    const li = document.createElement('li');
+    li.className = 'hint';
+    li.textContent = t(
+      'moreResults',
+      'Affinez la recherche pour voir les autres entrées.',
+    );
+    entryList.appendChild(li);
   }
   if (filtered.length === 0) {
     const li = document.createElement('li');
@@ -187,8 +209,13 @@ function renderEntries(): void {
   favSection.hidden = favorites.length === 0;
 
   // (Re)démarre le rafraîchissement des codes 2FA (une passe, sans reconstruire).
-  paintTotpCodes();
-  startTotpTicker();
+  // Rien à peindre pour un coffre sans OTP : on ne lance ni la passe ni le timer.
+  if (totpCodeEls.length > 0) {
+    paintTotpCodes();
+    startTotpTicker();
+  } else {
+    stopTotpTicker();
+  }
 }
 
 /**
@@ -765,14 +792,40 @@ lockBtn.addEventListener('click', async () => {
   }
   showLocked();
 });
+/**
+ * Debounce de la recherche (150 ms, comme le rafraîchissement du badge in-page).
+ *
+ * `renderEntries` jette et reconstruit toutes les lignes : le faire par frappe
+ * rendait la saisie saccadée sur un gros coffre, pour un résultat intermédiaire
+ * que personne n'a le temps de lire.
+ */
+let searchTimer: number | null = null;
+
+function renderEntriesSoon(): void {
+  if (searchTimer !== null) window.clearTimeout(searchTimer);
+  searchTimer = window.setTimeout(() => {
+    searchTimer = null;
+    renderEntries();
+  }, 150);
+}
+
+/** Rend immédiatement (effacement de la recherche : action explicite). */
+function renderEntriesNow(): void {
+  if (searchTimer !== null) {
+    window.clearTimeout(searchTimer);
+    searchTimer = null;
+  }
+  renderEntries();
+}
+
 searchInput.addEventListener('input', () => {
   updateSearchClear();
-  renderEntries();
+  renderEntriesSoon();
 });
 searchClearBtn.addEventListener('click', () => {
   searchInput.value = '';
   updateSearchClear();
-  renderEntries();
+  renderEntriesNow();
   searchInput.focus();
 });
 generateBtn.addEventListener('click', async () => {

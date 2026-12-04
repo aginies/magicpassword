@@ -151,6 +151,9 @@
   "emptyVault": {
     "message": "Empty vault."
   },
+  "moreResults": {
+    "message": "Refine your search to see the other entries."
+  },
   "untitledEntry": {
     "message": "(untitled)"
   },

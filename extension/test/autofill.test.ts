@@ -351,6 +351,27 @@ const wiring: Array<[boolean, string, string]> = [
     'background.ts does not schedule the clipboard wipe',
   ],
   [
+    /let vaultCache: StoredVault \| null = null/.test(background) &&
+      /async function storeVault/.test(background) &&
+      /async function clearVault/.test(background),
+    'background: decrypted vault cached in memory (storage.session = cold path)',
+    'background.ts re-reads (and re-clones) the whole vault on every message',
+  ],
+  [
+    // `touchVault` runs on every user action: rewriting the whole vault object
+    // there cloned every entry. Only the activity timestamp is persisted.
+    /async function touchVault[\s\S]{0,400}VAULT_ACTIVITY_KEY/.test(background) &&
+      !/async function touchVault[\s\S]{0,400}\[VAULT_KEY\]: vault/.test(background),
+    'background: activity touch only rewrites a timestamp',
+    'touchVault rewrites the whole vault on every user action',
+  ],
+  [
+    /if \(settingsCache\) return settingsCache/.test(background) &&
+      /settingsCache = null/.test(background),
+    'background: settings memoized, invalidated on write',
+    'getSettings re-reads storage.local on every message (and setSettings keeps a stale cache)',
+  ],
+  [
     // The popup only persists the autofill setting (a boolean) in storage.local:
     // never a password nor a file (the "Remember" checkbox is gone, the session
     // token lives in storage.session, managed by the background).
