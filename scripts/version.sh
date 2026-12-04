@@ -9,7 +9,8 @@
 # Composants et fichiers portant la version :
 #   app        app/pubspec.yaml            + app/lib/app_version.dart
 #   server     server/pubspec.yaml         + server/lib/src/version.dart
-#   core       core/pubspec.yaml
+#   core       core/pubspec.yaml           + app/pubspec.lock (verrou de la
+#              dépendance de chemin sur core : il porte la version de core)
 #   extension  extension/manifest.json     + extension/package.json
 #              + extension/package-lock.json (entrées racine)
 #
@@ -69,7 +70,10 @@ files_of() {
   case "$1" in
     app)       printf '%s\n' app/pubspec.yaml app/lib/app_version.dart ;;
     server)    printf '%s\n' server/pubspec.yaml server/lib/src/version.dart ;;
-    core)      printf '%s\n' core/pubspec.yaml ;;
+    # Le verrou de l'app enregistre la version *résolue* de la dépendance de
+    # chemin sur core : c'est la version de core qu'il doit porter, donc il
+    # suit core — pas app (un `bump --only app` ne le touche pas).
+    core)      printf '%s\n' core/pubspec.yaml app/pubspec.lock ;;
     extension) printf '%s\n' extension/manifest.json extension/package.json \
                               extension/package-lock.json ;;
     *) die "composant inconnu : $1" ;;
@@ -99,6 +103,14 @@ read_version() {
       perl -ne 'print $1 and exit if /const String k\w+Version = \x27([0-9]+\.[0-9]+\.[0-9]+)\x27/' "$file" ;;
     *.json)
       perl -ne 'print $1 and exit if /^\s*"version":\s*"([0-9]+\.[0-9]+\.[0-9]+)"/' "$file" ;;
+    *.lock)
+      # 124 paquets listent leur version : seule celle de l'entrée
+      # `magicpassword_core` nous intéresse, d'où le suivi de l'entrée courante.
+      LOCK_PKG=magicpassword_core perl -ne '
+        if (/^  (\S+):$/) { $cur = $1 }
+        elsif (defined $cur && $cur eq $ENV{LOCK_PKG}
+               && /^    version: "([0-9]+\.[0-9]+\.[0-9]+)"/) { print $1; exit }
+      ' "$file" ;;
   esac
 }
 
@@ -142,6 +154,15 @@ write_version() {
     *.json)
       OLD="$old" NEW="$new" perl -pi -e \
         's/^(\s*"version":\s*")\Q$ENV{OLD}\E(")/$1$ENV{NEW}$2/' "$file" ;;
+    *.lock)
+      # Même garde que pour package-lock.json : 124 paquets portent une version
+      # dans ce fichier, on ne remplace que celle de `magicpassword_core`.
+      OLD="$old" NEW="$new" LOCK_PKG=magicpassword_core perl -pi -e '
+        if (/^  (\S+):$/) { $cur = $1; $hit = 0 }
+        elsif (defined $cur && $cur eq $ENV{LOCK_PKG} && !$hit) {
+          $hit = 1 if s/^(    version: ")\Q$ENV{OLD}\E(")/$1$ENV{NEW}$2/;
+        }
+      ' "$file" ;;
     *)
       die "format non géré : $file" ;;
   esac
@@ -154,6 +175,7 @@ assert_written() {
     *.yaml)        grep -Eq "^version: ${new}[[:space:]]*$" "$file" ;;
     *version.dart) grep -Eq "const String k[A-Za-z]+Version = '${new}'" "$file" ;;
     *.json)        grep -Fq "\"version\": \"${new}\"" "$file" ;;
+    *.lock)        [ "$(read_version "$file")" = "$new" ] ;;
     *)             return 1 ;;
   esac || die "écriture non appliquée dans $file (attendu $new)"
 }
