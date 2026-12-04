@@ -11,9 +11,10 @@
 # Usage:
 #   ./build.sh                  # the app on both platforms
 #   ./build.sh all              # EVERYTHING: app + server + extension
-#   ./build.sh linux            # one target: linux | android | server |
-#                               #   extension | chrome | firefox |
+#   ./build.sh linux            # one target: linux | android | android-aab |
+#                               #   server | extension | chrome | firefox |
 #                               #   extension-source | deploy
+#   ./build.sh android-aab      # release AAB (Play Store) only
 #   ./build.sh linux android    # several targets
 #   ./build.sh extension        # extension: dist/<navigateur> + Chrome .zip + Firefox .xpi + sources
 #   ./build.sh chrome           # Chrome package only   → dist-artifacts/…-chrome.zip
@@ -139,7 +140,7 @@ if [ "${1:-}" = "needed" ]; then
   n_note "runtime only (unlock with a fingerprint): fprintd + a Secret Service such as gnome-keyring"
 
   # --- Android --------------------------------------------------------------
-  n_sec "android — release APK + AAB (and deploy over adb)"
+  n_sec "android — release APK (and deploy over adb)"
   if command -v java >/dev/null 2>&1; then
     jv="$(java -version 2>&1 | awk 'NR==1' | sed -E 's/.*"([0-9]+).*/\1/')"
     if n_ge "${jv}" "${MIN_JAVA}"; then
@@ -253,9 +254,10 @@ fi
 # Target validation.
 for t in "${targets[@]}"; do
   case "${t}" in
-    linux|android|server|extension|chrome|firefox|extension-source|deploy) : ;;
+    linux|android|android-aab|server|extension|chrome|firefox|extension-source|deploy)
+      : ;;
     *)
-      echo "error: unknown target \"$t\" (values: linux android server extension chrome firefox extension-source deploy all)" >&2
+      echo "error: unknown target \"$t\" (values: linux android android-aab server extension chrome firefox extension-source deploy all)" >&2
       exit 2
       ;;
   esac
@@ -337,7 +339,7 @@ pick_device() {
 need_app=0
 for t in "${targets[@]}"; do
   case "${t}" in
-    linux|android|deploy) need_app=1 ;;
+    linux|android|android-aab|deploy) need_app=1 ;;
   esac
 done
 
@@ -383,6 +385,13 @@ build_linux() {
 # ---------------------------------------------------------------------------
 # Android build
 # ---------------------------------------------------------------------------
+# `android` produit l'APK (installation directe, `deploy`), `android-aab` le
+# bundle AAB du Play Store. L'AAB n'est construit qu'à la demande : il n'a pas
+# sa place dans une Release GitHub (voir `.github/workflows/dart.yml`), il
+# exige une signature de store, et sa construction coûte plusieurs minutes
+# Gradle à chaque `./build.sh` sans argument. Vérifier la signature de l'APK
+# plutôt que sa présence : Flutter recopie aussi un APK **non signé** sous ce
+# nom.
 build_android() {
   require java "java not found (JDK required for the Android build)"
   if [ -z "${ANDROID_HOME:-}" ] && [ -z "${ANDROID_SDK_ROOT:-}" ]; then
@@ -390,35 +399,45 @@ build_android() {
     return 1
   fi
 
-  log "ANDROID build (release: APK + AAB)"
-  # APK (direct install) + AAB (store).
-  #
-  # Le build release n'est signé que si `app/android/key.properties` existe (et
-  # pointe vers un keystore) : sans lui, Gradle produit des artefacts
-  # `*-unsigned.*`. On ne signe plus avec la clé debug (mot de passe public) —
-  # voir `app/android/key.properties.example`.
+  # `app/android/key.properties` (modèle : key.properties.example) pointe vers
+  # un keystore ; sans lui, Gradle produit des artefacts `*-unsigned.*`. On ne
+  # signe plus avec la clé debug (mot de passe public).
+  log "ANDROID build (release: APK)"
   flutter build apk --release
-  flutter build appbundle --release
   local apk="build/app/outputs/flutter-apk/app-release.apk"
-  local aab="build/app/outputs/bundle/release/app-release.aab"
-  if [ -f "${apk}" ] && [ -f "${aab}" ]; then
-    # Flutter recopie aussi un APK **non signé** sous ce nom : vérifier la
-    # signature elle-même, pas la présence du fichier.
-    local sdk apksigner
-    sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-    apksigner="$(ls "${sdk}"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)"
-    if [ -n "${apksigner}" ] && ! "${apksigner}" verify "${apk}" >/dev/null 2>&1; then
-      fail "android build: APK non signé — créer app/android/key.properties"
-      fail "  (modèle : app/android/key.properties.example, voir app/README.md#release-signing)"
-      return 1
-    fi
-    ok "android APK → ${APP_DIR}/${apk}"
-    ok "android AAB → ${APP_DIR}/${aab}"
-    built[android]="${APP_DIR}/${apk}"
-  else
-    fail "android build: artefacts not found"
+  if [ ! -f "${apk}" ]; then
+    fail "android build: ${apk} not found"
     return 1
   fi
+  local sdk apksigner
+  sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+  apksigner="$(ls "${sdk}"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)"
+  if [ -n "${apksigner}" ] && ! "${apksigner}" verify "${apk}" >/dev/null 2>&1; then
+    fail "android build: APK non signé — créer app/android/key.properties"
+    fail "  (modèle : app/android/key.properties.example, voir app/README.md#release-signing)"
+    return 1
+  fi
+  ok "android APK → ${APP_DIR}/${apk}"
+  built[android]="${APP_DIR}/${apk}"
+}
+
+# AAB du Play Store (`./build.sh android-aab`).
+build_android_aab() {
+  require java "java not found (JDK required for the Android build)"
+  if [ -z "${ANDROID_HOME:-}" ] && [ -z "${ANDROID_SDK_ROOT:-}" ]; then
+    fail "ANDROID_HOME / ANDROID_SDK_ROOT unset (Android SDK required)"
+    return 1
+  fi
+
+  log "ANDROID build (release: AAB, Play Store)"
+  flutter build appbundle --release
+  local aab="build/app/outputs/bundle/release/app-release.aab"
+  if [ ! -f "${aab}" ]; then
+    fail "android build: ${aab} not found"
+    return 1
+  fi
+  ok "android AAB → ${APP_DIR}/${aab}"
+  built[android-aab]="${APP_DIR}/${aab}"
 }
 
 # ---------------------------------------------------------------------------
@@ -592,6 +611,7 @@ for t in "${targets[@]}"; do
   case "${t}" in
     linux)            build_linux             || status=1 ;;
     android)          build_android           || status=1 ;;
+    android-aab)      build_android_aab       || status=1 ;;
     deploy)           build_deploy            || status=1 ;;
     server)           build_server            || status=1 ;;
     extension)        build_extension         || status=1 ;;

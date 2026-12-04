@@ -100,8 +100,9 @@ Dans l'app (*Réglages → compte de sync*), saisir l'URL du serveur
 
 ```sh
 ./build.sh linux    # bundle desktop
-./build.sh android  # APK + AAB release
-./build.sh          # les deux
+./build.sh android       # APK release
+./build.sh android-aab   # AAB pour le Play Store (à la demande)
+./build.sh               # les deux plateformes, APK seul
 ```
 
 - **Linux** : `app/build/linux/x64/release/bundle/magicpassword` — un bundle
@@ -109,7 +110,9 @@ Dans l'app (*Réglages → compte de sync*), saisir l'URL du serveur
 - **Android** :
   - `app/build/app/outputs/flutter-apk/app-release.apk` — installation directe
     (`adb install` ou copie sur le téléphone) ;
-  - `app/build/app/outputs/bundle/release/app-release.aab` — pour le store.
+  - `app/build/app/outputs/bundle/release/app-release.aab` — pour le store,
+    construit à la demande avec `./build.sh android-aab` (pas par le build par
+    défaut : il exige une signature de store et coûte quelques minutes Gradle).
 - **Windows** : `magicpassword-<tag>-windows-x64.zip` depuis la Release GitHub.
   Le décompresser où l'on veut et lancer `magicpassword.exe` ; pas d'installeur,
   rien à installer avant. Pour le construire soi-même :

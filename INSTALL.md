@@ -97,8 +97,9 @@ In the app (*Settings → sync account*), enter the server URL
 
 ```sh
 ./build.sh linux    # desktop bundle
-./build.sh android  # release APK + AAB
-./build.sh          # both
+./build.sh android       # release APK
+./build.sh android-aab   # AAB for the Play Store (on demand)
+./build.sh               # both platforms, APK only
 ```
 
 - **Linux**: `app/build/linux/x64/release/bundle/magicpassword` — a
@@ -106,7 +107,9 @@ In the app (*Settings → sync account*), enter the server URL
 - **Android**:
   - `app/build/app/outputs/flutter-apk/app-release.apk` — direct install
     (`adb install` or copy to the phone);
-  - `app/build/app/outputs/bundle/release/app-release.aab` — for the store.
+  - `app/build/app/outputs/bundle/release/app-release.aab` — for the store,
+    built on demand with `./build.sh android-aab` (not by the default build:
+    it needs a store signing config and costs a few Gradle minutes).
 - **Windows**: `magicpassword-<tag>-windows-x64.zip` from the GitHub Release.
   Unzip it anywhere and run `magicpassword.exe`; no installer, and nothing to
   install first. To build it yourself, run `flutter build windows --release` in
