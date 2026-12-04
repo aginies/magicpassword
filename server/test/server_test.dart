@@ -5,94 +5,69 @@ import 'package:pointycastle/key_derivators/api.dart';
 import 'package:shelf/shelf.dart';
 import 'package:test/test.dart';
 
+import 'support/harness.dart';
+
 /// Sync server tests (E2E: the server only stores encrypted data). The shelf
 /// handler is called directly (no socket).
 void main() {
-  late Db db;
-  late SyncServer server;
+  final h = Harness();
 
-  setUp(() {
-    db = Db.open(':memory:');
-    server = SyncServer(db);
-  });
-
-  Future<Response> call(String method, String path,
-      {Map<String, dynamic>? body, String? token}) async {
-    final headers = <String, Object>{'content-type': 'application/json'};
-    if (token != null) headers['authorization'] = 'Bearer $token';
-    final request = Request(
-      method,
-      Uri.parse('http://localhost/$path'),
-      headers: headers,
-      body: body == null ? null : jsonEncode(body),
-    );
-    return server.handler(request);
-  }
-
-  Future<Map<String, dynamic>> json(Response r) async =>
-      jsonDecode(await r.readAsString()) as Map<String, dynamic>;
-
-  Future<String> register(String email, String password) async {
-    final r = await call('POST', 'api/register',
-        body: {'email': email, 'password': password});
-    final body = await json(r);
-    expect(r.statusCode, 200, reason: body.toString());
-    return body['token'] as String;
-  }
+  setUp(h.start);
+  tearDown(h.close);
 
   test('register → token', () async {
-    final token = await register('a@b.com', 'secret123');
+    final token = await h.register('a@b.com', 'secret123');
     expect(token, isNotEmpty);
   });
 
   test('register duplicate email → 409', () async {
-    await register('a@b.com', 'secret123');
+    await h.register('a@b.com', 'secret123');
     final r =
-        await call('POST', 'api/register', body: {'email': 'a@b.com', 'password': 'secret123'});
+        await h.call('POST', 'api/register', body: {'email': 'a@b.com', 'password': 'secret123'});
     expect(r.statusCode, 409);
   });
 
   test('register missing fields → 400', () async {
-    final r = await call('POST', 'api/register', body: {'email': 'a@b.com'});
+    final r = await h.call('POST', 'api/register', body: {'email': 'a@b.com'});
     expect(r.statusCode, 400);
   });
 
   test('register: email or password too long → 400', () async {
     expect(
-        (await call('POST', 'api/register',
+        (await h.call('POST', 'api/register',
             body: {'email': 'a@${'b' * 300}.com', 'password': 'secret123'}))
             .statusCode,
         400);
     expect(
-        (await call('POST', 'api/register',
+        (await h.call('POST', 'api/register',
             body: {'email': 'a@b.com', 'password': 'x' * 300}))
             .statusCode,
         400);
     // The bounds themselves pass.
     expect(
-        (await call('POST', 'api/register',
+        (await h.call('POST', 'api/register',
             body: {'email': 'a@${'b' * 247}.com', 'password': 'x' * 256}))
             .statusCode,
         200);
   });
 
   test('login: email or password too long → 400', () async {
-    await register('a@b.com', 'secret123');
+    await h.register('a@b.com', 'secret123');
     expect(
-        (await call('POST', 'api/login',
+        (await h.call('POST', 'api/login',
             body: {'email': 'a@${'b' * 300}.com', 'password': 's'}))
             .statusCode,
         400);
     expect(
-        (await call('POST', 'api/login',
+        (await h.call('POST', 'api/login',
             body: {'email': 'a@b.com', 'password': 'x' * 300}))
             .statusCode,
         400);
   });
 
   test('vault: checksum too long → 400', () async {
-    final token = await register('a@b.com', 'secret123');
-    final r = await call('PUT', 'api/vault', token: token, body: {
+    final token = await h.register('a@b.com', 'secret123');
+    final r = await h.call('PUT', 'api/vault', token: token, body: {
       'blob': base64.encode([1]),
       'version': 1,
       'timestamp': 1000,
@@ -103,14 +78,14 @@ void main() {
 
   test('registration open by default (no token configured)', () async {
     expect(
-        (await call('POST', 'api/register',
+        (await h.call('POST', 'api/register',
             body: {'email': 'a@b.com', 'password': 'secret123'}))
             .statusCode,
         200);
   });
 
   test('registration token: missing/wrong → 403, correct → 200', () async {
-    final guarded = SyncServer(db, null, const Duration(hours: 24), null, 'let-me-in');
+    final guarded = SyncServer(h.db, null, const Duration(hours: 24), null, 'let-me-in');
 
     Future<Response> reg(Map<String, dynamic> body) async => guarded.handler(
         Request(
@@ -150,60 +125,60 @@ void main() {
 
   test('sessions: capped per user, the oldest are purged',
       () async {
-    await register('a@b.com', 'secret123');
+    await h.register('a@b.com', 'secret123');
     final tokens = <String>[];
     for (var i = 0; i < Db.maxSessionsPerUser + 3; i++) {
       // Spaced out so that created_at is strictly increasing (the purge order
       // relies on it).
       if (i > 0) await Future<void>.delayed(const Duration(milliseconds: 2));
-      final r = await call('POST', 'api/login',
+      final r = await h.call('POST', 'api/login',
           body: {'email': 'a@b.com', 'password': 'secret123'});
       expect(r.statusCode, 200);
-      tokens.add((await json(r))['token'] as String);
+      tokens.add((await h.json(r))['token'] as String);
     }
     // The 3 oldest sessions are purged (401) — including the registration one,
     // the oldest of all.
     for (final old in tokens.take(3)) {
-      expect((await call('GET', 'api/vault', token: old)).statusCode, 401);
+      expect((await h.call('GET', 'api/vault', token: old)).statusCode, 401);
     }
     // The [maxSessionsPerUser] most recent ones stay valid (404 = authenticated,
     // no vault yet).
     for (final fresh in tokens.skip(3)) {
-      expect((await call('GET', 'api/vault', token: fresh)).statusCode, 404);
+      expect((await h.call('GET', 'api/vault', token: fresh)).statusCode, 404);
     }
   });
 
   test('login correct → token', () async {
-    await register('a@b.com', 'secret123');
+    await h.register('a@b.com', 'secret123');
     final r =
-        await call('POST', 'api/login', body: {'email': 'a@b.com', 'password': 'secret123'});
+        await h.call('POST', 'api/login', body: {'email': 'a@b.com', 'password': 'secret123'});
     expect(r.statusCode, 200);
-    expect((await json(r))['token'], isNotEmpty);
+    expect((await h.json(r))['token'], isNotEmpty);
   });
 
   test('login wrong password → 401', () async {
-    await register('a@b.com', 'secret123');
+    await h.register('a@b.com', 'secret123');
     final r =
-        await call('POST', 'api/login', body: {'email': 'a@b.com', 'password': 'wrong'});
+        await h.call('POST', 'api/login', body: {'email': 'a@b.com', 'password': 'wrong'});
     expect(r.statusCode, 401);
   });
 
   test('vault: 404 → put → get round-trip', () async {
-    final token = await register('a@b.com', 'secret123');
+    final token = await h.register('a@b.com', 'secret123');
     // No vault yet.
-    var r = await call('GET', 'api/vault', token: token);
+    var r = await h.call('GET', 'api/vault', token: token);
     expect(r.statusCode, 404);
     // Push (the client timestamp is ignored: the server assigns its own).
     final blob = base64.encode([1, 2, 3, 4]);
     final before = DateTime.now().millisecondsSinceEpoch;
-    r = await call('PUT', 'api/vault', token: token,
+    r = await h.call('PUT', 'api/vault', token: token,
         body: {'blob': blob, 'version': 1, 'timestamp': 1000, 'checksum': 'abc'});
     expect(r.statusCode, 200);
-    expect((await json(r))['stored'], true);
+    expect((await h.json(r))['stored'], true);
     // Pull.
-    r = await call('GET', 'api/vault', token: token);
+    r = await h.call('GET', 'api/vault', token: token);
     expect(r.statusCode, 200);
-    final v = await json(r);
+    final v = await h.json(r);
     expect(base64Decode(v['blob'] as String), [1, 2, 3, 4]);
     expect(v['version'], 1);
     expect(v['timestamp'], greaterThanOrEqualTo(before),
@@ -214,33 +189,33 @@ void main() {
   test(
       'vault: push with an OLD client timestamp is accepted (server clock is the only clock)',
       () async {
-    final token = await register('a@b.com', 'secret123');
-    await call('PUT', 'api/vault', token: token,
+    final token = await h.register('a@b.com', 'secret123');
+    await h.call('PUT', 'api/vault', token: token,
         body: {'blob': base64.encode([1]), 'version': 1, 'timestamp': 2000, 'checksum': 'a'});
     // A device whose clock is BEHIND the stored timestamp (set by another
     // device with a correct clock) pushes: previously rejected with 409, and
     // the app silently dropped the change — a deletion on a lagging phone
     // never reached the server. Now: accepted, server-assigned timestamp.
-    final r = await call('PUT', 'api/vault', token: token,
+    final r = await h.call('PUT', 'api/vault', token: token,
         body: {'blob': base64.encode([9]), 'version': 2, 'timestamp': 1000, 'checksum': 'b'});
     expect(r.statusCode, 200);
-    final v = await json(r);
+    final v = await h.json(r);
     expect(v['stored'], true);
     expect(v['timestamp'], greaterThan(2000),
         reason: 'monotonic, independent of the client clock');
     // The last push wins.
-    final pulled = await json(await call('GET', 'api/vault', token: token));
+    final pulled = await h.json(await h.call('GET', 'api/vault', token: token));
     expect(base64Decode(pulled['blob'] as String), [9]);
   });
 
   test('vault: timestamps are strictly increasing (monotonic) across pushes',
       () async {
-    final token = await register('a@b.com', 'secret123');
+    final token = await h.register('a@b.com', 'secret123');
     var previous = 0;
     for (var i = 0; i < 5; i++) {
-      final r = await call('PUT', 'api/vault', token: token,
+      final r = await h.call('PUT', 'api/vault', token: token,
           body: {'blob': base64.encode([i]), 'version': i + 1, 'timestamp': 1000, 'checksum': 'c'});
-      final ts = (await json(r))['timestamp'] as int;
+      final ts = (await h.json(r))['timestamp'] as int;
       expect(ts, greaterThan(previous),
           reason: 'even for rapid pushes the server timestamp must advance');
       previous = ts;
@@ -248,27 +223,27 @@ void main() {
   });
 
   test('vault: newer timestamp stored', () async {
-    final token = await register('a@b.com', 'secret123');
-    await call('PUT', 'api/vault', token: token,
+    final token = await h.register('a@b.com', 'secret123');
+    await h.call('PUT', 'api/vault', token: token,
         body: {'blob': base64.encode([1]), 'version': 1, 'timestamp': 1000, 'checksum': 'a'});
-    final r = await call('PUT', 'api/vault', token: token,
+    final r = await h.call('PUT', 'api/vault', token: token,
         body: {'blob': base64.encode([2]), 'version': 2, 'timestamp': 2000, 'checksum': 'b'});
     expect(r.statusCode, 200);
-    expect((await json(r))['stored'], true);
+    expect((await h.json(r))['stored'], true);
   });
 
   test('vault: meta returns version/timestamp/checksum/size, no blob', () async {
-    final token = await register('a@b.com', 'secret123');
-    var r = await call('GET', 'api/vault/meta', token: token);
+    final token = await h.register('a@b.com', 'secret123');
+    var r = await h.call('GET', 'api/vault/meta', token: token);
     expect(r.statusCode, 404, reason: 'no vault yet');
 
     final blob = base64.encode([1, 2, 3, 4]);
-    await call('PUT', 'api/vault', token: token,
+    await h.call('PUT', 'api/vault', token: token,
         body: {'blob': blob, 'version': 7, 'timestamp': 1234, 'checksum': 'abc'});
 
-    r = await call('GET', 'api/vault/meta', token: token);
+    r = await h.call('GET', 'api/vault/meta', token: token);
     expect(r.statusCode, 200);
-    final meta = await json(r);
+    final meta = await h.json(r);
     expect(meta['version'], 7);
     expect(meta['timestamp'], greaterThan(0),
         reason: 'server-assigned, not the client\'s 1234');
@@ -279,100 +254,100 @@ void main() {
   });
 
   test('vault: meta requires a valid session (401)', () async {
-    expect((await call('GET', 'api/vault/meta')).statusCode, 401);
-    expect((await call('GET', 'api/vault/meta', token: 'nope')).statusCode, 401);
+    expect((await h.call('GET', 'api/vault/meta')).statusCode, 401);
+    expect((await h.call('GET', 'api/vault/meta', token: 'nope')).statusCode, 401);
   });
 
   test('vault: invalid base64 blob → 400', () async {
-    final token = await register('a@b.com', 'secret123');
-    final r = await call('PUT', 'api/vault', token: token,
+    final token = await h.register('a@b.com', 'secret123');
+    final r = await h.call('PUT', 'api/vault', token: token,
         body: {'blob': '!!!', 'version': 1, 'timestamp': 1000, 'checksum': 'a'});
     expect(r.statusCode, 400);
   });
 
   test('vault: far-future or negative client timestamp is ignored (not trusted)',
       () async {
-    final token = await register('a@b.com', 'secret123');
+    final token = await h.register('a@b.com', 'secret123');
     final futureTs =
         DateTime.now().millisecondsSinceEpoch + const Duration(hours: 1).inMilliseconds;
     final now = DateTime.now().millisecondsSinceEpoch;
     // Previously → 400. Now the client clock is simply not trusted: the push
     // is accepted and the server assigns its own timestamp.
-    final r1 = await call('PUT', 'api/vault', token: token,
+    final r1 = await h.call('PUT', 'api/vault', token: token,
         body: {'blob': base64.encode([1]), 'version': 1, 'timestamp': futureTs, 'checksum': 'a'});
     expect(r1.statusCode, 200);
-    expect((await json(r1))['timestamp'], lessThan(futureTs),
+    expect((await h.json(r1))['timestamp'], lessThan(futureTs),
         reason: 'the far-future client value must not be stored');
 
-    final r2 = await call('PUT', 'api/vault', token: token,
+    final r2 = await h.call('PUT', 'api/vault', token: token,
         body: {'blob': base64.encode([2]), 'version': 2, 'timestamp': -1, 'checksum': 'b'});
     expect(r2.statusCode, 200);
-    expect((await json(r2))['timestamp'], greaterThanOrEqualTo(now));
+    expect((await h.json(r2))['timestamp'], greaterThanOrEqualTo(now));
   });
 
   test('unauthenticated request → 401', () async {
-    expect((await call('GET', 'api/vault')).statusCode, 401);
-    expect((await call('PUT', 'api/vault', body: {'blob': 'x'})).statusCode, 401);
+    expect((await h.call('GET', 'api/vault')).statusCode, 401);
+    expect((await h.call('PUT', 'api/vault', body: {'blob': 'x'})).statusCode, 401);
   });
 
   test('deleting the account → login impossible', () async {
-    final token = await register('a@b.com', 'secret123');
-    expect((await call('DELETE', 'api/account', token: token)).statusCode, 204);
+    final token = await h.register('a@b.com', 'secret123');
+    expect((await h.call('DELETE', 'api/account', token: token)).statusCode, 204);
     final login =
-        await call('POST', 'api/login', body: {'email': 'a@b.com', 'password': 'secret123'});
+        await h.call('POST', 'api/login', body: {'email': 'a@b.com', 'password': 'secret123'});
     expect(login.statusCode, 401);
   });
 
   test('change password: correct current → 200, login with the new one', () async {
-    final token = await register('a@b.com', 'secret123');
-    final r = await call('POST', 'api/password', token: token,
+    final token = await h.register('a@b.com', 'secret123');
+    final r = await h.call('POST', 'api/password', token: token,
         body: {'currentPassword': 'secret123', 'newPassword': 'nouveau123'});
     expect(r.statusCode, 200);
-    expect((await json(r))['changed'], true);
+    expect((await h.json(r))['changed'], true);
     // The old password no longer works.
     expect(
-        (await call('POST', 'api/login',
+        (await h.call('POST', 'api/login',
             body: {'email': 'a@b.com', 'password': 'secret123'}))
             .statusCode,
         401);
     // The new password works.
     expect(
-        (await call('POST', 'api/login',
+        (await h.call('POST', 'api/login',
             body: {'email': 'a@b.com', 'password': 'nouveau123'}))
             .statusCode,
         200);
   });
 
   test('change password: wrong current → 401, password unchanged', () async {
-    final token = await register('a@b.com', 'secret123');
-    final r = await call('POST', 'api/password', token: token,
+    final token = await h.register('a@b.com', 'secret123');
+    final r = await h.call('POST', 'api/password', token: token,
         body: {'currentPassword': 'wrong', 'newPassword': 'nouveau123'});
     expect(r.statusCode, 401);
     // The original password still works.
     expect(
-        (await call('POST', 'api/login',
+        (await h.call('POST', 'api/login',
             body: {'email': 'a@b.com', 'password': 'secret123'}))
             .statusCode,
         200);
   });
 
   test('change password: missing/empty fields → 400', () async {
-    final token = await register('a@b.com', 'secret123');
+    final token = await h.register('a@b.com', 'secret123');
     // Missing newPassword.
     expect(
-        (await call('POST', 'api/password',
+        (await h.call('POST', 'api/password',
             token: token, body: {'currentPassword': 'secret123'}))
             .statusCode,
         400);
     // Missing currentPassword.
     expect(
-        (await call('POST', 'api/password',
+        (await h.call('POST', 'api/password',
             token: token, body: {'newPassword': 'nouveau123'}))
             .statusCode,
         400);
     // Empty newPassword.
     expect(
-        (await call('POST', 'api/password',
+        (await h.call('POST', 'api/password',
             token: token,
             body: {'currentPassword': 'secret123', 'newPassword': ''}))
             .statusCode,
@@ -380,9 +355,9 @@ void main() {
   });
 
   test('change password: new one too long → 400', () async {
-    final token = await register('a@b.com', 'secret123');
+    final token = await h.register('a@b.com', 'secret123');
     expect(
-        (await call('POST', 'api/password',
+        (await h.call('POST', 'api/password',
             token: token,
             body: {'currentPassword': 'secret123', 'newPassword': 'x' * 300}))
             .statusCode,
@@ -390,9 +365,9 @@ void main() {
   });
 
   test('change password: unauthenticated → 401', () async {
-    await register('a@b.com', 'secret123');
+    await h.register('a@b.com', 'secret123');
     expect(
-        (await call('POST', 'api/password',
+        (await h.call('POST', 'api/password',
             body: {'currentPassword': 'secret123', 'newPassword': 'nouveau123'}))
             .statusCode,
         401);
@@ -400,35 +375,35 @@ void main() {
 
   test('change password: logs out the other sessions, keeps the current one',
       () async {
-    final token = await register('a@b.com', 'secret123');
+    final token = await h.register('a@b.com', 'secret123');
     // A second session (another device).
-    final login = await call('POST', 'api/login',
+    final login = await h.call('POST', 'api/login',
         body: {'email': 'a@b.com', 'password': 'secret123'});
-    final otherToken = (await json(login))['token'] as String;
+    final otherToken = (await h.json(login))['token'] as String;
     expect(otherToken, isNot(token));
     // Both sessions are valid before the change (404 = authenticated, no
     // vault yet).
-    expect((await call('GET', 'api/vault', token: token)).statusCode, 404);
-    expect((await call('GET', 'api/vault', token: otherToken)).statusCode, 404);
+    expect((await h.call('GET', 'api/vault', token: token)).statusCode, 404);
+    expect((await h.call('GET', 'api/vault', token: otherToken)).statusCode, 404);
     // Changes the password from the current session.
-    final r = await call('POST', 'api/password', token: token,
+    final r = await h.call('POST', 'api/password', token: token,
         body: {'currentPassword': 'secret123', 'newPassword': 'nouveau123'});
     expect(r.statusCode, 200);
     // The current session stays valid.
-    expect((await call('GET', 'api/vault', token: token)).statusCode, 404);
+    expect((await h.call('GET', 'api/vault', token: token)).statusCode, 404);
     // The other session is logged out.
-    expect((await call('GET', 'api/vault', token: otherToken)).statusCode, 401);
+    expect((await h.call('GET', 'api/vault', token: otherToken)).statusCode, 401);
   });
 
   test('two isolated accounts (distinct blobs)', () async {
-    final t1 = await register('a@b.com', 'secret1aa');
-    final t2 = await register('c@d.com', 'secret2aa');
-    await call('PUT', 'api/vault', token: t1,
+    final t1 = await h.register('a@b.com', 'secret1aa');
+    final t2 = await h.register('c@d.com', 'secret2aa');
+    await h.call('PUT', 'api/vault', token: t1,
         body: {'blob': base64.encode([1]), 'version': 1, 'timestamp': 1000, 'checksum': 'a'});
-    await call('PUT', 'api/vault', token: t2,
+    await h.call('PUT', 'api/vault', token: t2,
         body: {'blob': base64.encode([2]), 'version': 1, 'timestamp': 1000, 'checksum': 'b'});
-    final v1 = await json(await call('GET', 'api/vault', token: t1));
-    final v2 = await json(await call('GET', 'api/vault', token: t2));
+    final v1 = await h.json(await h.call('GET', 'api/vault', token: t1));
+    final v2 = await h.json(await h.call('GET', 'api/vault', token: t2));
     expect(base64Decode(v1['blob'] as String), [1]);
     expect(base64Decode(v2['blob'] as String), [2]);
   });
@@ -436,36 +411,36 @@ void main() {
   const day = 24 * 60 * 60 * 1000;
 
   test('purge: inactive account deleted, active account kept', () async {
-    await register('a@b.com', 'secret1aa');
-    await register('c@d.com', 'secret2aa');
+    await h.register('a@b.com', 'secret1aa');
+    await h.register('c@d.com', 'secret2aa');
     // Ages a@b.com (inactive for 60 days).
     final now = DateTime.now().millisecondsSinceEpoch;
-    final userA = db.userByEmail('a@b.com')!;
-    db.setLastAccessAt(userA.$1, now - 60 * day);
+    final userA = h.db.userByEmail('a@b.com')!;
+    h.db.setLastAccessAt(userA.$1, now - 60 * day);
     // Purge beyond 30 days of inactivity.
-    final purged = db.purgeStaleUsers(now - 30 * day);
+    final purged = h.db.purgeStaleUsers(now - 30 * day);
     expect(purged, 1); // only a@b.com is purged
-    expect(db.userByEmail('a@b.com'), isNull);
-    expect(db.userByEmail('c@d.com'), isNotNull); // active, kept
+    expect(h.db.userByEmail('a@b.com'), isNull);
+    expect(h.db.userByEmail('c@d.com'), isNotNull); // active, kept
   });
 
   test('purge: a vault access refreshes last_access_at (account kept)',
       () async {
-    final token = await register('a@b.com', 'secret123');
+    final token = await h.register('a@b.com', 'secret123');
     final now = DateTime.now().millisecondsSinceEpoch;
-    final user = db.userByEmail('a@b.com')!;
-    db.setLastAccessAt(user.$1, now - 60 * day); // inactive for 60 days
+    final user = h.db.userByEmail('a@b.com')!;
+    h.db.setLastAccessAt(user.$1, now - 60 * day); // inactive for 60 days
     // An access (pull, even without a vault → 404) refreshes last_access_at.
-    await call('GET', 'api/vault', token: token);
+    await h.call('GET', 'api/vault', token: token);
     // The account is now active: nothing to purge.
-    final purged = db.purgeStaleUsers(now - 30 * day);
+    final purged = h.db.purgeStaleUsers(now - 30 * day);
     expect(purged, 0);
-    expect(db.userByEmail('a@b.com'), isNotNull);
+    expect(h.db.userByEmail('a@b.com'), isNotNull);
   });
 
   test('audit: register/push/pull logged (who, what, when)', () async {
     final lines = <String>[];
-    final audited = SyncServer(db, null, const Duration(hours: 24), lines.add);
+    final audited = SyncServer(h.db, null, const Duration(hours: 24), lines.add);
 
     Future<Map<String, dynamic>> callAudited(String method, String path,
         {Map<String, dynamic>? body, String? token}) async {
@@ -506,7 +481,7 @@ void main() {
 
   test('rate limit: repeated login failures return 429', () async {
     final limiter = RateLimiter(maxFailures: 3, window: const Duration(minutes: 1));
-    final throttledServer = SyncServer(db, null, const Duration(hours: 24), null, '', limiter);
+    final throttledServer = SyncServer(h.db, null, const Duration(hours: 24), null, '', limiter);
 
     Future<Response> loginAttempt(String pwd) async {
       final req = Request(
@@ -528,7 +503,7 @@ void main() {
 
   test('rate limit: excessive registrations from the same IP return 429', () async {
     final limiter = RateLimiter(maxRegistrations: 2, window: const Duration(minutes: 1));
-    final throttledServer = SyncServer(db, null, const Duration(hours: 24), null, '', limiter);
+    final throttledServer = SyncServer(h.db, null, const Duration(hours: 24), null, '', limiter);
 
     Future<Response> regAttempt(String email) async {
       final req = Request(
@@ -562,18 +537,18 @@ void main() {
     final auth = Auth();
     final salt = auth.randomSalt();
     final legacyHash = auth.hashPassword('secret123', salt, type: Argon2Parameters.ARGON2_d);
-    db.createUser('legacy@x.com', legacyHash, salt, DateTime.now().millisecondsSinceEpoch);
+    h.db.createUser('legacy@x.com', legacyHash, salt, DateTime.now().millisecondsSinceEpoch);
 
     // Vérifie que le hash initial est bien Argon2d
-    final userBefore = db.userByEmail('legacy@x.com')!;
+    final userBefore = h.db.userByEmail('legacy@x.com')!;
     expect(auth.verifyPasswordWithUpgradeCheck('secret123', userBefore.$3, userBefore.$2).$2, isTrue);
 
     // Connexion réussie
-    final r = await call('POST', 'api/login', body: {'email': 'legacy@x.com', 'password': 'secret123'});
+    final r = await h.call('POST', 'api/login', body: {'email': 'legacy@x.com', 'password': 'secret123'});
     expect(r.statusCode, 200);
 
     // Vérifie que le hash stocké a été automatiquement migré vers Argon2id (needsUpgrade == false)
-    final userAfter = db.userByEmail('legacy@x.com')!;
+    final userAfter = h.db.userByEmail('legacy@x.com')!;
     final check = auth.verifyPasswordWithUpgradeCheck('secret123', userAfter.$3, userAfter.$2);
     expect(check.$1, isTrue);
     expect(check.$2, isFalse);

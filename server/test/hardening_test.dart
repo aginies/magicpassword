@@ -5,6 +5,8 @@ import 'package:magicpassword_server/server.dart';
 import 'package:shelf/shelf.dart';
 import 'package:test/test.dart';
 
+import 'support/harness.dart';
+
 /// Garde-fous de robustesse : ce que le serveur ne doit pas faire sous charge.
 ///
 /// Trois chemins étaient payés à chaque requête sans jamais varier : une
@@ -12,68 +14,51 @@ import 'package:test/test.dart';
 /// propre au blob, et une purge O(n) du limiteur de débit — c'est-à-dire
 /// exactement sous la charge qu'un attaquant choisit.
 void main() {
-  late Db db;
-  late SyncServer server;
+  final h = Harness();
 
-  setUp(() {
-    db = Db.open(':memory:');
-    server = SyncServer(db);
-  });
-
-  tearDown(() => db.close());
-
-  Future<String> register(String email, String password) async {
-    final response = await server.handler(Request(
-      'POST',
-      Uri.parse('http://localhost/api/register'),
-      headers: {'content-type': 'application/json'},
-      body: jsonEncode({'email': email, 'password': password}),
-    ));
-    final body = jsonDecode(await response.readAsString()) as Map<String, dynamic>;
-    expect(response.statusCode, 200, reason: body.toString());
-    return body['token'] as String;
-  }
+  setUp(h.start);
+  tearDown(h.close);
 
   group('suivi d\'activité', () {
     test('écrit last_access_at au plus une fois par heure', () async {
-      await register('a@b.com', 'secret123');
-      final id = db.userByEmail('a@b.com')!.$1;
-      int lastAccess() => db.listUsers().firstWhere((u) => u.id == id).lastAccessAt;
+      await h.register('a@b.com', 'secret123');
+      final id = h.db.userByEmail('a@b.com')!.$1;
+      int lastAccess() => h.db.listUsers().firstWhere((u) => u.id == id).lastAccessAt;
 
       final now = DateTime.now().millisecondsSinceEpoch;
-      db.setLastAccessAt(id, now);
+      h.db.setLastAccessAt(id, now);
 
       // Cinq minutes plus tard : la valeur reste telle quelle (pas d'écriture).
-      db.touchUser(id, now + 5 * 60 * 1000);
+      h.db.touchUser(id, now + 5 * 60 * 1000);
       expect(lastAccess(), now);
 
       // Au-delà de la granularité : l'accès est enregistré.
       final later = now + Db.activityGranularityMs + 1000;
-      db.touchUser(id, later);
+      h.db.touchUser(id, later);
       expect(lastAccess(), later);
     });
 
     test('un accès authentifié rafraîchit last_access_at', () async {
-      final token = await register('a@b.com', 'secret123');
-      final id = db.userByEmail('a@b.com')!.$1;
+      final token = await h.register('a@b.com', 'secret123');
+      final id = h.db.userByEmail('a@b.com')!.$1;
       final now = DateTime.now().millisecondsSinceEpoch;
-      db.setLastAccessAt(id, now - Db.activityGranularityMs - 1000);
+      h.db.setLastAccessAt(id, now - Db.activityGranularityMs - 1000);
 
-      await server.handler(Request(
+      await h.server.handler(Request(
         'GET',
         Uri.parse('http://localhost/api/vault/meta'),
         headers: {'authorization': 'Bearer $token'},
       ));
 
       final lastAccess =
-          db.listUsers().firstWhere((u) => u.id == id).lastAccessAt;
+          h.db.listUsers().firstWhere((u) => u.id == id).lastAccessAt;
       expect(lastAccess, greaterThan(now - Db.activityGranularityMs));
     });
   });
 
   group('plafonds de body', () {
     test('un Content-Length trop gros est refusé avant lecture (413)', () async {
-      final token = await register('a@b.com', 'secret123');
+      final token = await h.register('a@b.com', 'secret123');
       // Le corps réel est minuscule : seule l'annonce est énorme. Le serveur
       // doit refuser sans lire — c'est ce qui distingue un plafond d'un
       // compteur après accumulation.
@@ -87,7 +72,7 @@ void main() {
         },
         body: Stream.value(utf8.encode('{}')),
       );
-      final response = await server.handler(request);
+      final response = await h.server.handler(request);
       expect(response.statusCode, 413);
     });
 
@@ -96,8 +81,8 @@ void main() {
       // 24 Mio est le plafond du body de blob ; un endpoint de contrôle garde
       // les 50 Mio génériques. On vérifie ici qu'aucun plafond parasite ne
       // s'applique à `/api/password` (qui répond 400, pas 413).
-      final token = await register('a@b.com', 'secret123');
-      final response = await server.handler(Request(
+      final token = await h.register('a@b.com', 'secret123');
+      final response = await h.server.handler(Request(
         'POST',
         Uri.parse('http://localhost/api/password'),
         headers: {
@@ -111,9 +96,9 @@ void main() {
     });
 
     test('un blob de coffre au-delà de 16 Mio est refusé (413)', () async {
-      final token = await register('a@b.com', 'secret123');
+      final token = await h.register('a@b.com', 'secret123');
       final tooBig = base64.encode(Uint8List(16 * 1024 * 1024 + 1));
-      final response = await server.handler(Request(
+      final response = await h.server.handler(Request(
         'PUT',
         Uri.parse('http://localhost/api/vault'),
         headers: {
@@ -130,7 +115,7 @@ void main() {
       expect(jsonDecode(await response.readAsString())['error'],
           contains('too large'));
       // Rien n'a été stocké.
-      expect(db.getVault(db.userByEmail('a@b.com')!.$1), isNull);
+      expect(h.db.getVault(h.db.userByEmail('a@b.com')!.$1), isNull);
     });
   });
 
@@ -152,19 +137,19 @@ void main() {
     }
 
     test('sans --trust-proxy, X-Forwarded-For ne change pas la clé', () async {
-      final s = SyncServer(db, null, const Duration(hours: 24), null, '',
+      final s = SyncServer(h.db, null, const Duration(hours: 24), null, '',
           RateLimiter(maxRegistrations: 2));
 
       expect(await registerXff(s, 'a@b.com', '1.1.1.1'), 200);
       expect(await registerXff(s, 'b@b.com', '2.2.2.2'), 200);
       // Troisième IP annoncée : si l'en-tête était cru, elle aurait son quota.
       expect(await registerXff(s, 'c@b.com', '3.3.3.3'), 429);
-      expect(db.userByEmail('c@b.com'), isNull);
+      expect(h.db.userByEmail('c@b.com'), isNull);
     });
 
     test('avec --trust-proxy, la dernière entrée de l\'en-tête est la clé',
         () async {
-      final s = SyncServer(db, null, const Duration(hours: 24), null, '',
+      final s = SyncServer(h.db, null, const Duration(hours: 24), null, '',
           RateLimiter(maxRegistrations: 2), 4, true);
 
       // Une entropie que le client contrôle en tête de liste ne doit pas
