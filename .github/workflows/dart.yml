@@ -39,7 +39,8 @@ jobs:
 
       # Chaque page `X.md` (anglais, défaut) doit avoir sa traduction `X.fr.md`
       # et réciproquement, avec le lien de bascule de langue dans les deux sens.
-      # Exceptions : `plan/*.md`, `LICENSE`, `core/kdbx/README.md`, `CHANGELOG.md`.
+      # Exceptions : `LICENSE`, `core/kdbx/README.md`, `CHANGELOG.md`.
+      # (`plan/` n'est plus versionné : notes internes, voir .gitignore.)
       - name: Vérifier les paires EN/FR
         run: ./scripts/check-i18n.sh
 

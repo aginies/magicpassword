@@ -180,8 +180,8 @@ enum StrengthLevel {
 /// - les ~774 Ko de listes pèsent sur le bundle Flutter (surtout web) : à
 ///   mesurer avant de généraliser, et envisager un port plus léger si besoin.
 ///
-/// Le plan initial citait `zxcvbnm` à la place — voir
-/// `plan/2026-11-26_magicpassword-mvp.md`.
+/// Le plan initial citait `zxcvbnm` à la place (note de conception interne,
+/// non versionnée).
 class StrengthMeter {
   StrengthMeter();
 

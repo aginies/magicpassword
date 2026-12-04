@@ -41,6 +41,11 @@ magicpassword-extension-*-sources.tar.gz
 # WASM d'argon2-browser embarqué (régénéré par scripts/generate-wasm-b64.mjs)
 extension/src/argon2-wasm-b64.ts
 
+# Planification interne (non publiée : peut contenir des constats de sécurité
+# non encore corrigés, des pistes d'exploitation et des décisions en cours).
+# Les fichiers restent en local ; ils ne sont jamais versionnés.
+plan/
+
 # Données sensibles locales (mots de passe réels, ne jamais committer)
 mot
 import_mot.csv
