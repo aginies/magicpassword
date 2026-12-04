@@ -638,16 +638,16 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
 
   // --- synchronisation ---------------------------------------------------
 
-  /// Au démarrage : si le serveur a un coffre plus récent que le fichier local,
-  /// le remplace. À appeler **avant** le déverrouillage.
+  /// Tire un coffre serveur plus récent que le fichier local, s'il y en a un :
+  /// au démarrage, il remplace le local. À appeler **avant** le déverrouillage.
   ///
   /// Renvoie `true` si le fichier local a été remplacé par une version serveur
   /// plus récente — le connecteur s'en sert pour décider s'il faut pousser le
   /// local à la place ([_pushLocalVault]).
-  /// Tire un coffre serveur plus récent s'il y en a un. Renvoie `true` si le
-  /// local a été remplacé. [blocking] contrôle le voile modal : `false` pour
-  /// le sync de démarrage en arrière-plan (l'UI reste utilisable, ex. pour
-  /// déverrouiller le coffre hors ligne pendant que le sync se fait).
+  ///
+  /// [blocking] contrôle le voile modal : `false` pour le sync de démarrage en
+  /// arrière-plan (l'UI reste utilisable, ex. pour déverrouiller le coffre hors
+  /// ligne pendant que le sync se fait).
   Future<bool> pullIfNeeded({bool blocking = true}) async {
     final client = _client;
     final token = _token;

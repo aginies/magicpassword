@@ -164,8 +164,8 @@ class SyncClient {
         if (registrationToken.isNotEmpty)
           'registrationToken': registrationToken,
       },
-      // Route anonyme : aucun en-tête (ni authentification, ni content-type).
-      headers: const {},
+      // Route anonyme : pas d'en-tête d'authentification. Les en-têtes JSON par
+      // défaut de [SyncTransport.send] suffisent — pas besoin de les répéter.
     );
     _requireOk(res);
     return (jsonDecode(res.body) as Map<String, dynamic>)['token'] as String;
@@ -177,8 +177,7 @@ class SyncClient {
       'POST',
       'api/login',
       body: {'email': email, 'password': password},
-      // Route anonyme : aucun en-tête (voir [register]).
-      headers: const {},
+      // Route anonyme : pas d'en-tête d'authentification (voir [register]).
     );
     _requireOk(res);
     return (jsonDecode(res.body) as Map<String, dynamic>)['token'] as String;
