@@ -59,10 +59,11 @@ planned, phase 5).
   untouched), remove a share with a swipe, leave the group. A group entry opens
   in the **same detail view** as the personal vault, with the group's own
   actions.
-- **Settings**: biometrics, auto-lock (inactivity + background), theme
-  (system / light / dark / **AMOLED dark**), language (EN/FR/DE), sync account
-  (connect, server password, delete account), master password, CSV
-  import/export, recycle bin, PQC details.
+- **Settings**: biometrics, auto-lock (real inactivity — pointer, keys and
+  typing all count — from 1 min to 1 h, or never), theme (system / light /
+  dark / **AMOLED dark**), language (EN/FR/DE), sync account (connect, server
+  password, delete account), master password, CSV import/export, recycle bin,
+  PQC details.
 - **i18n**: French, English, German.
 
 **Browser extension** (`extension/`) — Chrome and Firefox, MV3, one bundle:
@@ -360,8 +361,8 @@ git tag v0.8.2 && git push origin v0.8.2
 The release carries `magicpassword-v0.8.2-linux-x64.tar.gz`,
 `magicpassword-v0.8.2-windows-x64.zip`
 (unzip and run `magicpassword.exe`), `magicpassword-v0.8.2.apk`,
-`magicpassword-v0.8.2.aab`, `magicpassword-sync-v0.8.2-linux-x64.tar.gz` (static
-server binary + hardened systemd unit), `magicpassword-v0.8.2-chrome.zip`,
+`magicpassword-sync-v0.8.2-linux-x64.tar.gz` (static server binary + hardened
+systemd unit), `magicpassword-v0.8.2-chrome.zip`,
 `magicpassword-v0.8.2-firefox.xpi`, `magicpassword-v0.8.2-extension-source.tar.gz`
 (the extension sources, for store review — the shipped bundle is minified) and
 `SHA256SUMS` (check with `sha256sum -c SHA256SUMS`). A tag containing a `-` (`v0.9.0-rc1`) is published

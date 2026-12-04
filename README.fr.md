@@ -55,10 +55,11 @@ phase 5).
   d'un partage par glissement, sortie du groupe. Une entrée de groupe s'ouvre
   dans la **même vue détail** que le coffre personnel, avec les actions du
   groupe.
-- **Réglages** : biométrie, auto-verrouillage (inactivité + arrière-plan),
-  thème (système / clair / sombre / **sombre AMOLED**), langue (FR/EN/DE),
-  compte de sync (connexion, mot de passe serveur, suppression du compte), mot
-  de passe maître, import/export CSV, corbeille, détails PQC.
+- **Réglages** : biométrie, auto-verrouillage (inactivité réelle — pointeur,
+  touches et frappe) de 1 min à 1 h, ou jamais, thème (système / clair /
+  sombre / **sombre AMOLED**), langue (FR/EN/DE), compte de sync (connexion,
+  mot de passe serveur, suppression du compte), mot de passe maître,
+  import/export CSV, corbeille, détails PQC.
 - **i18n** : français, anglais, allemand.
 
 **Extension navigateur** (`extension/`) — Chrome et Firefox, MV3, un seul
@@ -369,8 +370,8 @@ git tag v0.8.2 && git push origin v0.8.2
 La release porte `magicpassword-v0.8.2-linux-x64.tar.gz`,
 `magicpassword-v0.8.2-windows-x64.zip`
 (décompresser, lancer `magicpassword.exe`), `magicpassword-v0.8.2.apk`,
-`magicpassword-v0.8.2.aab`, `magicpassword-sync-v0.8.2-linux-x64.tar.gz` (binaire
-serveur autonome + unité systemd durcie), `magicpassword-v0.8.2-chrome.zip`,
+`magicpassword-sync-v0.8.2-linux-x64.tar.gz` (binaire serveur autonome + unité
+systemd durcie), `magicpassword-v0.8.2-chrome.zip`,
 `magicpassword-v0.8.2-firefox.xpi`, `magicpassword-v0.8.2-extension-source.tar.gz`
 (les sources de l'extension, pour la revue des stores — le paquet livré est
 minifié) et `SHA256SUMS` (vérification : `sha256sum -c SHA256SUMS`). Un tag contenant un `-` (`v0.9.0-rc1`) est publié en
