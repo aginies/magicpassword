@@ -91,6 +91,9 @@ class SyncTransport {
   /// Timeout par requête : sans lui, un serveur injoignable (IP blackholée)
   /// bloquerait indéfiniment l'appelant — `SyncService.pullIfNeeded` est appelé
   /// dans `main()` avant `runApp`, donc le lancement de l'app lui-même.
+  ///
+  /// Il borne l'**échange entier** (envoi + lecture du corps), pas seulement
+  /// l'établissement de la connexion : voir [send].
   final Duration timeout;
 
   final http.Client _http;
@@ -119,6 +122,13 @@ class SyncTransport {
   ///
   /// Toute panne (refus, DNS, timeout) devient [SyncNetworkException] :
   /// l'appelant n'a qu'un seul type d'erreur réseau à gérer.
+  ///
+  /// Le timeout couvre l'**échange entier**, en-têtes comprises *et* lecture du
+  /// corps : `_http.send()` rend la main dès les en-têtes reçus, si bien qu'un
+  /// timeout posé sur lui seul laisserait `Response.fromStream()` sans borne —
+  /// un serveur qui envoie ses en-têtes puis bloque son corps figerait
+  /// l'appelant indéfiniment. D'où le `Future` englobant les deux phases, sur
+  /// lequel le timeout est posé une seule fois.
   Future<http.Response> send(
     String method,
     String path, {
@@ -130,10 +140,11 @@ class SyncTransport {
       ..headers.addAll(headers ?? jsonHeaders);
     if (body != null) request.body = jsonEncode(body);
     try {
-      final streamed = await _http
-          .send(request)
-          .timeout(requestTimeout ?? timeout);
-      return await http.Response.fromStream(streamed);
+      final Future<http.Response> exchange = () async {
+        final streamed = await _http.send(request);
+        return http.Response.fromStream(streamed);
+      }();
+      return await exchange.timeout(requestTimeout ?? timeout);
     } catch (e) {
       throw SyncNetworkException('réseau : $e');
     }
