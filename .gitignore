@@ -46,6 +46,9 @@ extension/src/argon2-wasm-b64.ts
 # Les fichiers restent en local ; ils ne sont jamais versionnés.
 plan/
 
+# Rapports de session (résumés d'audit) : mêmes précautions que plan/.
+do-always-report-tasks-*.md
+
 # Données sensibles locales (mots de passe réels, ne jamais committer)
 mot
 import_mot.csv
