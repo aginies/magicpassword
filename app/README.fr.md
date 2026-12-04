@@ -150,6 +150,39 @@ smartphone (`deploy` : APK release + `adb install`) sont centralisés dans
 lance `flutter analyze` + `flutter test` + `flutter build` (linux + android) à
 chaque push.
 
+## Signature de release
+
+Les builds release ne sont signés **que** si `android/key.properties` existe
+(fichier git-ignoré ; modèle dans
+[`android/key.properties.example`](android/key.properties.example)) :
+
+```sh
+cd android
+keytool -genkeypair -v -keystore release.keystore -alias upload \
+        -keyalg RSA -keysize 4096 -validity 10000
+cp key.properties.example key.properties   # puis renseigner les deux mots de passe
+```
+
+Sans ce fichier, `flutter build apk --release` produit un artefact **non signé**
+(`app-release-unsigned.apk`) et `build.sh android` échoue avec un message
+explicite. La clé debug n'est jamais utilisée pour un build release : son mot de
+passe est public (`android`), donc un APK signé avec elle ne prouve rien sur son
+auteur — n'importe qui peut en produire un de même identité — et il casse la
+chaîne de mise à jour.
+
+En CI, le keystore est matérialisé depuis les secrets du dépôt
+`ANDROID_KEYSTORE_BASE64` (base64 du fichier keystore),
+`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` et `ANDROID_KEY_PASSWORD`. Sur
+un tag, l'absence de keystore fait échouer le job : ce qui est publié doit être
+signé.
+
+> **Si une release a déjà circulé signée avec la clé debug**, sa chaîne de mise
+> à jour est rompue (Android n'accepte qu'une mise à jour signée avec la même
+> clé). Les utilisateurs doivent alors désinstaller/réinstaller, et l'identité du
+> certificat change — noter l'empreinte obtenue avec
+> `keytool -list -v -keystore release.keystore` et conserver le keystore et ses
+> mots de passe : les perdre, c'est perdre la possibilité de mettre l'app à jour.
+
 ## Déverrouillage biométrique sur Linux (fprintd)
 
 Sur Linux, le lecteur d'empreintes est piloté par **fprintd** via D-Bus

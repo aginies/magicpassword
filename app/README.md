@@ -138,6 +138,38 @@ The multi-platform build (linux / android) and the phone deployment
 [`../build.sh`](../build.sh). CI (`.github/workflows/dart.yml`) runs
 `flutter analyze` + `flutter test` + `flutter build` (linux + android) on every push.
 
+## Release signing
+
+Release builds are signed **only** when `android/key.properties` exists
+(git-ignored; template in
+[`android/key.properties.example`](android/key.properties.example)):
+
+```sh
+cd android
+keytool -genkeypair -v -keystore release.keystore -alias upload \
+        -keyalg RSA -keysize 4096 -validity 10000
+cp key.properties.example key.properties   # then fill in the two passwords
+```
+
+Without it, `flutter build apk --release` produces an **unsigned** artefact
+(`app-release-unsigned.apk`) and `build.sh android` fails with an explicit
+message. The debug keystore is never used for a release build: its password is
+public (`android`), so a debug-signed APK proves nothing about its author —
+anyone can produce one with the same identity — and it breaks the app update
+chain.
+
+In CI the keystore is materialised from the repository secrets
+`ANDROID_KEYSTORE_BASE64` (base64 of the keystore file),
+`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`.
+On a tag, a missing keystore fails the job: what gets published must be signed.
+
+> **If a release was already distributed signed with the debug key**, its
+> update chain is broken (Android only accepts an update signed with the same
+> key). Users then have to uninstall/reinstall, and the certificate identity
+> changes — record the new fingerprint
+> (`keytool -list -v -keystore release.keystore`) and keep the keystore and its
+> passwords safe: losing them means losing the ability to update the app.
+
 ## Biometric unlock on Linux (fprintd)
 
 On Linux the fingerprint reader is driven by **fprintd** over D-Bus

@@ -392,11 +392,26 @@ build_android() {
 
   log "ANDROID build (release: APK + AAB)"
   # APK (direct install) + AAB (store).
+  #
+  # Le build release n'est signé que si `app/android/key.properties` existe (et
+  # pointe vers un keystore) : sans lui, Gradle produit des artefacts
+  # `*-unsigned.*`. On ne signe plus avec la clé debug (mot de passe public) —
+  # voir `app/android/key.properties.example`.
   flutter build apk --release
   flutter build appbundle --release
   local apk="build/app/outputs/flutter-apk/app-release.apk"
   local aab="build/app/outputs/bundle/release/app-release.aab"
   if [ -f "${apk}" ] && [ -f "${aab}" ]; then
+    # Flutter recopie aussi un APK **non signé** sous ce nom : vérifier la
+    # signature elle-même, pas la présence du fichier.
+    local sdk apksigner
+    sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+    apksigner="$(ls "${sdk}"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)"
+    if [ -n "${apksigner}" ] && ! "${apksigner}" verify "${apk}" >/dev/null 2>&1; then
+      fail "android build: APK non signé — créer app/android/key.properties"
+      fail "  (modèle : app/android/key.properties.example, voir app/README.md#release-signing)"
+      return 1
+    fi
     ok "android APK → ${APP_DIR}/${apk}"
     ok "android AAB → ${APP_DIR}/${aab}"
     built[android]="${APP_DIR}/${apk}"
