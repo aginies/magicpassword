@@ -1,6 +1,6 @@
 {
   "name": "magicpassword-extension",
-  "version": "0.9.5",
+  "version": "0.9.6",
   "private": true,
   "type": "module",
   "description": "Extension navigateur MagicPassword (MV3) — lit le coffre PQC + KDBX4 et remplit les formulaires",
