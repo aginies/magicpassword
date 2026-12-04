@@ -91,18 +91,17 @@ const REMEMBERED_KEY = 'rememberedVault';
 /** Jeton serveur (effacé à la fermeture du navigateur). */
 const SYNC_TOKEN_KEY = 'syncToken';
 /**
- * « Rester connecté » : jeton serveur persisté (`storage.local`), pour ne pas
- * redemander le mot de passe serveur à chaque redémarrage du navigateur.
+ * « Rester connecté » n'existe plus : le jeton serveur ne vit que dans
+ * `storage.session` (portée = la session du navigateur).
  *
- * Choix de sécurité : on persiste le JETON, jamais le mot de passe serveur —
- * le jeton expire côté serveur (TTL 24 h), est révocable (un changement de
- * mot de passe déconnecte les sessions) et ne permet pas de changer le mot
- * de passe du compte. Le mot de passe maître reste la seule porte du contenu.
- * Effacé si le serveur/email change (un jeton ne part jamais vers un autre
- * serveur) ou si le serveur le refuse (401).
+ * Avant, il était aussi copié en clair dans `storage.local` pour éviter de
+ * redemander le mot de passe serveur après un redémarrage. C'était un Bearer
+ * de 24 h écrit en clair sur le disque : lisible par toute sauvegarde du
+ * profil, tout autre profil mal isolé, et par un accès lecture au répertoire
+ * du navigateur — pour un simple confort de saisie. Le jeton s'obtient en
+ * quelques secondes avec le mot de passe serveur, redemandé une fois par
+ * session de navigateur (voir `extension/README.md`, « Jeton de session »).
  */
-const PERSISTED_TOKEN_KEY = 'syncTokenPersisted';
-/** Dernier blob chiffré (repli hors-ligne, dans la session uniquement). */
 const LAST_BLOB_KEY = 'lastBlob';
 
 /** Clé `storage.local` de la dernière entrée utilisée (raccourci clavier). */
@@ -376,27 +375,19 @@ async function syncUnlock(
 
   const client = new SyncClient(settings.serverUrl);
 
-  // 1) Jeton : re-connexion si mot de passe serveur fourni ; sinon session,
-  // puis jeton persisté « rester connecté » (jamais le mot de passe serveur).
+  // 1) Jeton : re-connexion si mot de passe serveur fourni ; sinon le jeton de
+  //    la session du navigateur (jamais persisté sur disque, voir
+  //    `storage.session` ci-dessus).
   let token: string | undefined;
   if (serverPassword) {
     token = await client.login(settings.email, serverPassword);
     await browser.storage.session.set({ [SYNC_TOKEN_KEY]: token });
-    await browser.storage.local.set({ [PERSISTED_TOKEN_KEY]: token });
   } else {
     const stored = (await browser.storage.session.get(SYNC_TOKEN_KEY)) as Record<
       string,
       string | undefined
     >;
     token = stored[SYNC_TOKEN_KEY];
-    if (!token) {
-      const persisted = (await browser.storage.local.get(PERSISTED_TOKEN_KEY)) as Record<
-        string,
-        string | undefined
-      >;
-      token = persisted[PERSISTED_TOKEN_KEY];
-      if (token) await browser.storage.session.set({ [SYNC_TOKEN_KEY]: token });
-    }
   }
   if (!token) throw new SyncAuthError('connexion requise');
 
@@ -418,10 +409,10 @@ async function syncUnlock(
     });
   } catch (e) {
     if (e instanceof SyncAuthError) {
-      // Jeton refusé (expiré/révoqué) : session + jeton persisté invalides.
-      // La prochaine connexion redemandera le mot de passe serveur.
+      // Jeton refusé (expiré/révoqué) : la session est morte côté serveur, on
+      // l'oublie localement. La prochaine connexion redemandera le mot de passe
+      // serveur.
       await browser.storage.session.remove(SYNC_TOKEN_KEY);
-      await browser.storage.local.remove(PERSISTED_TOKEN_KEY);
       throw e;
     }
     // Seul un échec réseau (serveur injoignable) autorise le repli ; une
@@ -843,9 +834,8 @@ browser.runtime.onMessage.addListener(
           case 'LOCK': {
             if (!fromExtensionPage) return { ok: false, error: 'forbidden' };
             // Verrouillage explicite : le coffre, le jeton de session et le
-            // blob caché partent. Le jeton persisté « rester connecté »
-            // survit : il ne donne aucun accès au contenu (le mot de passe
-            // maître reste requis) et expire côté serveur.
+            // blob caché partent. Le mot de passe maître redevient nécessaire,
+            // et le mot de passe serveur aussi (le jeton n'est pas persisté).
             await clearVault();
             await browser.storage.session.remove([
               SYNC_TOKEN_KEY,
@@ -862,16 +852,12 @@ browser.runtime.onMessage.addListener(
               string,
               string | undefined
             >;
-            const persisted = (await browser.storage.local.get(PERSISTED_TOKEN_KEY)) as Record<
-              string,
-              string | undefined
-            >;
             return {
               vaultSource: settings.vaultSource,
               autoLockMinutes: settings.autoLockMinutes,
               serverUrl: settings.serverUrl,
               email: settings.email,
-              hasToken: !!(stored[SYNC_TOKEN_KEY] || persisted[PERSISTED_TOKEN_KEY]),
+              hasToken: !!stored[SYNC_TOKEN_KEY],
             };
           }
 
@@ -885,13 +871,28 @@ browser.runtime.onMessage.addListener(
               email: msg.email,
             });
             // Serveur/email changé : les jetons de l'ancien compte ne doivent
-            // JAMAIS partir vers un autre serveur — on les efface.
+            // JAMAIS partir vers un autre serveur — on révoque la session
+            // côté serveur puis on les efface.
             const accountChanged =
               (msg.serverUrl !== undefined && msg.serverUrl.trim() !== before.serverUrl) ||
               (msg.email !== undefined && msg.email.trim() !== before.email);
             if (accountChanged) {
+              const stored = (await browser.storage.session.get(SYNC_TOKEN_KEY)) as Record<
+                string,
+                string | undefined
+              >;
+              const oldToken = stored[SYNC_TOKEN_KEY];
+              // Déconnexion : la session meurt côté serveur, pas seulement
+              // localement — une copie du jeton resterait sinon valide 24 h.
+              if (oldToken && before.serverUrl) {
+                try {
+                  await new SyncClient(before.serverUrl).logout(oldToken);
+                } catch {
+                  // Serveur injoignable : la session expirera d'elle-même.
+                  // Bloquer la déconnexion locale serait pire que le délai.
+                }
+              }
               await browser.storage.session.remove(SYNC_TOKEN_KEY);
-              await browser.storage.local.remove(PERSISTED_TOKEN_KEY);
             }
             return { ok: true };
           }

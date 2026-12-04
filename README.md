@@ -71,8 +71,8 @@ planned, phase 5).
   badge in a closed Shadow DOM, searchable panel, URL matching per site (an
   `https` entry never fills an `http` page).
 - **TOTP** computed locally and filled into `autocomplete="one-time-code"`.
-- **“Stay connected”**: the session token — never the server password — is
-  persisted (24 h TTL server-side, revoked by a password change).
+- **Session token** in `chrome.storage.session` only: never written to disk,
+  never the server password (24 h TTL server-side, revoked on disconnect).
 - Vault copies are remembered; decrypted entries live in
   `chrome.storage.session` with a 5-minute inactivity lock.
 - No shared groups: their key arrives by QR/code in the Flutter app, and the

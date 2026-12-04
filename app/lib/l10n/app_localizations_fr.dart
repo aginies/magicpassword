@@ -809,6 +809,9 @@ class AppLocalizationsFr extends AppLocalizations {
   String get passwordMismatch => 'Les mots de passe ne correspondent pas';
 
   @override
+  String get masterPasswordTooShort => 'Au moins 8 caractères';
+
+  @override
   String get createVaultBtn => 'Créer le coffre';
 
   @override

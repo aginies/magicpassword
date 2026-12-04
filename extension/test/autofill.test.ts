@@ -411,23 +411,25 @@ const wiring: Array<[boolean, string, string]> = [
     'background+popup: locking purges the session; refused token → server password asked again',
     'LOCK keeps the session token, or a refused token does not show the server field again',
   ],
-  // ── "Stay signed in": token persisted, never the server password ──
+  // ── Session token: never written to disk, revoked on disconnect ──
   [
-    /storage\.local\.set\(\{ \[PERSISTED_TOKEN_KEY\]: token \}\)/.test(background) &&
-      /persisted\[PERSISTED_TOKEN_KEY\]/.test(background),
-    'sync: token persisted on sign-in, reused without the server password',
-    'background.ts does not persist the token (server password asked again on every restart)',
+    !/PERSISTED_TOKEN_KEY/.test(background) &&
+      /storage\.session\.set\(\{ \[SYNC_TOKEN_KEY\]: token \}\)/.test(background),
+    'sync: the server token lives only in storage.session (nothing on disk)',
+    'background.ts persists the sync token in storage.local (a 24 h Bearer at rest)',
   ],
   [
-    /stored\[SYNC_TOKEN_KEY\] \|\| persisted\[PERSISTED_TOKEN_KEY\]/.test(background),
-    'sync: hasToken reflects session OR persisted token',
-    'GET_SETTINGS ignores the persisted token → server field shown wrongly',
+    /stored\[SYNC_TOKEN_KEY\]/.test(background) && !/persisted/.test(background),
+    'sync: hasToken reflects the session token only',
+    'GET_SETTINGS still inspects a persisted token',
   ],
   [
-    /const accountChanged[\s\S]{0,450}PERSISTED_TOKEN_KEY/.test(background) &&
-      /e instanceof SyncAuthError[\s\S]{0,350}PERSISTED_TOKEN_KEY/.test(background),
-    'sync: tokens cleared if server/email changes or if the server refuses them',
-    'a token from the previous account could leave towards another server',
+    /new SyncClient\(before\.serverUrl\)\.logout\(oldToken\)/.test(background) &&
+      /e instanceof SyncAuthError[\s\S]{0,400}storage\.session\.remove\(SYNC_TOKEN_KEY\)/.test(
+        background,
+      ),
+    'sync: disconnect revokes the session server-side; a refused token is forgotten',
+    'disconnect forgets the token locally only (still valid 24 h for a copy)',
   ],
   [
     /p\.pathname === ep \|\| p\.pathname\.startsWith\(ep \+ '\/'\)/.test(

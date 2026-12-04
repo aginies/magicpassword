@@ -69,9 +69,9 @@ bundle :
   recherche, correspondance d'URL par site (une entrée `https` ne remplit
   jamais une page `http`).
 - **TOTP** calculé localement et rempli dans `autocomplete="one-time-code"`.
-- **« Rester connecté »** : le jeton de session — jamais le mot de passe
-  serveur — est persisté (TTL 24 h côté serveur, révoqué par un changement de
-  mot de passe).
+- **Jeton de session** en `chrome.storage.session` uniquement : jamais écrit
+  sur disque, jamais le mot de passe serveur (TTL 24 h côté serveur, révoqué
+  à la déconnexion).
 - Les copies de coffre sont mémorisées ; les entrées déchiffrées vivent dans
   `chrome.storage.session` avec un verrou après 5 min d'inactivité.
 - Pas de groupes de partage : leur clé arrive par QR/code dans l'app Flutter, et

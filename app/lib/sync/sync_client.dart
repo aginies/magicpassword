@@ -235,6 +235,21 @@ class SyncClient {
     );
   }
 
+  /// Révoque la session courante côté serveur (`DELETE /api/session`).
+  ///
+  /// À appeler avant d'oublier le jeton : sans cela, « se déconnecter » ne
+  /// supprimait que la copie locale, le jeton restant valable jusqu'à son
+  /// expiration (24 h) pour qui en avait une copie (sauvegarde, autre profil).
+  /// Un 401 est tenu pour « déjà révoqué » (idempotent).
+  Future<void> logout(String token) async {
+    final res = await _http
+        .delete(_uri('api/session'), headers: _authHeaders(token))
+        .timeout(_timeout)
+        .catchNetwork();
+    if (res.statusCode == 401) return;
+    _requireOk(res, isAuth: true);
+  }
+
   /// Supprime le compte (et le coffre stocké).
   Future<void> deleteAccount(String token) async {
     final res = await _http

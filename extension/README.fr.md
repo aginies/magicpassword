@@ -357,14 +357,19 @@ build, donc inclus.
 - Les mots de passe / codes TOTP copiés sont effacés du presse-papiers après
   45 s.
 - Coffre en ligne (sync lecture seule) : **HTTPS obligatoire** (http toléré
-  sur localhost), checksum du blob vérifié avant déchiffrement. « Rester
-  connecté » : le **jeton de session** (jamais le mot de passe serveur) est
-  persisté — il expire côté serveur (TTL 24 h), est révocable (un changement
-  de mot de passe déconnecte les sessions), ne permet pas de changer le mot
-  de passe du compte, et est effacé si le serveur/email change ou si le
-  serveur le refuse. Le mot de passe maître reste la seule porte du contenu.
-  Messages sensibles (ouverture/verrouillage/réglages/sync) acceptés depuis
-  les seules pages de l'extension.
+  sur localhost), checksum du blob vérifié avant déchiffrement. Le mot de
+  passe serveur n'est jamais stocké. Le **jeton de session** ne vit que dans
+  `chrome.storage.session` : il n'est jamais écrit sur disque
+  (`storage.local`), disparaît à la fermeture du navigateur et le mot de
+  passe serveur est donc redemandé une fois par session de navigateur. Les
+  versions précédentes le persistaient dans `storage.local` (« rester
+  connecté ») : un Bearer de 24 h en clair sur disque, lisible par toute
+  sauvegarde du profil ou un accès lecture au répertoire du navigateur,
+  pour gagner quelques secondes de saisie. À la déconnexion, la session est
+  révoquée côté serveur (`DELETE /api/session`). Le mot de passe maître reste
+  la seule porte du contenu. Messages sensibles
+  (ouverture/verrouillage/réglages/sync) acceptés depuis les seules pages de
+  l'extension.
 - Le remplissage s'effectue localement dans la page ; les entrées transitent
   uniquement entre l'extension et elle-même (`chrome.runtime`), jamais sur le
   réseau.

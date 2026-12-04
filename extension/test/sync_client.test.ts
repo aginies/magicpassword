@@ -2,8 +2,9 @@
  * Test of the sync client (`src/sync/sync_client.ts`): login + pull against a
  * mocked `fetch` (no real network).
  *
- * Covers: login (success, 401), pull (success, 404, 401), isReachable
- * (reachable / unreachable), URL normalisation, auth headers.
+ * Covers: login (success, 401), pull (success, 404, 401), logout (DELETE,
+ * 401 tolerated), isReachable (reachable / unreachable), URL normalisation,
+ * auth headers.
  *
  * Usage: npx tsx test/sync_client.test.ts
  */
@@ -121,6 +122,30 @@ async function main(): Promise<void> {
       threw = e;
     }
     check('401 → SyncAuthError', threw instanceof SyncAuthError, String(threw));
+  }
+
+  // ── logout: DELETE api/session with the bearer token ───────────────────
+  console.log('logout :');
+  {
+    const m = mockFetch(() => jsonResponse(200, { revoked: true }));
+    const client = new SyncClient('https://vault.example.com', { fetch: m.fn });
+    await client.logout('tok-123');
+    const call = m.calls.at(-1);
+    const headers = (call?.init?.headers ?? {}) as Record<string, string>;
+    check('DELETE /api/session', call?.init?.method === 'DELETE' && call.url.endsWith('/api/session'));
+    check('bearer token sent', headers.authorization === 'Bearer tok-123');
+  }
+  {
+    // Un jeton déjà refusé est tenu pour révoqué : pas d'erreur à la déconnexion.
+    const m = mockFetch(() => jsonResponse(401, { error: 'unauthorized' }));
+    const client = new SyncClient('https://vault.example.com', { fetch: m.fn });
+    let threw: unknown = null;
+    try {
+      await client.logout('expired');
+    } catch (e) {
+      threw = e;
+    }
+    check('401 → already revoked (no throw)', threw === null, String(threw));
   }
 
   // ── isReachable: reachable / unreachable ───────────────────────────────

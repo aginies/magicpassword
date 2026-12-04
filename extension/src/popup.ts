@@ -775,9 +775,10 @@ lockBtn.addEventListener('click', async () => {
   await sendRequest({ type: 'LOCK' });
   entries = [];
   pendingB64 = null;
-  // « Rester connecté » : le jeton persisté survit au verrouillage (le mot de
-  // passe maître reste la seule porte du contenu). On recharge l'état réel
-  // plutôt que de forcer la re-saisie du mot de passe serveur.
+  // Le verrouillage purge le jeton de session, et il n'existe aucune copie
+  // persistée : on recharge donc l'état réel et le mot de passe serveur sera
+  // redemandé à la prochaine ouverture (seul le mot de passe maître était
+  // demandé auparavant, au prix d'un Bearer de 24 h écrit en clair).
   await loadSettings();
   passwordInput.value = '';
   onlineServerPassword.value = '';

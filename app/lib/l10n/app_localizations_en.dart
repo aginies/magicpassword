@@ -794,6 +794,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get passwordMismatch => 'Passwords do not match';
 
   @override
+  String get masterPasswordTooShort => 'At least 8 characters';
+
+  @override
   String get createVaultBtn => 'Create the vault';
 
   @override

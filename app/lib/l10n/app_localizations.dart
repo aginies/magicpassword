@@ -1417,6 +1417,12 @@ abstract class AppLocalizations {
   /// **'Les mots de passe ne correspondent pas'**
   String get passwordMismatch;
 
+  /// No description provided for @masterPasswordTooShort.
+  ///
+  /// In fr, this message translates to:
+  /// **'Au moins 8 caractères'**
+  String get masterPasswordTooShort;
+
   /// No description provided for @createVaultBtn.
   ///
   /// In fr, this message translates to:

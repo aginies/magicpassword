@@ -135,6 +135,8 @@ function makeEnv(opts: {
   const noop = () => {};
   // Vault state on the background side: OPEN_VAULT flips it to open.
   let open = opts.open;
+  // Session token state: LOCK purges it (see the LOCK case).
+  let hasToken = opts.hasToken ?? false;
 
   const api = {
     runtime: {
@@ -154,7 +156,7 @@ function makeEnv(opts: {
               autoLockMin: 5,
               serverUrl: opts.serverUrl ?? '',
               email: opts.email ?? '',
-              hasToken: opts.hasToken ?? false,
+              hasToken,
             };
           case 'SET_SETTINGS':
             return { ok: true };
@@ -170,6 +172,10 @@ function makeEnv(opts: {
             return { ok: true, name: 'Test', count: opts.entries.length };
           case 'LOCK':
             open = false;
+            // Le jeton de session ne survit pas au verrouillage (il n'est
+            // jamais persisté sur disque) : la prochaine ouverture redemande
+            // le mot de passe serveur.
+            hasToken = false;
             return { ok: true };
           case 'CLIPBOARD_COPIED':
             return { ok: true };
@@ -744,7 +750,7 @@ async function main(): Promise<void> {
     );
   }
 
-  // ── 10. Explicit lock: "stay signed in" (persisted token) ───────────────
+  // ── 10. Explicit lock: the session token is purged (no persisted copy) ──
   console.log('explicit lock (online):');
   {
     const env = makeEnv({
@@ -766,8 +772,8 @@ async function main(): Promise<void> {
       env.document.body.classList.contains('locked'),
     );
     check(
-      'stay signed in: the server field stays hidden after locking (persisted token)',
-      env.document.getElementById('onlineServerField').hidden === true,
+      'locking purges the session token → the server password is asked again',
+      env.document.getElementById('onlineServerField').hidden === false,
     );
   }
 

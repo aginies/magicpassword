@@ -85,6 +85,11 @@ void main() {
         'checksum': body['checksum'],
       });
     }
+    if (path == '/api/session' && request.method == 'DELETE') {
+      if (!authed) return json({'error': 'unauthorized'}, 401);
+      state['logouts'] = (state['logouts'] as int? ?? 0) + 1;
+      return json({'revoked': true});
+    }
     if (path == '/api/account' && request.method == 'DELETE') {
       if (!authed) return json({'error': 'unauthorized'}, 401);
       state['deleted'] = true;
@@ -158,6 +163,23 @@ void main() {
     expect(s.isConfigured, false);
     expect(s.serverUrl, isNull);
     expect(s.email, isNull);
+  });
+
+  test('disconnect → the session is revoked on the server', () async {
+    final s = makeService();
+    await s.connect('https://x', 'a@b.com', 'pw', register: true);
+    await s.disconnect();
+    // Forgetting the token locally is not enough: a copy of it must stop
+    // working (DELETE /api/session), otherwise it lives for 24 h.
+    expect(state['logouts'], 1);
+  });
+
+  test('disconnect → succeeds even if the server is unreachable', () async {
+    final s = makeService();
+    await s.connect('https://x', 'a@b.com', 'pw', register: true);
+    state['unreachable'] = true;
+    await s.disconnect();
+    expect(s.isConfigured, false, reason: 'une panne réseau ne doit pas bloquer');
   });
 
   test('disconnect → last address/e-mail remembered (pre-filling)', () async {

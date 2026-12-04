@@ -799,6 +799,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get passwordMismatch => 'Die Passwörter stimmen nicht überein';
 
   @override
+  String get masterPasswordTooShort => 'Mindestens 8 Zeichen';
+
+  @override
   String get createVaultBtn => 'Tresor erstellen';
 
   @override

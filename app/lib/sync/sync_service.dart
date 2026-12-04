@@ -549,7 +549,22 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   /// La dernière adresse/email ([lastUrl]/[lastEmail]) est **conservée** :
   /// l'app se souvient du serveur et de l'email, et la prochaine connexion ne
   /// demande que le mot de passe.
+  ///
+  /// La session est d'abord révoquée côté serveur (`DELETE /api/session`) :
+  /// sans cet appel, un jeton copié (sauvegarde de l'appareil, autre profil)
+  /// resterait valable jusqu'à son expiration, 24 h. Un échec réseau n'empêche
+  /// pas la déconnexion locale — rester connecté parce que le serveur ne
+  /// répond pas serait pire que de laisser une session expirer.
   Future<void> disconnect() async {
+    final client = _client;
+    final token = _token;
+    if (client != null && token != null) {
+      try {
+        await client.logout(token);
+      } on SyncException {
+        // Hors ligne, 5xx, jeton déjà expiré : on continue.
+      }
+    }
     await _clearSession();
     await _credentials.clear();
     await _prefs.remove(_kServerUrl);

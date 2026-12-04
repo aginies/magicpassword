@@ -236,6 +236,7 @@
   "masterPassword": "Masterpasswort",
   "confirmPassword": "Passwort bestätigen",
   "passwordMismatch": "Die Passwörter stimmen nicht überein",
+  "masterPasswordTooShort": "Mindestens 8 Zeichen",
   "createVaultBtn": "Tresor erstellen",
   "biometricUnlock": "Per Biometrie entsperren",
   "biometricReason": "MagicPassword entsperren",

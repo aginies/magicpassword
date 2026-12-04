@@ -338,13 +338,16 @@ included.
   third-party iframes.
 - Copied passwords / TOTP codes are cleared from the clipboard after 45 s.
 - Online vault (read-only sync): **HTTPS enforced** (http only on localhost),
-  blob checksum verified before decryption. “Stay connected”: the **session
-  token** (never the server password) is persisted — it expires server-side
-  (24 h TTL), is revocable (a password change disconnects sessions), cannot
-  change the account password, and is wiped if the server/email changes or
-  the server rejects it. The master password remains the only gate to vault
-  contents. Sensitive messages (open/lock/settings/sync) are accepted only
-  from extension pages.
+  blob checksum verified before decryption. The server password is never
+  stored. The **session token** lives only in `chrome.storage.session`: it is
+  never written to disk (`storage.local`), so it disappears when the browser
+  closes and the server password is asked again once per browser session.
+  Earlier versions persisted it in `storage.local` ("stay connected"): a 24 h
+  Bearer token in clear on disk, readable by any profile backup or a file
+  read of the browser profile, bought a few seconds of typing. On disconnect
+  the session is revoked server-side (`DELETE /api/session`); the master
+  password remains the only gate to vault contents. Sensitive messages
+  (open/lock/settings/sync) are accepted only from extension pages.
 - Autofill happens locally in the page; entries only travel between the
   extension and itself (`chrome.runtime`), never over the network.
 - No field the user cannot see (`display:none`, `opacity:0`, off-screen,

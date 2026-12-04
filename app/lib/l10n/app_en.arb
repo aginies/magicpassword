@@ -236,6 +236,7 @@
   "masterPassword": "Master password",
   "confirmPassword": "Confirm the password",
   "passwordMismatch": "Passwords do not match",
+  "masterPasswordTooShort": "At least 8 characters",
   "createVaultBtn": "Create the vault",
   "biometricUnlock": "Unlock with biometrics",
   "biometricReason": "Unlock MagicPassword",

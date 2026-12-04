@@ -6,9 +6,11 @@ import '../app_version.dart';
 import '../l10n/app_localizations.dart';
 import '../platform/biometric_backend.dart';
 import '../platform/biometric_factory.dart';
+import '../state/master_password_policy.dart';
 import '../state/settings.dart';
 import '../state/vault_controller.dart';
 import 'vault_error_text.dart';
+import 'widgets/strength_meter.dart';
 
 /// Écran de déblocage : mot de passe maître, ou création du coffre si
 /// aucun fichier n'existe. Biométrie optionnelle (si disponible et activée).
@@ -355,11 +357,28 @@ class _UnlockScreenState extends State<UnlockScreen> {
                           onPressed: () => setState(() => _obscure = !_obscure),
                         ),
                       ),
-                      validator: (v) =>
-                          (v == null || v.isEmpty) ? l10n.required : null,
+                      // Le minimum ne s'applique qu'à la création : un coffre
+                      // créé avant cette règle doit rester ouvrable.
+                      validator: (v) {
+                        if (!_isCreating) {
+                          return (v == null || v.isEmpty) ? l10n.required : null;
+                        }
+                        return switch (checkMasterPassword(v)) {
+                          null => null,
+                          MasterPasswordIssue.empty => l10n.required,
+                          MasterPasswordIssue.tooShort =>
+                            l10n.masterPasswordTooShort,
+                        };
+                      },
+                      onChanged: _isCreating ? (_) => setState(() {}) : null,
                       onFieldSubmitted: _isCreating ? null : (_) => _submit(),
                     ),
                     if (_isCreating) ...[
+                      const SizedBox(height: 8),
+                      StrengthMeterWidget(
+                        password: _passwordCtrl.text,
+                        visible: _passwordCtrl.text.isNotEmpty,
+                      ),
                       const SizedBox(height: 12),
                       TextFormField(
                         controller: _confirmCtrl,

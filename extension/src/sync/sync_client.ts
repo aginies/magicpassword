@@ -62,6 +62,19 @@ export class SyncClient {
   }
 
   /**
+   * Révoque la session courante côté serveur (`DELETE /api/session`).
+   *
+   * Sans cet appel, une déconnexion ne ferait qu'oublier le jeton localement :
+   * il resterait valable jusqu'à son expiration (24 h) pour qui en aurait une
+   * copie. Un jeton déjà refusé (401) est tenu pour révoqué.
+   */
+  async logout(token: string): Promise<void> {
+    const { status, text } = await this.raw('DELETE', 'api/session', undefined, token);
+    if (status === 401) return;
+    this.requireOk(status, text);
+  }
+
+  /**
    * Vérifie que le serveur est joignable, sans session.
    *
    * Toute réponse HTTP (même une 404) prouve que le serveur répond ; une

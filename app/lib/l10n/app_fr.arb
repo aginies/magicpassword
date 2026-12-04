@@ -252,6 +252,7 @@
   "masterPassword": "Mot de passe maître",
   "confirmPassword": "Confirmer le mot de passe",
   "passwordMismatch": "Les mots de passe ne correspondent pas",
+  "masterPasswordTooShort": "Au moins 8 caractères",
   "createVaultBtn": "Créer le coffre",
   "biometricUnlock": "Déverrouiller par biométrie",
   "biometricReason": "Déverrouiller MagicPassword",
