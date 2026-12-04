@@ -242,7 +242,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     try {
       final pulled = await pullIfNeeded(blocking: false);
       if (!pulled && _error == null) {
-        await pushLocalVault();
+        await _pushLocalVault();
       }
     } catch (_) {
       // Le sync automatique ne doit jamais faire planter l'app.
@@ -283,7 +283,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> _pullThenRetryPush() async {
     final pulled = await pullIfNeeded(blocking: false);
     if (!pulled && _pushPending && isAuthenticated && !_busy) {
-      await pushLocalVault();
+      await _pushLocalVault();
     }
   }
 
@@ -372,7 +372,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     // Si le serveur n'a rien de plus récent, pousser le coffre local : sans
     // ça, un serveur neuf resterait vide jusqu'à la première modification.
     final pulled = await pullIfNeeded();
-    if (!pulled) await pushLocalVault();
+    if (!pulled) await _pushLocalVault();
     // Session active : (re)démarre la minuterie de la synchro automatique
     // (ne « court » que si le coffre est déverrouillé, cf. [_syncAutoSyncTimer]).
     _syncAutoSyncTimer();
@@ -416,7 +416,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     // Non bloquant, pour la même raison que le login (le dialogue porte le
     // retour visuel).
     final pulled = await pullIfNeeded(blocking: false);
-    if (!pulled) await pushLocalVault();
+    if (!pulled) await _pushLocalVault();
     _syncAutoSyncTimer();
   }
 
@@ -711,7 +711,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   /// rien à synchroniser. Appelé à la connexion/reconnexion, et au démarrage
   /// (soigne les sessions établies avant la 0.3.1 et les éditions hors-ligne).
   /// Renvoie `true` si un push a réellement eu lieu.
-  Future<bool> pushLocalVault() async {
+  Future<bool> _pushLocalVault() async {
     if (!vaultStorage.exists(_vaultPath)) return false;
     return pushAfterSave(vaultStorage.readBytes(_vaultPath));
   }
@@ -798,7 +798,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     final pulled = await pullIfNeeded();
     if (pulled) return SyncNowResult.pulled;
     if (_error != null) return SyncNowResult.upToDate;
-    return (await pushLocalVault())
+    return (await _pushLocalVault())
         ? SyncNowResult.pushed
         : SyncNowResult.upToDate;
   }

@@ -71,7 +71,8 @@ class GroupException implements Exception {
 /// - [open] / [closeGroup] : ouvre le coffre du groupe (pull du blob) ;
 /// - [shareEntry] : copie une entrée personnelle dans le coffre du groupe ;
 /// - [saveGroup] : « pull d'abord, push ensuite » (le plus récent gagne) ;
-/// - [removeMember] + [rotateKey] : révocation **et** rotation de clé.
+/// - [removeMember] : révocation **et** rotation de clé (nouvelle `K_g`, coffre
+///   ré-encrypté, code de partage réédité côté propriétaire).
 class GroupController extends ChangeNotifier {
   GroupController({
     required this._clientFactory,
@@ -147,10 +148,6 @@ class GroupController extends ChangeNotifier {
     final list = vault.rootGroup.entries..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
     return list;
   }
-
-  /// Code de partage du groupe ouvert (à afficher en QR) — `null` si le groupe
-  /// n'a pas de clé locale.
-  GroupKeyCode? get activeCode => _key;
 
   // -------------------------------------------------------------------
   // Liste / création / adhésion
@@ -298,16 +295,6 @@ class GroupController extends ChangeNotifier {
     });
   }
 
-  /// Recharge le détail (membres, `key_version`) du groupe ouvert.
-  Future<void> refreshActive() async {
-    final client = _requireClient();
-    final id = _active?.id;
-    if (id == null) return;
-    await _run(() async {
-      _active = await client.detail(id);
-    });
-  }
-
   /// Ferme le coffre du groupe (la clé reste dans le keystore, le contenu
   /// déchiffré est effacé de la mémoire).
   void closeGroup() {
@@ -449,18 +436,6 @@ class GroupController extends ChangeNotifier {
       if (_active?.id == groupId) closeGroup();
       _groups = await client.list();
     });
-  }
-
-  /// Fait tourner la clé du groupe ouvert et renvoie le nouveau code.
-  Future<GroupKeyCode> rotateKey() async {
-    final client = _requireClient();
-    final id = _requireActiveId();
-    late GroupKeyCode fresh;
-    await _run(() async {
-      fresh = await _rotate(id, client);
-      _active = await client.detail(id);
-    });
-    return fresh;
   }
 
   /// Nouvelle `K_g` (version serveur courante), ré-encryption du coffre de
