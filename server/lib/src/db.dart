@@ -378,6 +378,17 @@ class Db {
     );
   }
 
+  /// Supprime la session portée par [token] (déconnexion explicite).
+  ///
+  /// Sans effet si le jeton est inconnu ou déjà expiré : la déconnexion est
+  /// idempotente, un client peut la rejouer après une coupure réseau.
+  void deleteSession(String token) {
+    _db.execute(
+      'DELETE FROM sessions WHERE token_hash = ?',
+      [hashToken(token)],
+    );
+  }
+
   // --- vaults ------------------------------------------------------------
 
   /// État du coffre stocké **sans le blob** (`null` s'il n'y en a pas).

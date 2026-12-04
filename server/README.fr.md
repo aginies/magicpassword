@@ -99,8 +99,11 @@ Toutes les réponses sont JSON. L'auth utilise `Authorization: Bearer <token>`.
 | GET  | `/api/vault`    | — (auth) | `{blob, version, timestamp, checksum}` (404 si vide) |
 | PUT  | `/api/vault`    | `{blob, version[, timestamp], checksum}` (auth) | `{stored:true, version, timestamp, checksum}` |
 | DELETE | `/api/account` | — (auth) | 204 |
+| DELETE | `/api/session` | — (auth) | `{revoked:true}` (401 sans jeton valide) |
 
-`blob` est en base64. `timestamp` est en millisecondes.
+`blob` est en base64. `timestamp` est en millisecondes. Les mots de passe font
+au moins 8 caractères à la **création** (inscription, changement) ; le login
+n'est pas borné par le bas, les comptes créés avant la règle restent utilisables.
 
 ### Groupes de partage
 

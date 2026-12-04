@@ -41,14 +41,14 @@ void main() {
   }
 
   test('register → token', () async {
-    final token = await register('a@b.com', 'secret');
+    final token = await register('a@b.com', 'secret123');
     expect(token, isNotEmpty);
   });
 
   test('register duplicate email → 409', () async {
-    await register('a@b.com', 'secret');
+    await register('a@b.com', 'secret123');
     final r =
-        await call('POST', 'api/register', body: {'email': 'a@b.com', 'password': 'x'});
+        await call('POST', 'api/register', body: {'email': 'a@b.com', 'password': 'secret123'});
     expect(r.statusCode, 409);
   });
 
@@ -60,7 +60,7 @@ void main() {
   test('register: email or password too long → 400', () async {
     expect(
         (await call('POST', 'api/register',
-            body: {'email': 'a@${'b' * 300}.com', 'password': 'secret'}))
+            body: {'email': 'a@${'b' * 300}.com', 'password': 'secret123'}))
             .statusCode,
         400);
     expect(
@@ -77,7 +77,7 @@ void main() {
   });
 
   test('login: email or password too long → 400', () async {
-    await register('a@b.com', 'secret');
+    await register('a@b.com', 'secret123');
     expect(
         (await call('POST', 'api/login',
             body: {'email': 'a@${'b' * 300}.com', 'password': 's'}))
@@ -91,7 +91,7 @@ void main() {
   });
 
   test('vault: checksum too long → 400', () async {
-    final token = await register('a@b.com', 'secret');
+    final token = await register('a@b.com', 'secret123');
     final r = await call('PUT', 'api/vault', token: token, body: {
       'blob': base64.encode([1]),
       'version': 1,
@@ -104,7 +104,7 @@ void main() {
   test('registration open by default (no token configured)', () async {
     expect(
         (await call('POST', 'api/register',
-            body: {'email': 'a@b.com', 'password': 'secret'}))
+            body: {'email': 'a@b.com', 'password': 'secret123'}))
             .statusCode,
         200);
   });
@@ -120,23 +120,23 @@ void main() {
             body: jsonEncode(body)));
 
     // Missing token.
-    expect((await reg({'email': 'a@b.com', 'password': 'secret'})).statusCode, 403);
+    expect((await reg({'email': 'a@b.com', 'password': 'secret123'})).statusCode, 403);
     // Wrong token.
     expect(
         (await reg(
-                {'email': 'a@b.com', 'password': 'secret', 'registrationToken': 'wrong'}))
+                {'email': 'a@b.com', 'password': 'secret123', 'registrationToken': 'wrong'}))
             .statusCode,
         403);
     // Correct token → account created.
     expect(
         (await reg(
-                {'email': 'a@b.com', 'password': 'secret', 'registrationToken': 'let-me-in'}))
+                {'email': 'a@b.com', 'password': 'secret123', 'registrationToken': 'let-me-in'}))
             .statusCode,
         200);
     // No oracle: without a valid token, an already-taken email returns 403 (not 409).
     expect(
         (await reg(
-                {'email': 'a@b.com', 'password': 'other', 'registrationToken': 'wrong'}))
+                {'email': 'a@b.com', 'password': 'otherpass', 'registrationToken': 'wrong'}))
             .statusCode,
         403);
     // Login stays reachable without a token.
@@ -144,20 +144,20 @@ void main() {
         'POST',
         Uri.parse('http://localhost/api/login'),
         headers: {'content-type': 'application/json'},
-        body: jsonEncode({'email': 'a@b.com', 'password': 'secret'})));
+        body: jsonEncode({'email': 'a@b.com', 'password': 'secret123'})));
     expect(login.statusCode, 200);
   });
 
   test('sessions: capped per user, the oldest are purged',
       () async {
-    await register('a@b.com', 'secret');
+    await register('a@b.com', 'secret123');
     final tokens = <String>[];
     for (var i = 0; i < Db.maxSessionsPerUser + 3; i++) {
       // Spaced out so that created_at is strictly increasing (the purge order
       // relies on it).
       if (i > 0) await Future<void>.delayed(const Duration(milliseconds: 2));
       final r = await call('POST', 'api/login',
-          body: {'email': 'a@b.com', 'password': 'secret'});
+          body: {'email': 'a@b.com', 'password': 'secret123'});
       expect(r.statusCode, 200);
       tokens.add((await json(r))['token'] as String);
     }
@@ -174,22 +174,22 @@ void main() {
   });
 
   test('login correct → token', () async {
-    await register('a@b.com', 'secret');
+    await register('a@b.com', 'secret123');
     final r =
-        await call('POST', 'api/login', body: {'email': 'a@b.com', 'password': 'secret'});
+        await call('POST', 'api/login', body: {'email': 'a@b.com', 'password': 'secret123'});
     expect(r.statusCode, 200);
     expect((await json(r))['token'], isNotEmpty);
   });
 
   test('login wrong password → 401', () async {
-    await register('a@b.com', 'secret');
+    await register('a@b.com', 'secret123');
     final r =
         await call('POST', 'api/login', body: {'email': 'a@b.com', 'password': 'wrong'});
     expect(r.statusCode, 401);
   });
 
   test('vault: 404 → put → get round-trip', () async {
-    final token = await register('a@b.com', 'secret');
+    final token = await register('a@b.com', 'secret123');
     // No vault yet.
     var r = await call('GET', 'api/vault', token: token);
     expect(r.statusCode, 404);
@@ -214,7 +214,7 @@ void main() {
   test(
       'vault: push with an OLD client timestamp is accepted (server clock is the only clock)',
       () async {
-    final token = await register('a@b.com', 'secret');
+    final token = await register('a@b.com', 'secret123');
     await call('PUT', 'api/vault', token: token,
         body: {'blob': base64.encode([1]), 'version': 1, 'timestamp': 2000, 'checksum': 'a'});
     // A device whose clock is BEHIND the stored timestamp (set by another
@@ -235,7 +235,7 @@ void main() {
 
   test('vault: timestamps are strictly increasing (monotonic) across pushes',
       () async {
-    final token = await register('a@b.com', 'secret');
+    final token = await register('a@b.com', 'secret123');
     var previous = 0;
     for (var i = 0; i < 5; i++) {
       final r = await call('PUT', 'api/vault', token: token,
@@ -248,7 +248,7 @@ void main() {
   });
 
   test('vault: newer timestamp stored', () async {
-    final token = await register('a@b.com', 'secret');
+    final token = await register('a@b.com', 'secret123');
     await call('PUT', 'api/vault', token: token,
         body: {'blob': base64.encode([1]), 'version': 1, 'timestamp': 1000, 'checksum': 'a'});
     final r = await call('PUT', 'api/vault', token: token,
@@ -258,7 +258,7 @@ void main() {
   });
 
   test('vault: meta returns version/timestamp/checksum/size, no blob', () async {
-    final token = await register('a@b.com', 'secret');
+    final token = await register('a@b.com', 'secret123');
     var r = await call('GET', 'api/vault/meta', token: token);
     expect(r.statusCode, 404, reason: 'no vault yet');
 
@@ -284,7 +284,7 @@ void main() {
   });
 
   test('vault: invalid base64 blob → 400', () async {
-    final token = await register('a@b.com', 'secret');
+    final token = await register('a@b.com', 'secret123');
     final r = await call('PUT', 'api/vault', token: token,
         body: {'blob': '!!!', 'version': 1, 'timestamp': 1000, 'checksum': 'a'});
     expect(r.statusCode, 400);
@@ -292,7 +292,7 @@ void main() {
 
   test('vault: far-future or negative client timestamp is ignored (not trusted)',
       () async {
-    final token = await register('a@b.com', 'secret');
+    final token = await register('a@b.com', 'secret123');
     final futureTs =
         DateTime.now().millisecondsSinceEpoch + const Duration(hours: 1).inMilliseconds;
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -316,94 +316,94 @@ void main() {
   });
 
   test('deleting the account → login impossible', () async {
-    final token = await register('a@b.com', 'secret');
+    final token = await register('a@b.com', 'secret123');
     expect((await call('DELETE', 'api/account', token: token)).statusCode, 204);
     final login =
-        await call('POST', 'api/login', body: {'email': 'a@b.com', 'password': 'secret'});
+        await call('POST', 'api/login', body: {'email': 'a@b.com', 'password': 'secret123'});
     expect(login.statusCode, 401);
   });
 
   test('change password: correct current → 200, login with the new one', () async {
-    final token = await register('a@b.com', 'secret');
+    final token = await register('a@b.com', 'secret123');
     final r = await call('POST', 'api/password', token: token,
-        body: {'currentPassword': 'secret', 'newPassword': 'nouveau'});
+        body: {'currentPassword': 'secret123', 'newPassword': 'nouveau123'});
     expect(r.statusCode, 200);
     expect((await json(r))['changed'], true);
     // The old password no longer works.
     expect(
         (await call('POST', 'api/login',
-            body: {'email': 'a@b.com', 'password': 'secret'}))
+            body: {'email': 'a@b.com', 'password': 'secret123'}))
             .statusCode,
         401);
     // The new password works.
     expect(
         (await call('POST', 'api/login',
-            body: {'email': 'a@b.com', 'password': 'nouveau'}))
+            body: {'email': 'a@b.com', 'password': 'nouveau123'}))
             .statusCode,
         200);
   });
 
   test('change password: wrong current → 401, password unchanged', () async {
-    final token = await register('a@b.com', 'secret');
+    final token = await register('a@b.com', 'secret123');
     final r = await call('POST', 'api/password', token: token,
-        body: {'currentPassword': 'wrong', 'newPassword': 'nouveau'});
+        body: {'currentPassword': 'wrong', 'newPassword': 'nouveau123'});
     expect(r.statusCode, 401);
     // The original password still works.
     expect(
         (await call('POST', 'api/login',
-            body: {'email': 'a@b.com', 'password': 'secret'}))
+            body: {'email': 'a@b.com', 'password': 'secret123'}))
             .statusCode,
         200);
   });
 
   test('change password: missing/empty fields → 400', () async {
-    final token = await register('a@b.com', 'secret');
+    final token = await register('a@b.com', 'secret123');
     // Missing newPassword.
     expect(
         (await call('POST', 'api/password',
-            token: token, body: {'currentPassword': 'secret'}))
+            token: token, body: {'currentPassword': 'secret123'}))
             .statusCode,
         400);
     // Missing currentPassword.
     expect(
         (await call('POST', 'api/password',
-            token: token, body: {'newPassword': 'nouveau'}))
+            token: token, body: {'newPassword': 'nouveau123'}))
             .statusCode,
         400);
     // Empty newPassword.
     expect(
         (await call('POST', 'api/password',
             token: token,
-            body: {'currentPassword': 'secret', 'newPassword': ''}))
+            body: {'currentPassword': 'secret123', 'newPassword': ''}))
             .statusCode,
         400);
   });
 
   test('change password: new one too long → 400', () async {
-    final token = await register('a@b.com', 'secret');
+    final token = await register('a@b.com', 'secret123');
     expect(
         (await call('POST', 'api/password',
             token: token,
-            body: {'currentPassword': 'secret', 'newPassword': 'x' * 300}))
+            body: {'currentPassword': 'secret123', 'newPassword': 'x' * 300}))
             .statusCode,
         400);
   });
 
   test('change password: unauthenticated → 401', () async {
-    await register('a@b.com', 'secret');
+    await register('a@b.com', 'secret123');
     expect(
         (await call('POST', 'api/password',
-            body: {'currentPassword': 'secret', 'newPassword': 'nouveau'}))
+            body: {'currentPassword': 'secret123', 'newPassword': 'nouveau123'}))
             .statusCode,
         401);
   });
 
   test('change password: logs out the other sessions, keeps the current one',
       () async {
-    final token = await register('a@b.com', 'secret');
+    final token = await register('a@b.com', 'secret123');
     // A second session (another device).
     final login = await call('POST', 'api/login',
-        body: {'email': 'a@b.com', 'password': 'secret'});
+        body: {'email': 'a@b.com', 'password': 'secret123'});
     final otherToken = (await json(login))['token'] as String;
     expect(otherToken, isNot(token));
     // Both sessions are valid before the change (404 = authenticated, no
@@ -412,7 +412,7 @@ void main() {
     expect((await call('GET', 'api/vault', token: otherToken)).statusCode, 404);
     // Changes the password from the current session.
     final r = await call('POST', 'api/password', token: token,
-        body: {'currentPassword': 'secret', 'newPassword': 'nouveau'});
+        body: {'currentPassword': 'secret123', 'newPassword': 'nouveau123'});
     expect(r.statusCode, 200);
     // The current session stays valid.
     expect((await call('GET', 'api/vault', token: token)).statusCode, 404);
@@ -421,8 +421,8 @@ void main() {
   });
 
   test('two isolated accounts (distinct blobs)', () async {
-    final t1 = await register('a@b.com', 'secret1');
-    final t2 = await register('c@d.com', 'secret2');
+    final t1 = await register('a@b.com', 'secret1aa');
+    final t2 = await register('c@d.com', 'secret2aa');
     await call('PUT', 'api/vault', token: t1,
         body: {'blob': base64.encode([1]), 'version': 1, 'timestamp': 1000, 'checksum': 'a'});
     await call('PUT', 'api/vault', token: t2,
@@ -436,8 +436,8 @@ void main() {
   const day = 24 * 60 * 60 * 1000;
 
   test('purge: inactive account deleted, active account kept', () async {
-    await register('a@b.com', 'secret1');
-    await register('c@d.com', 'secret2');
+    await register('a@b.com', 'secret1aa');
+    await register('c@d.com', 'secret2aa');
     // Ages a@b.com (inactive for 60 days).
     final now = DateTime.now().millisecondsSinceEpoch;
     final userA = db.userByEmail('a@b.com')!;
@@ -451,7 +451,7 @@ void main() {
 
   test('purge: a vault access refreshes last_access_at (account kept)',
       () async {
-    final token = await register('a@b.com', 'secret');
+    final token = await register('a@b.com', 'secret123');
     final now = DateTime.now().millisecondsSinceEpoch;
     final user = db.userByEmail('a@b.com')!;
     db.setLastAccessAt(user.$1, now - 60 * day); // inactive for 60 days
@@ -480,7 +480,7 @@ void main() {
     }
 
     final reg = await callAudited('POST', 'api/register',
-        body: {'email': 'audit@x.com', 'password': 'secret'});
+        body: {'email': 'audit@x.com', 'password': 'secret123'});
     final token = reg['token'] as String;
     await callAudited('PUT', 'api/vault', token: token, body: {
       'blob': base64Encode([1, 2]),
@@ -500,7 +500,7 @@ void main() {
     expect(
         lines.every((l) => RegExp(r'^\d{4}-\d{2}-\d{2}T').hasMatch(l)), isTrue);
     // No secret in the log: no password, no token, no blob.
-    expect(lines.any((l) => l.contains('secret')), isFalse);
+    expect(lines.any((l) => l.contains('secret123')), isFalse);
     expect(lines.any((l) => l.contains(token)), isFalse);
   });
 
@@ -535,7 +535,7 @@ void main() {
         'POST',
         Uri.parse('http://localhost/api/register'),
         headers: {'content-type': 'application/json'},
-        body: jsonEncode({'email': email, 'password': 'secret'}),
+        body: jsonEncode({'email': email, 'password': 'secret123'}),
       );
       return await throttledServer.handler(req);
     }
@@ -561,20 +561,20 @@ void main() {
   test('login migre automatiquement un compte legacy Argon2d vers Argon2id', () async {
     final auth = Auth();
     final salt = auth.randomSalt();
-    final legacyHash = auth.hashPassword('secret', salt, type: Argon2Parameters.ARGON2_d);
+    final legacyHash = auth.hashPassword('secret123', salt, type: Argon2Parameters.ARGON2_d);
     db.createUser('legacy@x.com', legacyHash, salt, DateTime.now().millisecondsSinceEpoch);
 
     // Vérifie que le hash initial est bien Argon2d
     final userBefore = db.userByEmail('legacy@x.com')!;
-    expect(auth.verifyPasswordWithUpgradeCheck('secret', userBefore.$3, userBefore.$2).$2, isTrue);
+    expect(auth.verifyPasswordWithUpgradeCheck('secret123', userBefore.$3, userBefore.$2).$2, isTrue);
 
     // Connexion réussie
-    final r = await call('POST', 'api/login', body: {'email': 'legacy@x.com', 'password': 'secret'});
+    final r = await call('POST', 'api/login', body: {'email': 'legacy@x.com', 'password': 'secret123'});
     expect(r.statusCode, 200);
 
     // Vérifie que le hash stocké a été automatiquement migré vers Argon2id (needsUpgrade == false)
     final userAfter = db.userByEmail('legacy@x.com')!;
-    final check = auth.verifyPasswordWithUpgradeCheck('secret', userAfter.$3, userAfter.$2);
+    final check = auth.verifyPasswordWithUpgradeCheck('secret123', userAfter.$3, userAfter.$2);
     expect(check.$1, isTrue);
     expect(check.$2, isFalse);
   });

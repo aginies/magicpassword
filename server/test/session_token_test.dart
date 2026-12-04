@@ -139,7 +139,7 @@ void main() {
       'POST',
       Uri.parse('http://localhost/api/register'),
       headers: {'content-type': 'application/json'},
-      body: jsonEncode({'email': 'a@b.com', 'password': 'secret'}),
+      body: jsonEncode({'email': 'a@b.com', 'password': 'secret123'}),
     ));
     final body =
         jsonDecode(await response.readAsString()) as Map<String, dynamic>;

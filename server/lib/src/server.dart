@@ -228,10 +228,32 @@ class SyncServer {
 
   static void _stdoutLog(String line) => stdout.writeln(line);
 
+  /// Vrai pour un caractère qui peut casser une ligne de journal : contrôles
+  /// ASCII (`\n`, `\r`, `\t`, `\x00`…), `DEL` et les séparateurs de ligne
+  /// Unicode (`U+2028`/`U+2029`, interprétés comme des retours à la ligne par
+  /// certains lecteurs).
+  static bool _isLogBreaking(int c) =>
+      c < 0x20 || c == 0x7f || c == 0x2028 || c == 0x2029;
+
+  /// Neutralise les caractères de contrôle d'un champ libre avant de l'écrire
+  /// dans le journal (remplacés par `_`).
+  ///
+  /// `_audit` concatène des valeurs fournies par le client (email, nom de
+  /// groupe). Sans ce filtre, un nom de groupe `x\n2026-… REGISTER a@b ok`
+  /// fabriquait de fausses lignes d'audit — et un email avec `\r` réécrivait
+  /// la ligne précédente dans un terminal.
+  static String _logSafe(String value) {
+    if (!value.codeUnits.any(_isLogBreaking)) return value;
+    return String.fromCharCodes(
+      value.codeUnits.map((c) => _isLogBreaking(c) ? 0x5f : c),
+    );
+  }
+
   /// Ligne d'audit horodatée : `<ISO-8601> <ACTION> <email> <détails>`.
   void _audit(String action, String email, [String detail = '']) {
     final ts = DateTime.now().toIso8601String();
-    _log('$ts $action $email${detail.isEmpty ? '' : ' $detail'}');
+    final safeDetail = detail.isEmpty ? '' : ' ${_logSafe(detail)}';
+    _log('$ts $action ${_logSafe(email)}$safeDetail');
   }
 
   /// Extrait l'IP cliente (pour le rate limiting).
@@ -289,10 +311,27 @@ class SyncServer {
   static const int _maxPasswordLength = 256;
   static const int _maxChecksumLength = 128; // le client envoie un SHA-256 hex (64)
 
+  /// Longueur minimale d'un mot de passe **créé** (inscription, changement).
+  ///
+  /// Volontairement pas appliquée au login : un compte créé avant cette règle
+  /// doit rester utilisable, et un 400 sur un mot de passe trop court y ferait
+  /// de toute façon fuiter le fait qu'aucun compte ne peut l'avoir (le login
+  /// reste sur un 401 générique). Huit caractères est le minimum NIST/OWASP
+  /// courant ; au-delà c'est [StrengthMeter] côté app qui conseille.
+  static const int _minPasswordLength = 8;
+
   /// Refuse un email/mot de passe anormalement long (400).
   void _checkCredentialsLength(String email, String password) {
     if (email.length > _maxEmailLength || password.length > _maxPasswordLength) {
       throw _ApiError('email or password too long', 400);
+    }
+  }
+
+  /// Refuse un mot de passe créé trop court (400).
+  void _checkNewPassword(String password) {
+    if (password.length < _minPasswordLength) {
+      throw _ApiError(
+          'password must be at least $_minPasswordLength characters', 400);
     }
   }
 
@@ -318,6 +357,9 @@ class SyncServer {
       }
       if (request.method == 'POST' && path == 'api/password') {
         return await _changePassword(request);
+      }
+      if (request.method == 'DELETE' && path == 'api/session') {
+        return await _logout(request);
       }
       if (request.method == 'DELETE' && path == 'api/account') {
         return await _deleteAccount(request);
@@ -368,10 +410,16 @@ class SyncServer {
     return decoded;
   }
 
-  int? _userId(Request request) {
+  /// Jeton du header `Authorization: Bearer <token>`, `null` s'il est absent.
+  String? _bearerToken(Request request) {
     final header = request.headers['authorization'];
     if (header == null || !header.startsWith('Bearer ')) return null;
-    final token = header.substring('Bearer '.length);
+    return header.substring('Bearer '.length);
+  }
+
+  int? _userId(Request request) {
+    final token = _bearerToken(request);
+    if (token == null) return null;
     return _db.userIdForToken(token);
   }
 
@@ -404,6 +452,7 @@ class SyncServer {
       throw _ApiError('email and password required', 400);
     }
     _checkCredentialsLength(email, password);
+    _checkNewPassword(password);
     // Jeton d'inscription (si configuré) : vérifié AVANT la recherche en base,
     // sinon un attaquant sans jeton pourrait deviner quels emails existent
     // (409 vs 403). Même message « manquant » et « erroné » : pas d'oracle.
@@ -556,6 +605,21 @@ class SyncServer {
         {'stored': true, 'version': version, 'timestamp': ts, 'checksum': checksum});
   }
 
+  /// `DELETE /api/session` : révoque la session courante.
+  ///
+  /// Sans cette route, « se déconnecter » côté client ne faisait qu'oublier le
+  /// jeton local : une copie (sauvegarde de `browser.storage`, disque volé)
+  /// restait valide jusqu'à l'expiration, 24 h. La route exige un jeton valide
+  /// — répondre à un jeton inconnu donnerait un oracle sur sa validité — mais
+  /// supprimer la session est sans effet de bord, donc l'appel est sûr à
+  /// répéter.
+  Future<Response> _logout(Request request) async {
+    final userId = _requireAuth(request);
+    _db.deleteSession(_bearerToken(request)!);
+    _audit('LOGOUT', _emailOf(userId), 'ok');
+    return _json({'revoked': true});
+  }
+
   Future<Response> _deleteAccount(Request request) async {
     final userId = _requireAuth(request);
     _audit('DELETE', _emailOf(userId), 'account + vault');
@@ -583,12 +647,10 @@ class SyncServer {
     if (current == null || next == null) {
       throw _ApiError('currentPassword and newPassword required', 400);
     }
-    if (next.isEmpty) {
-      throw _ApiError('newPassword required', 400);
-    }
     if (next.length > _maxPasswordLength) {
       throw _ApiError('new password too long', 400);
     }
+    _checkNewPassword(next);
     final user = _db.userById(userId);
     final bool valid = await _authSemaphore.run(() async {
       if (user == null) return false;

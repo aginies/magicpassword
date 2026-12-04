@@ -36,7 +36,7 @@ void main() {
 
   group('suivi d\'activité', () {
     test('écrit last_access_at au plus une fois par heure', () async {
-      await register('a@b.com', 'secret');
+      await register('a@b.com', 'secret123');
       final id = db.userByEmail('a@b.com')!.$1;
       int lastAccess() => db.listUsers().firstWhere((u) => u.id == id).lastAccessAt;
 
@@ -54,7 +54,7 @@ void main() {
     });
 
     test('un accès authentifié rafraîchit last_access_at', () async {
-      final token = await register('a@b.com', 'secret');
+      final token = await register('a@b.com', 'secret123');
       final id = db.userByEmail('a@b.com')!.$1;
       final now = DateTime.now().millisecondsSinceEpoch;
       db.setLastAccessAt(id, now - Db.activityGranularityMs - 1000);
@@ -73,7 +73,7 @@ void main() {
 
   group('plafonds de body', () {
     test('un Content-Length trop gros est refusé avant lecture (413)', () async {
-      final token = await register('a@b.com', 'secret');
+      final token = await register('a@b.com', 'secret123');
       // Le corps réel est minuscule : seule l'annonce est énorme. Le serveur
       // doit refuser sans lire — c'est ce qui distingue un plafond d'un
       // compteur après accumulation.
@@ -96,7 +96,7 @@ void main() {
       // 24 Mio est le plafond du body de blob ; un endpoint de contrôle garde
       // les 50 Mio génériques. On vérifie ici qu'aucun plafond parasite ne
       // s'applique à `/api/password` (qui répond 400, pas 413).
-      final token = await register('a@b.com', 'secret');
+      final token = await register('a@b.com', 'secret123');
       final response = await server.handler(Request(
         'POST',
         Uri.parse('http://localhost/api/password'),
@@ -111,7 +111,7 @@ void main() {
     });
 
     test('un blob de coffre au-delà de 16 Mio est refusé (413)', () async {
-      final token = await register('a@b.com', 'secret');
+      final token = await register('a@b.com', 'secret123');
       final tooBig = base64.encode(Uint8List(16 * 1024 * 1024 + 1));
       final response = await server.handler(Request(
         'PUT',
@@ -145,7 +145,7 @@ void main() {
           'content-type': 'application/json',
           'x-forwarded-for': xff,
         },
-        body: jsonEncode({'email': email, 'password': 'secret'}),
+        body: jsonEncode({'email': email, 'password': 'secret123'}),
       ));
       await response.readAsString();
       return response.statusCode;

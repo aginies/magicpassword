@@ -95,8 +95,11 @@ All responses are JSON. Auth uses `Authorization: Bearer <token>`.
 | GET  | `/api/vault`    | — (auth) | `{blob, version, timestamp, checksum}` (404 if empty) |
 | PUT  | `/api/vault`    | `{blob, version[, timestamp], checksum}` (auth) | `{stored:true, version, timestamp, checksum}` |
 | DELETE | `/api/account` | — (auth) | 204 |
+| DELETE | `/api/session` | — (auth) | `{revoked:true}` (401 without a valid token) |
 
-`blob` is base64. `timestamp` is in milliseconds.
+`blob` is base64. `timestamp` is in milliseconds. Passwords must be at
+least 8 characters when **created** (register, change); login is not
+length-gated, so accounts created earlier keep working.
 
 ### Shared groups
 
