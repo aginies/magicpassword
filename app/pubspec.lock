@@ -490,7 +490,7 @@ packages:
       path: "../core"
       relative: true
     source: path
-    version: "0.9.9"
+    version: "0.9.10"
   matcher:
     dependency: transitive
     description:
