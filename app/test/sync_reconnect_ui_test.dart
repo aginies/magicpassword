@@ -9,8 +9,6 @@ import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:magicpassword/l10n/app_localizations.dart';
-import 'package:magicpassword/l10n/delegates.dart';
 import 'package:magicpassword/platform/biometric_backend.dart';
 import 'package:magicpassword/sync/sync_client.dart';
 import 'package:magicpassword/sync/sync_credentials.dart';
@@ -19,6 +17,7 @@ import 'package:magicpassword/ui/widgets/sync_status.dart';
 
 import 'fakes/fake_biometric_backend.dart';
 import 'fakes/fake_secret_store.dart';
+import 'support/pump.dart';
 import 'support/temp_dir.dart';
 
 /// Top bar: the "Offline" indicator (expired session) is clickable and opens the
@@ -104,11 +103,8 @@ void main() {
     await tester.pumpWidget(
       ChangeNotifierProvider<SyncService>.value(
         value: sync,
-        child: MaterialApp(
-          localizationsDelegates: appLocalizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          locale: const Locale('fr'),
-          home: Scaffold(
+        child: testApp(
+          Scaffold(
             appBar: AppBar(
               actions: [SyncStatusIndicator(biometric: biometric)],
             ),

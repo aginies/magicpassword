@@ -8,8 +8,6 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:magicpassword/app.dart';
-import 'package:magicpassword/l10n/app_localizations.dart';
-import 'package:magicpassword/l10n/delegates.dart';
 import 'package:magicpassword/state/group_controller.dart';
 import 'package:magicpassword/state/settings.dart';
 import 'package:magicpassword/state/vault_controller.dart';
@@ -18,6 +16,8 @@ import 'package:magicpassword/sync/sync_service.dart';
 import 'package:magicpassword/ui/widgets/group_code_dialog.dart';
 
 import 'support/fake_group_server.dart';
+import 'support/fast_config.dart';
+import 'support/pump.dart';
 import 'support/temp_dir.dart';
 
 /// La vue **Groupes de partage** doit suivre les mutations (création, sortie,
@@ -34,8 +34,6 @@ void main() {
   late VaultController vault;
   late Settings settings;
   late SyncService sync;
-
-  const fastConfig = VaultConfig(kdfMemoryKiB: 16 * 1024);
 
   /// Laisse tourner l'event loop réel (E/S du coffre) puis pompe une frame.
   Future<void> pumpReal(
@@ -92,12 +90,7 @@ void main() {
           ChangeNotifierProvider<SyncService>.value(value: sync),
           ChangeNotifierProvider<GroupController>.value(value: groups),
         ],
-        child: MaterialApp(
-          localizationsDelegates: appLocalizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          locale: const Locale('fr'),
-          home: const UnlockedShell(),
-        ),
+        child: testApp(const UnlockedShell()),
       ),
     );
     await tester.pumpAndSettle();

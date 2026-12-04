@@ -15,6 +15,8 @@ import 'package:magicpassword/sync/sync_service.dart';
 import 'package:magicpassword/ui/theme.dart';
 import 'package:magicpassword/ui/widgets/sync_progress.dart';
 
+import 'support/pump.dart';
+
 /// Stateful child: [last] keeps a reference to the current State, to detect an
 /// unmount/remount (a new instance means the state was lost).
 class _Probe extends StatefulWidget {
@@ -82,11 +84,8 @@ void main() {
     addTearDown(sync.dispose);
 
     await tester.pumpWidget(
-      MaterialApp(
-        localizationsDelegates: appLocalizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        locale: const Locale('fr'),
-        home: ChangeNotifierProvider<SyncService>.value(
+      testApp(
+        ChangeNotifierProvider<SyncService>.value(
           value: sync,
           child: const SyncProgressGate(child: _Probe()),
         ),
