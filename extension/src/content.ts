@@ -836,12 +836,6 @@ function groupCode(code: string): string {
   return code.replace(/(\d{3})(?=\d)/g, '$1 ');
 }
 
-/** Code TOTP courant de l'entrée, ou `''` si l'entrée n'a pas de secret lisible. */
-function currentCode(entry: KdbxEntry | null): string {
-  const config = otpFromEntry(entry);
-  return config ? groupCode(totpCodeAt(config, Math.floor(Date.now() / 1000))) : '';
-}
-
 /**
  * Remplit le champ de code à usage unique avec le code courant de l'entrée.
  *

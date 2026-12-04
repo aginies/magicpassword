@@ -5,6 +5,12 @@
     "moduleResolution": "bundler",
     "lib": ["ES2022", "DOM", "DOM.Iterable", "WebWorker"],
     "strict": true,
+    // Le typecheck de la CI n'activait pas ces deux règles : trois déclarations
+    // mortes (une fonction de content.ts, un wrapper Salsa20 et une interface
+    // du parser) ont survécu des mois. Sans elles, `tsc` ne dit rien d'un code
+    // que personne n'appelle.
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
     "noEmit": true,
     "esModuleInterop": true,
     "skipLibCheck": true,

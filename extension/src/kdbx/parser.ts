@@ -194,15 +194,6 @@ function chacha20Decrypt(
   return chacha20(key, nonce, data);
 }
 
-/** Déchiffrement Salsa20 (stream cipher, XOR). */
-function salsa20Decrypt(
-  key: Uint8Array,
-  nonce: Uint8Array,
-  data: Uint8Array,
-): Uint8Array {
-  return salsa20(key, nonce, data);
-}
-
 /**
  * Stream cipher à état (spéc. KeePass) : une seule instance pour tout le
  * fichier, l'état avance de la longueur de chaque ciphertext, dans l'ordre
@@ -525,16 +516,6 @@ function base64Decode(b64: string): Uint8Array {
 // ---------------------------------------------------------------------------
 // Parsing XML
 // ---------------------------------------------------------------------------
-
-interface XmlEntry {
-  title: string;
-  username: string;
-  password: string;
-  url: string;
-  notes: string;
-  tags: string;
-  groupPath: string;
-}
 
 /**
  * Parse le XML du document DOM et extrait les entrées.
