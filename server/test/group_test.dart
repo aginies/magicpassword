@@ -18,10 +18,7 @@ void main() {
   final h = Harness(sessionTtl: const Duration(hours: 1));
   final List<String> audit = h.auditLines;
 
-  setUp(() {
-    audit.clear();
-    h.start();
-  });
+  setUp(h.start);
   tearDown(h.close);
 
   final now = DateTime.now().millisecondsSinceEpoch;

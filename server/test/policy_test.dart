@@ -12,10 +12,7 @@ void main() {
   // Le journal d'audit est lu par les tests de S10.
   final List<String> lines = h.auditLines;
 
-  setUp(() {
-    lines.clear();
-    h.start();
-  });
+  setUp(h.start);
   tearDown(h.close);
 
   group('longueur minimale (S6)', () {
