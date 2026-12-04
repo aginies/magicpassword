@@ -184,6 +184,13 @@ class Db {
     }
   }
 
+  /// Nombre de lignes touchées par la **dernière** instruction de la connexion.
+  ///
+  /// À appeler immédiatement après le `DELETE`/`UPDATE` dont on veut le compte :
+  /// `changes()` ne survit pas à l'instruction suivante. C'est pourquoi c'est un
+  /// appel isolé et non une valeur relue plus loin.
+  int _changed() => _db.select('SELECT changes()').first.values.first as int;
+
   // --- users -------------------------------------------------------------
 
   /// Crée un utilisateur et renvoie son id. Lève si l'email existe déjà.
@@ -315,7 +322,7 @@ class Db {
     late int purged;
     _tx(() {
       _db.execute('DELETE FROM users WHERE last_access_at < ?', [thresholdMs]);
-      purged = _db.select('SELECT changes()').first.values.first as int;
+      purged = _changed();
       // Les appartenances sont parties en cascade : les groupes devenus vides
       // suivent (sinon leur blob resterait orphelin, sans aucun ayant droit).
       purgeEmptyGroups();
@@ -562,7 +569,7 @@ class Db {
         'DELETE FROM group_members WHERE group_id = ? AND user_id = ?',
         [groupId, userId],
       );
-      removed = (_db.select('SELECT changes()').first.values.first as int) > 0;
+      removed = _changed() > 0;
       if (!removed) return;
       _db.execute(
         'UPDATE groups SET key_version = key_version + 1, last_activity_at = ? '
@@ -586,7 +593,7 @@ class Db {
   int purgeEmptyGroups() {
     _db.execute('DELETE FROM groups WHERE NOT EXISTS '
         '(SELECT 1 FROM group_members WHERE group_id = groups.id)');
-    return _db.select('SELECT changes()').first.values.first as int;
+    return _changed();
   }
 
   /// Purge les groupes dont la dernière activité est antérieure à
@@ -595,7 +602,7 @@ class Db {
   int purgeStaleGroups(int thresholdMs) {
     _db.execute('DELETE FROM groups WHERE last_activity_at < ?',
         [thresholdMs]);
-    return _db.select('SELECT changes()').first.values.first as int;
+    return _changed();
   }
 
   void _touchGroup(int groupId, int nowMs) {
