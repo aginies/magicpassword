@@ -191,6 +191,14 @@ device — is hashed with **Argon2id** (64 MiB, 3 iterations, 1 lane, RFC 9106) 
 work and are rehashed to Argon2id on their first successful login. See
 [server/README.md](server/README.md#account-passwords).
 
+**Share-group vaults deliberately use a light KDF.** A group vault's password is
+not a passphrase but `hex(K_g)`, a random 256-bit key: Argon2 has no passphrase
+to slow down (brute force is already 2^256). Group vaults are therefore created
+with 8 MiB × 1 iteration (`GroupController.groupVaultConfig`) — about 30 ms per
+opening instead of about 1 s, weakening nothing. The personal vault keeps
+128 MiB × 2. Parameters are read back from the blob header, so groups created
+before this change (full strength) still open.
+
 ## Typed model (Phase 2)
 
 `Entry` and `Group` are thin wrappers over the KDBX API; they expose the standard

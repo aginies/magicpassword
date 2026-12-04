@@ -221,6 +221,38 @@ void main() {
     );
   });
 
+  test('opening the group again does not re-download the envelope', () async {
+    final id = await controller.createGroup('Family');
+    await controller.open(id);
+    expect(server.vaultPulls, 1);
+
+    // Retour sur l'écran du groupe (même groupe, même version serveur) : le
+    // coffre déchiffré est déjà en mémoire, rien à re-télécharger.
+    await controller.open(id);
+    expect(server.vaultPulls, 1, reason: 'le blob ne repart pas sur le réseau');
+    expect(server.vaultMetas, greaterThan(1));
+    expect(controller.isGroupOpen, isTrue);
+
+    // Après fermeture, il faut bien un nouveau téléchargement (le contenu
+    // déchiffré a été effacé de la mémoire).
+    controller.closeGroup();
+    await controller.open(id);
+    expect(server.vaultPulls, 2);
+  });
+
+  test('saveGroup checks the server state without pulling the blob', () async {
+    final id = await controller.createGroup('Family');
+    await controller.open(id);
+    final pullsAfterOpen = server.vaultPulls;
+
+    await controller.shareEntry(await _personalEntry());
+    expect(server.vaultPulls, pullsAfterOpen,
+        reason: 'seul le timestamp serveur est lu avant de pousser');
+    expect((await GroupClient('https://sync.example', token: 'tok', httpClient: server.client)
+            .pullVaultMeta(id))!
+        .version, 2);
+  });
+
   test('shareEntry copies every field into the group vault', () async {
     final id = await controller.createGroup('Family');
     await controller.open(id);

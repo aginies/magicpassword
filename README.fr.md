@@ -193,6 +193,15 @@ dans `server/lib/src/auth.dart` ; les comptes créés en Argon2d avant la 0.9.4
 restent valables et sont réhachés en Argon2id à leur première connexion
 réussie. Voir [server/README.fr.md](server/README.fr.md#mots-de-passe-de-compte).
 
+**Le KDF des coffres de groupe est volontairement léger.** Le mot de passe d'un
+coffre de groupe n'est pas une phrase secrète mais `hex(K_g)`, une clé aléatoire
+de 256 bits : Argon2 n'a aucune phrase à ralentir (la force brute est déjà à
+2^256). Ces coffres sont donc créés avec 8 Mio × 1 itération
+(`GroupController.groupVaultConfig`), soit ≈30 ms par ouverture au lieu d'≈1 s,
+sans rien affaiblir. Le coffre personnel garde 128 Mio × 2. Les paramètres sont
+relus dans l'en-tête du blob : les groupes créés avant ce changement (paramètres
+pleins) s'ouvrent toujours.
+
 ## Modèle typé (Phase 2)
 
 `Entry` et `Group` sont des wrappers fins au-dessus de l'API KDBX ; ils exposent

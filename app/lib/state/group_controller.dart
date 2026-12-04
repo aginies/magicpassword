@@ -77,8 +77,22 @@ class GroupController extends ChangeNotifier {
     required this._clientFactory,
     this._selfEmail,
     SecretStore? store,
-    this._config = const VaultConfig(),
+    this._config = groupVaultConfig,
   }) : _store = store ?? const KeystoreSecretStore();
+
+  /// Paramètres KDF des coffres de groupe.
+  ///
+  /// Leur « mot de passe » n'est pas une phrase humaine mais `hex(K_g)`, une
+  /// clé aléatoire de 256 bits : Argon2 n'a aucune phrase à ralentir, la force
+  /// brute est déjà hors d'atteinte (2^256). Les paramètres du coffre personnel
+  /// (128 Mio × 2, ≈1 s) ne protégeraient donc rien ici et se paieraient à
+  /// **chaque** ouverture de groupe : 8 Mio × 1 (le minimum du format, ≈30 ms)
+  /// suffit. Les paramètres réels sont relus dans l'en-tête du blob, les
+  /// groupes existants (créés avec 128 Mio) restent ouvrables tels quels.
+  static const VaultConfig groupVaultConfig = VaultConfig(
+    kdfMemoryKiB: 8 * 1024,
+    kdfIterations: 1,
+  );
 
   final GroupClient? Function() _clientFactory;
   final String? Function()? _selfEmail;
@@ -248,6 +262,10 @@ class GroupController extends ChangeNotifier {
 
   /// Ouvre le coffre du groupe [groupId] : vérifie la version de clé, pull du
   /// blob, déchiffrement avec `hex(K_g)`.
+  ///
+  /// L'état du blob est interrogé **avant** de le télécharger : rouvrir le
+  /// groupe déjà ouvert (et inchangé côté serveur) ne re-télécharge rien — le
+  /// coffre déchiffré est déjà en mémoire.
   Future<void> open(int groupId) async {
     final client = _requireClient();
     await _run(() async {
@@ -257,6 +275,17 @@ class GroupController extends ChangeNotifier {
       if (detail.keyVersion > code.keyVersion) {
         throw GroupException(GroupErrorKind.keyStale,
             'server v${detail.keyVersion} > local v${code.keyVersion}');
+      }
+      final remote = await client.pullVaultMeta(groupId);
+      if (remote == null) throw GroupException(GroupErrorKind.noBlob);
+      // Même groupe, même version serveur, coffre encore en mémoire : rien à
+      // re-télécharger ni à re-déchiffrer.
+      if (_vault != null &&
+          _active?.id == groupId &&
+          _base?.timestamp == remote.timestamp) {
+        _active = detail;
+        _key = code;
+        return;
       }
       final meta = await client.pullVault(groupId);
       if (meta == null) throw GroupException(GroupErrorKind.noBlob);
@@ -319,11 +348,16 @@ class GroupController extends ChangeNotifier {
     final vault = _requireVault();
     final id = _active!.id;
     await _run(() async {
-      final remote = await client.pullVault(id);
-      if (remote != null && _base != null && remote.timestamp > _base!.timestamp) {
-        await _adopt(remote);
+      // État du serveur sans le blob : le cas courant (« rien n'a bougé depuis
+      // notre dernière synchro ») ne télécharge pas l'enveloppe du groupe.
+      final remoteMeta = await client.pullVaultMeta(id);
+      if (remoteMeta != null &&
+          _base != null &&
+          remoteMeta.timestamp > _base!.timestamp) {
+        final remote = await client.pullVault(id);
+        if (remote != null) await _adopt(remote);
         throw GroupException(GroupErrorKind.conflict,
-            'server ts=${remote.timestamp} > base ts=${_base!.timestamp}');
+            'server ts=${remoteMeta.timestamp} > base ts=${_base!.timestamp}');
       }
       final blob = await vault.save();
       final meta = VaultMeta(
@@ -333,8 +367,15 @@ class GroupController extends ChangeNotifier {
         checksum: sha256.convert(blob).toString(),
       );
       try {
-        await client.pushVault(id, meta);
-        _base = meta;
+        final result = await client.pushVault(id, meta);
+        // Le timestamp est assigné par le serveur : c'est lui qui fait foi
+        // pour la comparaison « pull d'abord » de la prochaine synchro.
+        _base = VaultMeta(
+          blob: meta.blob,
+          version: result.version,
+          timestamp: result.timestamp,
+          checksum: result.checksum,
+        );
       } on SyncConflictException catch (e) {
         final current = await client.pullVault(id);
         if (current != null) await _adopt(current);
@@ -445,7 +486,7 @@ class GroupController extends ChangeNotifier {
     // `changePassword` ré-encapsule le même contenu (aucune perte d'entrée).
     await vault.changePassword(fresh.vaultPassword);
     final blob = await vault.save();
-    final meta = VaultMeta(
+    var meta = VaultMeta(
       blob: blob,
       // Rotation = nouvelle version logique du blob : la clé a changé, le
       // contenu doit être repoussé même si l'ancien blob était plus récent.
@@ -454,7 +495,13 @@ class GroupController extends ChangeNotifier {
       checksum: sha256.convert(blob).toString(),
     );
     try {
-      await client.pushVault(groupId, meta);
+      final result = await client.pushVault(groupId, meta);
+      meta = VaultMeta(
+        blob: meta.blob,
+        version: result.version,
+        timestamp: result.timestamp,
+        checksum: result.checksum,
+      );
     } on SyncConflictException catch (e) {
       throw GroupException(GroupErrorKind.conflict, e.message);
     }
