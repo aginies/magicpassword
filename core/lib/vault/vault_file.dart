@@ -190,6 +190,12 @@ class VaultFile {
       );
     } on KdbxException catch (e) {
       throw CorruptVaultException('inner KDBX4: $e', cause: e);
+    } catch (e) {
+      // Un KDBX4 hostile (taille de bloc, index de champ, offset hors bornes…)
+      // fait remonter des erreurs non typées (`RangeError`, `FormatException`).
+      // L'appelant n'a qu'un seul contrat : une exception typée, jamais un
+      // plantage — d'où la conversion systématique.
+      throw CorruptVaultException('inner KDBX4: $e', cause: e);
     }
 
     return UnlockedVault(
@@ -283,6 +289,13 @@ class VaultFile {
       return _openFailure(_errorUnsupported, e.message);
     } on CorruptVaultException catch (e) {
       return _openFailure(_errorCorrupt, e.message);
+    } catch (e) {
+      // Filet de sécurité : un en-tête tronqué ou forgé produit des erreurs
+      // non typées (vues `Uint8List` hors bornes, `FormatException`, erreur de
+      // l'isolate d'Argon2). Sans cette conversion, elles traverseraient la
+      // frontière de l'isolate et l'app verrait un plantage au lieu d'un
+      // « coffre corrompu ».
+      return _openFailure(_errorCorrupt, 'unreadable envelope: $e');
     }
   }
 

@@ -50,6 +50,13 @@ Trois conséquences pour l'API :
   chaque édition et pousse le blob obtenu ;
 - `Envelope` lie son en-tête en données additionnelles AES-GCM : un en-tête
   trafiqué échoue avant le déchiffrement.
+- l'en-tête n'est pas **digne de confiance** pour autant : le KDF tourne avant
+  l'authentification, donc `open` refuse des paramètres hors bornes
+  (8 Mio–512 Mio, 1–10 itérations, 1–4 fils) avant de dériver quoi que ce soit —
+  sinon un fichier forgé réclamerait 1 Gio et des minutes de CPU gratis ;
+- **un fichier hostile ne plante jamais** : `open` convertit tout échec de
+  lecture (en-tête tronqué, longueur de bloc forgée, KDBX4 illisible derrière
+  une enveloppe valide) en l'une des trois exceptions typées ci-dessus.
 
 ## Conventions
 

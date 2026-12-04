@@ -49,6 +49,13 @@ knowing when using the API:
   edit and pushes the resulting blob;
 - `Envelope` binds its header as AES-GCM additional data: a tampered header
   fails before decryption.
+- the header **is not trusted** either: the KDF runs before authentication, so
+  `open` refuses out-of-range parameters (8 MiB–512 MiB, 1–10 iterations, 1–4
+  lanes) before deriving anything — otherwise a forged file could ask for
+  1 GiB and minutes of CPU for free;
+- **a hostile file never crashes**: `open` converts every parse failure
+  (truncated header, forged block length, garbage behind a valid envelope) into
+  one of the three typed exceptions above.
 
 ## Conventions
 

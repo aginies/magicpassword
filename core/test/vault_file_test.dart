@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:kdbx/kdbx.dart';
@@ -158,6 +159,75 @@ void main() {
     final badVer = Uint8List.fromList(vaultBytes);
     badVer[13] = 0x99;
     expect(() => Envelope.parse(badVer), throwsA(isA<CorruptVaultException>()));
+  });
+
+  group('hostile or damaged file (S7)', () {
+    /// Contrat de [VaultFile.open] : une exception typée, jamais un plantage
+    /// (`RangeError`, `FormatException`… ne doivent pas traverser l'isolate).
+    final typed = throwsA(
+      anyOf(
+        isA<CorruptVaultException>(),
+        isA<WrongPasswordException>(),
+        isA<UnsupportedVaultException>(),
+      ),
+    );
+
+    test('truncated at any header boundary → typed exception', () async {
+      // Toutes les frontières de champs de l'enveloppe, plus quelques coupes
+      // dans le KDBX4 chiffré (tag GCM incomplet).
+      const headerLen = 14 + 32 + 2 + 1216 + 2 + 1120 + 2 + 12;
+      final cuts = <int>{
+        0, 1, 3, 4, 5, 6, 10, 12, 13, 14, 20, 45, 46, 47, 48, 100,
+        headerLen - 1, headerLen, headerLen + 1, headerLen + 8,
+        headerLen + 16, vaultBytes.length - 1,
+      };
+      for (final n in cuts) {
+        await expectLater(
+          VaultFile.open(vaultBytes.sublist(0, n), 'correct horse battery staple'),
+          typed,
+          reason: 'coupe à $n octets',
+        );
+      }
+    });
+
+    test('random bytes behind a valid magic and version → typed exception',
+        () async {
+      final random = Random(1234);
+      final forged = Uint8List(4096);
+      forged.setAll(0, Envelope.magic);
+      forged[4] = Envelope.currentVersion;
+      for (var i = 5; i < forged.length; i++) {
+        forged[i] = random.nextInt(256);
+      }
+      await expectLater(VaultFile.open(forged, 'whatever'), typed);
+    });
+
+    test('absurd KDF parameters are refused before any KDF work (S8)', () async {
+      // Le KDF tourne *avant* l'authentification : un fichier forgé ne doit
+      // pas pouvoir réclamer 1 GiB et 100 itérations (déni de service).
+      final cases = <String, void Function(Uint8List)>{
+        'memory 1 GiB': (b) =>
+            ByteData.sublistView(b).setUint32(6, 1024 * 1024, Endian.big),
+        'iterations 100': (b) =>
+            ByteData.sublistView(b).setUint16(10, 100, Endian.big),
+        'parallelism 64': (b) => b[12] = 64,
+      };
+      for (final entry in cases.entries) {
+        final forged = Uint8List.fromList(vaultBytes);
+        entry.value(forged);
+        await expectLater(
+          VaultFile.open(forged, 'correct horse battery staple'),
+          throwsA(
+            isA<CorruptVaultException>().having(
+              (e) => e.message,
+              'message',
+              contains('allowed'),
+            ),
+          ),
+          reason: entry.key,
+        );
+      }
+    });
   });
 
   test('truncated ciphertext (< 16-byte tag) → CorruptVaultException', () {
