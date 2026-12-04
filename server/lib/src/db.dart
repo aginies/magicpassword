@@ -22,6 +22,17 @@ class Db {
         : sqlite.sqlite3.open(path);
     db.execute('PRAGMA journal_mode = WAL;');
     db.execute('PRAGMA foreign_keys = ON;');
+    // `NORMAL` en WAL : le fichier WAL n'est synchronisé qu'aux points de
+    // contrôle, donc une écriture ne coûte plus un fsync par transaction (le
+    // coût dominant d'une requête `PUT`). La durabilité reste acquise contre un
+    // crash du processus ou de l'application ; seule une coupure d'alimentation
+    // peut perdre les dernières transactions — acceptable pour un miroir de
+    // coffres, dont la source de vérité est l'appareil du client (et dont le
+    // client renvoie l'état complet à la version suivante).
+    db.execute('PRAGMA synchronous = NORMAL;');
+    // Deux requêtes concurrentes (deux isolates, un `VACUUM` de maintenance) ne
+    // doivent pas échouer immédiatement sur `SQLITE_BUSY`.
+    db.execute('PRAGMA busy_timeout = 5000;');
     final d = Db._(db);
     d._migrate();
     return d;
@@ -207,10 +218,32 @@ class Db {
         purgeEmptyGroups();
       });
 
+  /// Granularité du suivi d'activité (1 h) : voir [touchUser].
+  static const int activityGranularityMs = 3600 * 1000;
+
   /// Met à jour `last_access_at` de l'utilisateur [userId] (suivi d'activité,
-  /// pour la purge des comptes orphelins).
+  /// pour la purge des comptes orphelins), au plus une fois par
+  /// [activityGranularityMs].
+  ///
+  /// Appelé à **chaque** requête authentifiée : sans ce garde-fou, lire ses
+  /// entrées déclenchait une transaction SQLite par appel, pour une information
+  /// dont la purge n'a besoin qu'à l'heure près. Le `WHERE` porte la condition :
+  /// aucune lecture préalable, et rien n'est écrit quand la valeur est déjà
+  /// fraîche.
   void touchUser(int userId, int nowMs) {
-    _db.execute('UPDATE users SET last_access_at = ? WHERE id = ?', [nowMs, userId]);
+    _db.execute(
+      'UPDATE users SET last_access_at = ? WHERE id = ? AND last_access_at < ?',
+      [nowMs, userId, nowMs - activityGranularityMs],
+    );
+  }
+
+  /// Force `last_access_at` de [userId] (maintenance).
+  ///
+  /// Échappe au garde-fou de [touchUser] : sert à vieillir un compte sciemment
+  /// (outil de maintenance, tests de purge). Le suivi d'activité ordinaire ne
+  /// doit pas passer par ici.
+  void setLastAccessAt(int userId, int ms) {
+    _db.execute('UPDATE users SET last_access_at = ? WHERE id = ?', [ms, userId]);
   }
 
   /// Met à jour le mot de passe (hash + sel) de l'utilisateur [userId].

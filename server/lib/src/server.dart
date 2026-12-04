@@ -20,12 +20,29 @@ class RateLimiter {
   final int maxRegistrations;
   final Duration window;
 
+  /// Intervalle minimal entre deux purges : le nettoyage est O(nombre de clés),
+  /// or ces méthodes sont appelées à chaque tentative de connexion — c'est-à-dire
+  /// exactement sous la charge qu'un attaquant contrôle.
+  static const Duration pruneInterval = Duration(seconds: 1);
+
+  /// Nombre de clés au-delà duquel une purge est tentée (en dessous, la mémoire
+  /// reste négligeable et le nettoyage ne sert à rien).
+  static const int pruneThreshold = 500;
+
+  /// Nombre maximal de clés suivies par table (borne dure mémoire : un
+  /// attaquant qui tourne les adresses IP ferait sinon grandir la table sans
+  /// fin — 100 000 clés ≈ quelques Mo).
+  static const int maxKeys = 10000;
+
   final Map<String, List<int>> _failedAttempts = {};
   final Map<String, List<int>> _registrations = {};
 
+  /// Date (ms) de la dernière purge, pour ne pas la refaire à chaque appel.
+  int _lastPruneMs = 0;
+
   bool isFailureLimitExceeded(String key) {
-    _prune(_failedAttempts);
     final now = DateTime.now().millisecondsSinceEpoch;
+    _maybePrune(now);
     final list = _failedAttempts[key];
     if (list == null) return false;
     list.removeWhere((ts) => now - ts > window.inMilliseconds);
@@ -39,8 +56,8 @@ class RateLimiter {
   }
 
   bool isRegistrationLimitExceeded(String ip) {
-    _prune(_registrations);
     final now = DateTime.now().millisecondsSinceEpoch;
+    _maybePrune(now);
     final list = _registrations.putIfAbsent(ip, () => []);
     list.removeWhere((ts) => now - ts > window.inMilliseconds);
     if (list.length >= maxRegistrations) return true;
@@ -52,13 +69,26 @@ class RateLimiter {
     _failedAttempts.remove(key);
   }
 
-  void _prune(Map<String, List<int>> map) {
-    if (map.length > 500) {
-      final now = DateTime.now().millisecondsSinceEpoch;
-      map.removeWhere((_, list) {
-        list.removeWhere((ts) => now - ts > window.inMilliseconds);
-        return list.isEmpty;
-      });
+  /// Purge les deux tables, au plus une fois par [pruneInterval].
+  ///
+  /// Seules les entrées **expirées** (aucun horodatage dans la fenêtre
+  /// courante) sont retirées ; quand la table dépasse [maxKeys] malgré cela, les
+  /// clés les plus anciennes (ordre d'insertion de `LinkedHashMap`) sont
+  /// évincées : on préfère oublier une adresse vue il y a longtemps que de
+  /// laisser la mémoire croître sans borne.
+  void _maybePrune(int nowMs) {
+    if (nowMs - _lastPruneMs < pruneInterval.inMilliseconds) return;
+    _lastPruneMs = nowMs;
+    for (final map in [_failedAttempts, _registrations]) {
+      if (map.length > pruneThreshold) {
+        map.removeWhere((_, list) {
+          list.removeWhere((ts) => nowMs - ts > window.inMilliseconds);
+          return list.isEmpty;
+        });
+      }
+      while (map.length > maxKeys) {
+        map.remove(map.keys.first);
+      }
     }
   }
 }
@@ -202,10 +232,24 @@ class SyncServer {
   /// Email de l'utilisateur authentifié (pour l'audit), `'?'` si inconnu.
   String _emailOf(int userId) => _db.emailForUserId(userId) ?? '?';
 
-  /// Plafond de taille du body (50 Mo). Le blob du coffre est chiffré et de
-  /// taille raisonnable ; au-delà, on refuse (413) pour éviter un déni de
-  /// service par upload massif (`readAsString` seul n'a aucune limite).
+  /// Plafond du body JSON des endpoints de contrôle (login, groupe, mot de
+  /// passe). Au-delà, on refuse (413) pour éviter un déni de service par upload
+  /// massif (`readAsString` seul n'a aucune limite).
   static const int _maxBodyBytes = 50 * 1024 * 1024;
+
+  /// Plafond du blob du coffre personnel, base64 décodé (16 Mio).
+  ///
+  /// Un coffre de 10 000 entrées pèse ≈0,7 Mio (voir `core/tool/bench_vault.dart`) :
+  /// la marge reste de plus de vingt fois. Sans plafond, le seul limiteur était
+  /// le body JSON (50 Mo) et rien n'empêchait un compte de faire stocker
+  /// 37 Mio par version — coût disque et temps de lecture pour tous les pulls.
+  static const int _maxVaultBlobBytes = 16 * 1024 * 1024;
+
+  /// Plafond du body JSON des endpoints de blob : le blob y voyage en base64
+  /// (+33 %) dans une enveloppe JSON. Distinct de [_maxBodyBytes] pour que ces
+  /// deux routes refusent tôt (voir [_body]) au lieu de lire 50 Mo.
+  static const int _maxVaultBodyBytes = 24 * 1024 * 1024;
+  static const int _maxGroupBodyBytes = 12 * 1024 * 1024;
 
   /// Longueurs maximales des champs stockés en base (anti-déni de service :
   /// pas de lignes de plusieurs Mo dans SQLite).
@@ -262,14 +306,23 @@ class SyncServer {
 
   // --- helpers -----------------------------------------------------------
 
-  Future<Map<String, dynamic>> _body(Request request) async {
-    // Lecture par morceaux avec compteur : on refuse au-delà de [_maxBodyBytes]
-    // (413) au lieu d'accumuler un body arbitrairement grand en mémoire.
+  /// Lit le body JSON, avec un plafond [maxBytes] (défaut [_maxBodyBytes]).
+  ///
+  /// Deux garde-fous : le `Content-Length` annoncé est vérifié **avant** de lire
+  /// le premier octet (un client honnête est refusé sans coût), et la lecture
+  /// par morceaux recompte (un client malin peut mentir ou envoyer en
+  /// `chunked`).
+  Future<Map<String, dynamic>> _body(Request request, {int? maxBytes}) async {
+    final limit = maxBytes ?? _maxBodyBytes;
+    final declared = request.contentLength;
+    if (declared != null && declared > limit) {
+      throw _ApiError('payload too large', 413);
+    }
     final buffer = BytesBuilder();
     var total = 0;
     await for (final chunk in request.read()) {
       total += chunk.length;
-      if (total > _maxBodyBytes) {
+      if (total > limit) {
         throw _ApiError('payload too large', 413);
       }
       buffer.add(chunk);
@@ -445,7 +498,7 @@ class SyncServer {
   /// ses changements (suppressions comprises) atteignent le serveur.
   Future<Response> _putVault(Request request) async {
     final userId = _requireAuth(request);
-    final body = await _body(request);
+    final body = await _body(request, maxBytes: _maxVaultBodyBytes);
     final blobB64 = body['blob'] as String?;
     final version = body['version'] as int?;
     final checksum = body['checksum'] as String?;
@@ -460,6 +513,9 @@ class SyncServer {
       blob = base64.decode(blobB64);
     } on FormatException {
       throw _ApiError('invalid base64 blob', 400);
+    }
+    if (blob.lengthInBytes > _maxVaultBlobBytes) {
+      throw _ApiError('vault blob too large', 413);
     }
     final now = DateTime.now().millisecondsSinceEpoch;
     final ts = _db.putVault(userId, blob, version, checksum, now);
@@ -736,7 +792,7 @@ class SyncServer {
 
   Future<Response> _putGroupVault(Request request, int groupId) async {
     final (userId, _) = _requireMember(request, groupId);
-    final body = await _body(request);
+    final body = await _body(request, maxBytes: _maxGroupBodyBytes);
     final blobB64 = body['blob'] as String?;
     final version = body['version'] as int?;
     final checksum = body['checksum'] as String?;

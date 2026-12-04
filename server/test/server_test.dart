@@ -441,7 +441,7 @@ void main() {
     // Ages a@b.com (inactive for 60 days).
     final now = DateTime.now().millisecondsSinceEpoch;
     final userA = db.userByEmail('a@b.com')!;
-    db.touchUser(userA.$1, now - 60 * day);
+    db.setLastAccessAt(userA.$1, now - 60 * day);
     // Purge beyond 30 days of inactivity.
     final purged = db.purgeStaleUsers(now - 30 * day);
     expect(purged, 1); // only a@b.com is purged
@@ -454,7 +454,7 @@ void main() {
     final token = await register('a@b.com', 'secret');
     final now = DateTime.now().millisecondsSinceEpoch;
     final user = db.userByEmail('a@b.com')!;
-    db.touchUser(user.$1, now - 60 * day); // inactive for 60 days
+    db.setLastAccessAt(user.$1, now - 60 * day); // inactive for 60 days
     // An access (pull, even without a vault → 404) refreshes last_access_at.
     await call('GET', 'api/vault', token: token);
     // The account is now active: nothing to purge.

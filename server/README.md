@@ -39,10 +39,21 @@ Options (command line, take precedence over environment variables):
 or non-writable directory), the server exits with a readable error instead of
 a stack trace.
 
-Abuse limits: 50 MB body cap, field length caps (email 254 / password 256
-chars), at most 5 live sessions per user. For a server exposed to the
-internet, set a registration token and add per-IP rate limiting at the TLS
-reverse proxy on `/api/login` and `/api/register`.
+Abuse limits: 50 MB body cap on control endpoints, 24 MB on
+`PUT /api/vault` and 12 MB on `PUT /api/groups/:id/vault` (the blob travels
+base64-encoded there), vault blob capped at 16 MiB and group blob at 8 MiB
+once decoded; field length caps (email 254 / password 256 chars); at most 5
+live sessions per user. For a server exposed to the internet, set a
+registration token and add per-IP rate limiting at the TLS reverse proxy on
+`/api/login` and `/api/register`.
+
+Durability: the SQLite database runs in WAL mode with `synchronous = NORMAL`
+(one fsync per checkpoint instead of one per transaction) and
+`busy_timeout = 5000`. A process or host crash loses nothing; only a power cut
+can drop the last transactions, and the client pushes its full state again on
+the next version. Activity tracking (`users.last_access_at`, used by the
+stale-account purge) is written at most once per hour per user, not on every
+authenticated request.
 
 > **Production**: the server only speaks plain HTTP. Put it behind a **TLS**
 > reverse proxy (Caddy, nginx, …). Channel encryption is provided by TLS; the

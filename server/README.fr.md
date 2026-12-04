@@ -41,11 +41,22 @@ Options (lignes de commande, surchargent les variables d'environnement) :
 (répertoire absent ou non accessible en écriture), le serveur s'arrête avec
 une erreur lisible plutôt qu'une trace de pile.
 
-Limites anti-abus : body limité à 50 Mo, longueurs de champ plafonnées
-(email 254 / mot de passe 256 caractères), au plus 5 sessions vivantes par
-utilisateur. Pour un serveur exposé sur internet, définir un jeton
-d'inscription et ajouter un rate limiting par IP au reverse proxy TLS sur
-`/api/login` et `/api/register`.
+Limites anti-abus : body limité à 50 Mo sur les endpoints de contrôle, à
+24 Mo sur `PUT /api/vault` et à 12 Mo sur `PUT /api/groups/:id/vault` (le blob
+y voyage en base64), blob du coffre plafonné à 16 Mio et blob de groupe à
+8 Mio une fois décodés ; longueurs de champ plafonnées (email 254 / mot de
+passe 256 caractères) ; au plus 5 sessions vivantes par utilisateur. Pour un
+serveur exposé sur internet, définir un jeton d'inscription et ajouter un rate
+limiting par IP au reverse proxy TLS sur `/api/login` et `/api/register`.
+
+Durabilité : la base SQLite tourne en mode WAL avec `synchronous = NORMAL`
+(un fsync par point de contrôle au lieu d'un par transaction) et
+`busy_timeout = 5000`. Un crash du processus ou de la machine ne perd rien ;
+seule une coupure d'alimentation peut emporter les dernières transactions, et
+le client renvoie alors son état complet à la version suivante. Le suivi
+d'activité (`users.last_access_at`, utilisé par la purge des comptes
+orphelins) n'est écrit qu'une fois par heure et par utilisateur, pas à chaque
+requête authentifiée.
 
 > **Production** : le serveur n'écoute que du HTTP en clair. Le placer derrière
 > un reverse proxy **TLS** (Caddy, nginx, …). Le chiffrement du canal est assuré
