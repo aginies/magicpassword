@@ -152,7 +152,11 @@ void main() {
           .listSync(recursive: true)
           .whereType<File>()
           .where((f) => f.path.endsWith('.dart'))) {
-        final path = p.relative(file.path).replaceAll(r'\\', '/');
+        // `p.split().join('/')` plutôt qu'un `replaceAll` sur `r'\\'` : sous
+        // Windows le séparateur est un seul antislash, la chaîne brute
+        // `r'\\'` en compte deux et ne remplaçait donc rien (le `skip` ne
+        // matchait pas, `unlock_screen.dart` finissait en contrevenant).
+        final path = p.split(p.relative(file.path)).join('/');
         if (skip.contains(path)) continue;
         final src = file.readAsStringSync();
         for (final match in inputs.allMatches(src)) {
