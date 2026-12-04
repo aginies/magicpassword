@@ -728,25 +728,15 @@ class UnlockedVault {
     return byDigest.values.where((group) => group.length >= 2).toList();
   }
 
+  /// Une entrée contient-elle **tous** les [tokens] (déjà en minuscules) ?
+  ///
+  /// Le texte indexable vient de [Entry.searchText] : une seule chaîne
+  /// minuscule, mémoïsée par entrée (les attributs passkey y sont inclus — le
+  /// relying party et l'identifiant de credential sont les valeurs qu'on
+  /// cherche le plus).
   static bool _matchesQuery(Entry entry, List<String> tokens) {
-    final haystacks = [
-      entry.title,
-      entry.url,
-      entry.username,
-      entry.notes,
-      entry.tags,
-      // Attributs passkey (champs standards, donc absents de customFields) :
-      // le relying party et l'identifiant de credential sont les valeurs
-      // qu'on cherche le plus.
-      entry.passkeyRelyingParty,
-      entry.passkeyUsername,
-      entry.passkeyCredentialId,
-      entry.passkeyUserHandle,
-      ...entry.customFields.values,
-    ]
-        .map((s) => s.toLowerCase())
-        .toList();
-    return tokens.every((token) => haystacks.any((h) => h.contains(token)));
+    final haystack = entry.searchText;
+    return tokens.every(haystack.contains);
   }
 
   /// Sauvegarde le coffre (zéro KDF).

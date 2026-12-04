@@ -89,6 +89,14 @@ class Entry {
 
   final KdbxEntry _entry;
 
+  /// Mémo du texte de recherche de l'entrée (voir [searchText]).
+  ///
+  /// Porté par l'objet KDBX sous-jacent et non par le wrapper : les [Entry]
+  /// sont jetables (chaque accès à une liste en alloue de nouveaux), l'objet
+  /// réel vit aussi longtemps que le coffre. Invalidé par [_setString], seul
+  /// chemin d'écriture d'un champ texte.
+  static final Expando<String> _searchText = Expando<String>('mp-search');
+
   /// Accès sous-jacent (échapement vers l'API brute du package kdbx).
   KdbxEntry get kdbxEntry => _entry;
 
@@ -321,6 +329,32 @@ class Entry {
       setCustomField(_favoriteKey.key, value ? _favoriteValue : null);
 
   // -----------------------------------------------------------------
+  // Recherche
+  // -----------------------------------------------------------------
+
+  /// Texte indexable de l'entrée : tous les champs où l'on cherche (titre,
+  /// URL, identifiant, notes, tags, attributs passkey, champs personnalisés),
+  /// concaténés en minuscules.
+  ///
+  /// Mémoïsé (voir [_searchText]) : la recherche appelait auparavant dix
+  /// `toLowerCase()` par entrée **et par frappe**, alors que les champs ne
+  /// changent qu'à l'édition. Coût d'une frappe : plus aucune allocation de
+  /// chaîne tant que le coffre n'est pas modifié.
+  String get searchText =>
+      _searchText[_entry] ??= [
+        title,
+        url,
+        username,
+        notes,
+        tags,
+        passkeyRelyingParty,
+        passkeyUsername,
+        passkeyCredentialId,
+        passkeyUserHandle,
+        ...customFields.values,
+      ].join('\n').toLowerCase();
+
+  // -----------------------------------------------------------------
   // Accès générique (table [EntryField])
   // -----------------------------------------------------------------
 
@@ -359,9 +393,11 @@ class Entry {
       target == null
           ? null
           : protect
-              ? ProtectedValue.fromString(target)
-              : PlainValue(target),
+          ? ProtectedValue.fromString(target)
+          : PlainValue(target),
     );
+    // Le texte de recherche contient ce champ : le mémo est périmé.
+    _searchText[_entry] = null;
   }
 
   @override
