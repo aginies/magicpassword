@@ -16,7 +16,9 @@ name: Dart CI
 # jobs construisent **en plus** les artefacts de publication et le job `release`
 # crée la Release GitHub et y attache tout (linux, windows, apk,
 # serveur, extension Chrome/Firefox, SHA256SUMS). L'APK seul est construit :
-# l'AAB (Play Store) n'a pas sa place dans une Release GitHub. Un tag
+# l'AAB (Play Store) n'a pas sa place dans une Release GitHub. Il est signé
+# quand les secrets de signature sont renseignés, et publié **non signé** sinon
+# (un fork, ou un dépôt sans keystore, ne casse plus la publication). Un tag
 # contenant `-` (v0.6.0-rc1) est publié en pré-release.
 on:
   push:
@@ -180,12 +182,12 @@ jobs:
       # backoff croissant : les essais suivants sont rapides car Gradle a déjà
       # mis en cache ce qu'il a téléchargé. (Le retry interne de Flutter
       # n'attend que 100 ms, trop court pour que la limite se lève.)
-      # Signature de release. Les quatre secrets sont facultatifs : un fork n'y
-      # a pas accès et produit alors un APK **non signé** (jamais signé avec
-      # la clé debug : son mot de passe est public, donc un artefact ainsi signé
-      # n'authentifie aucun émetteur et casse la mise à jour applicative).
-      # Sur un tag, l'absence de keystore est une erreur : ce qui est publié doit
-      # être signé.
+      # Signature de release. Les quatre secrets sont facultatifs : sans eux
+      # l'APK est publié **non signé** (jamais signé avec la clé debug : son mot
+      # de passe est public, donc un artefact ainsi signé n'authentifie aucun
+      # émetteur et casse la mise à jour applicative). Un tag n'exige plus de
+      # keystore — la Release attache l'APK tel quel, à l'utilisateur de le
+      # signer (ou d'installer en acceptant les sources inconnues).
       - name: Configure Android release signing
         working-directory: app/android
         env:
@@ -196,11 +198,7 @@ jobs:
         run: |
           set -eu
           if [ -z "${ANDROID_KEYSTORE_BASE64}" ]; then
-            if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
-              echo "::error::Publication sans signature : renseigner ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS et ANDROID_KEY_PASSWORD." >&2
-              exit 1
-            fi
-            echo "::notice::Pas de keystore release : APK non signé (attendu hors tag)."
+            echo "::notice::Pas de keystore release : APK non signé (renseigner ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS et ANDROID_KEY_PASSWORD pour signer)."
             exit 0
           fi
           printf '%s' "${ANDROID_KEYSTORE_BASE64}" | base64 -d > release.keystore
@@ -241,8 +239,10 @@ jobs:
 
       # Le chemin de l'APK a changé selon les versions de Flutter
       # (`outputs/flutter-apk` puis `outputs/apk/release`) : on prend celui qui
-      # existe. Flutter recopie aussi l'APK **non signé** sous le même nom :
-      # c'est donc la signature qui est vérifiée, pas le nom du fichier.
+      # existe. Flutter recopie aussi l'APK **non signé** sous le même nom : le
+      # nom du fichier ne dit donc rien de la signature, on interroge
+      # `apksigner` — mais seulement pour l'annoncer, l'APK non signé est
+      # publié quand même.
       - name: Package android (tag)
         if: startsWith(github.ref, 'refs/tags/')
         working-directory: app
@@ -253,9 +253,10 @@ jobs:
           test -f "$apk"
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           apksigner=$(ls "$sdk"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
-          if [ -z "$apksigner" ] || ! "$apksigner" verify --print-certs "$apk"; then
-            echo "::error::APK release non signé (secrets de signature absents ?)" >&2
-            exit 1
+          if [ -n "$apksigner" ] && "$apksigner" verify "$apk"; then
+            echo "::notice::APK release signé."
+          else
+            echo "::warning::APK release non signé : la Release attache l'artefact tel quel."
           fi
           cp "$apk" "${RUNNER_TEMP}/magicpassword-${GITHUB_REF_NAME}.apk"
 
