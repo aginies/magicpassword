@@ -78,8 +78,20 @@ core/
 │   │                            # strength, totp, qr_share
 │   └── import/                  # password CSV parsing, merge plan, export
 ├── kdbx/                        # GPL-3.0 fork of kdbx.dart (see kdbx/FORK.md)
+├── tool/                        # dev scripts (see below)
 └── test/                        # unit + interop tests
 ```
+
+Two scripts live in `tool/` and are meant to be run by hand:
+
+- `dart run tool/gen_test_vault.dart <out.mpvault>` writes the known-content
+  vault the TypeScript extension tests parse
+  (`extension/test/interop.test.ts` — regenerate the fixture with it if the
+  format changes);
+- `dart run tool/bench_vault.dart [entries] [--kdf=fast]` measures `create`,
+  `open`, `save` and `search` on a synthetic vault. CI runs it in a
+  non-blocking job so the numbers stay visible; use it before and after any
+  change to the crypto or search paths.
 
 `kdbx/` is a **fork**, not a dependency you can swap: `FORK.md` documents every
 divergence from upstream and why, and its analysis options enforce a
