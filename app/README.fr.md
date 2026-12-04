@@ -196,6 +196,21 @@ passe est public (`android`), donc un APK signé avec elle ne prouve rien sur so
 auteur — n'importe qui peut en produire un de même identité — et il casse la
 chaîne de mise à jour.
 
+### Installation de test sans keystore
+
+`./build.sh android-debug` construit le même artefact release, mais signé avec la
+clé debug, pour l'installer sur son propre téléphone. Il pose
+`MAGICPASSWORD_DEBUG_SIGN=1` pour cette seule commande de build — la seule chose
+qui autorise Gradle à revenir à la clé debug, et seulement si aucun
+`key.properties` n'existe (un keystore configuré garde toujours la main). La CI
+ne pose jamais la variable : un keystore perdu fait donc toujours échouer le
+build. Toutes les autres cibles (`android`, `android-aab`, `deploy`) l'ôtent
+explicitement de l'environnement, pour qu'un `export` accidentel ne transforme
+pas un artefact de release en APK signé debug.
+
+Le DN du signataire est affiché : il dit quelle identité porte l'APK. Un APK
+signé debug est signalé comme tel et ne doit pas être distribué.
+
 En CI, le keystore est matérialisé depuis les secrets du dépôt
 `ANDROID_KEYSTORE_BASE64` (base64 du fichier keystore),
 `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` et `ANDROID_KEY_PASSWORD`. Sur

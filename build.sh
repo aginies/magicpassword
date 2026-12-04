@@ -11,10 +11,12 @@
 # Usage:
 #   ./build.sh                  # the app on both platforms
 #   ./build.sh all              # EVERYTHING: app + server + extension
-#   ./build.sh linux            # one target: linux | android | android-aab |
-#                               #   server | extension | chrome | firefox |
-#                               #   extension-source | deploy
+#   ./build.sh linux            # one target: linux | android | android-debug |
+#                               #   android-aab | server | extension | chrome |
+#                               #   firefox | extension-source | deploy
 #   ./build.sh android-aab      # release AAB (Play Store) only
+#   ./build.sh android-debug    # release APK signed with the debug key —
+#                               #   local test install, NOT distributable
 #   ./build.sh linux android    # several targets
 #   ./build.sh extension        # extension: dist/<navigateur> + Chrome .zip + Firefox .xpi + sources
 #   ./build.sh chrome           # Chrome package only   → dist-artifacts/…-chrome.zip
@@ -254,10 +256,10 @@ fi
 # Target validation.
 for t in "${targets[@]}"; do
   case "${t}" in
-    linux|android|android-aab|server|extension|chrome|firefox|extension-source|deploy)
+    linux|android|android-debug|android-aab|server|extension|chrome|firefox|extension-source|deploy)
       : ;;
     *)
-      echo "error: unknown target \"$t\" (values: linux android android-aab server extension chrome firefox extension-source deploy all)" >&2
+      echo "error: unknown target \"$t\" (values: linux android android-debug android-aab server extension chrome firefox extension-source deploy all)" >&2
       exit 2
       ;;
   esac
@@ -339,7 +341,7 @@ pick_device() {
 need_app=0
 for t in "${targets[@]}"; do
   case "${t}" in
-    linux|android|android-aab|deploy) need_app=1 ;;
+    linux|android|android-debug|android-aab|deploy) need_app=1 ;;
   esac
 done
 
@@ -386,39 +388,89 @@ build_linux() {
 # Android build
 # ---------------------------------------------------------------------------
 # `android` produit l'APK (installation directe, `deploy`), `android-aab` le
-# bundle AAB du Play Store. L'AAB n'est construit qu'à la demande : il n'a pas
-# sa place dans une Release GitHub (voir `.github/workflows/dart.yml`), il
-# exige une signature de store, et sa construction coûte plusieurs minutes
-# Gradle à chaque `./build.sh` sans argument. Vérifier la signature de l'APK
-# plutôt que sa présence : Flutter recopie aussi un APK **non signé** sous ce
-# nom.
-build_android() {
+# bundle AAB du Play Store, `android-debug` l'APK de test signé clé debug.
+# L'AAB n'est construit qu'à la demande : il n'a pas sa place dans une Release
+# GitHub (voir `.github/workflows/dart.yml`), il exige une signature de store,
+# et sa construction coûte plusieurs minutes Gradle à chaque `./build.sh` sans
+# argument. Vérifier la signature de l'APK plutôt que sa présence : Flutter
+# recopie aussi un APK **non signé** sous ce nom.
+#
+# $1 = la cible : `android` (artefact publiable) ou `android-debug` (install de
+# test sur son téléphone). La seconde pose MAGICPASSWORD_DEBUG_SIGN=1 pour la
+# seule commande de build — la seule chose qui autorise Gradle à signer avec la
+# clé debug en l'absence de `key.properties`. Pas de repli automatique : s'il
+# existait, un job CI qui perd son keystore publierait un APK d'identité
+# publique au lieu d'échouer.
+build_android_apk() {
+  local target="$1"
+  local debug_sign=no
+  [ "${target}" = android-debug ] && debug_sign=yes
+
+  local has_keystore=no
+  [ -f "${APP_DIR}/android/key.properties" ] && has_keystore=yes
+  # Le repli clé debug ne joue que sans keystore : un vrai keystore garde la
+  # main, donc `android-debug` n'a rien de « test » quand il est configuré.
+  local use_debug=no
+  if [ "${debug_sign}" = yes ] && [ "${has_keystore}" = no ]; then
+    use_debug=yes
+  fi
+
   require java "java not found (JDK required for the Android build)"
   if [ -z "${ANDROID_HOME:-}" ] && [ -z "${ANDROID_SDK_ROOT:-}" ]; then
     fail "ANDROID_HOME / ANDROID_SDK_ROOT unset (Android SDK required)"
     return 1
   fi
 
-  # `app/android/key.properties` (modèle : key.properties.example) pointe vers
-  # un keystore ; sans lui, Gradle produit des artefacts `*-unsigned.*`. On ne
-  # signe plus avec la clé debug (mot de passe public).
-  log "ANDROID build (release: APK)"
-  flutter build apk --release
+  if [ "${use_debug}" = yes ]; then
+    log "ANDROID build (release: APK, signé clé debug — TEST)"
+    # Portée à cette commande seulement : aucune autre cible n'y a accès.
+    MAGICPASSWORD_DEBUG_SIGN=1 flutter build apk --release
+  else
+    # `app/android/key.properties` (modèle : key.properties.example) pointe
+    # vers un keystore ; sans lui, Gradle produit des artefacts `*-unsigned.*`.
+    # On ne signe plus avec la clé debug (mot de passe public) — et on l'ôte de
+    # l'environnement : un `export` accidentel ferait sinon sortir un APK
+    # d'identité publique présenté comme artefact de release.
+    log "ANDROID build (release: APK)"
+    unset MAGICPASSWORD_DEBUG_SIGN
+    flutter build apk --release
+  fi
+
   local apk="build/app/outputs/flutter-apk/app-release.apk"
   if [ ! -f "${apk}" ]; then
-    fail "android build: ${apk} not found"
+    fail "${target}: ${apk} not found"
     return 1
   fi
   local sdk apksigner
   sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
   apksigner="$(ls "${sdk}"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)"
   if [ -n "${apksigner}" ] && ! "${apksigner}" verify "${apk}" >/dev/null 2>&1; then
-    fail "android build: APK non signé — créer app/android/key.properties"
-    fail "  (modèle : app/android/key.properties.example, voir app/README.md#release-signing)"
+    if [ "${use_debug}" = yes ]; then
+      fail "${target}: APK toujours non signé — ni key.properties, ni clé debug"
+      fail "  (créez ~/.android/debug.keystore, ou un keystore de release)"
+    else
+      fail "${target} build: APK non signé — créer app/android/key.properties"
+      fail "  (modèle : app/android/key.properties.example, voir app/README.md#release-signing)"
+      fail "  (pour une simple installation de test : ./build.sh android-debug)"
+    fi
     return 1
   fi
-  ok "android APK → ${APP_DIR}/${apk}"
-  built[android]="${APP_DIR}/${apk}"
+  # Qui a signé ? Le nom ne prouve rien : un APK non signé porte le même nom.
+  if [ -n "${apksigner}" ]; then
+    local dn
+    dn="$("${apksigner}" verify --print-certs "${apk}" 2>/dev/null \
+          | sed -n 's/^Signer #1 certificate DN: //p' | head -1)"
+    [ -n "${dn}" ] && ok "signature : ${dn}"
+  fi
+
+  if [ "${use_debug}" = yes ]; then
+    ok "${target} APK (TEST, clé debug) → ${APP_DIR}/${apk}"
+    printf '    \033[1;33m!\033[0m %s\n' \
+      "signed with the debug key: install it on your own device, do NOT distribute it"
+  else
+    ok "android APK → ${APP_DIR}/${apk}"
+  fi
+  built["${target}"]="${APP_DIR}/${apk}"
 }
 
 # AAB du Play Store (`./build.sh android-aab`).
@@ -430,6 +482,8 @@ build_android_aab() {
   fi
 
   log "ANDROID build (release: AAB, Play Store)"
+  # Jamais de repli clé debug ici : un AAB part sur le Play Store.
+  unset MAGICPASSWORD_DEBUG_SIGN
   flutter build appbundle --release
   local aab="build/app/outputs/bundle/release/app-release.aab"
   if [ ! -f "${aab}" ]; then
@@ -456,6 +510,8 @@ build_deploy() {
   fi
 
   log "ANDROID build (release: APK)"
+  # Ni le debug ni un `export` hérité : `deploy` installe un artefact de release.
+  unset MAGICPASSWORD_DEBUG_SIGN
   flutter build apk --release
   local apk="build/app/outputs/flutter-apk/app-release.apk"
   if [ ! -f "${apk}" ]; then
@@ -610,7 +666,8 @@ status=0
 for t in "${targets[@]}"; do
   case "${t}" in
     linux)            build_linux             || status=1 ;;
-    android)          build_android           || status=1 ;;
+    android)          build_android_apk android        || status=1 ;;
+    android-debug)    build_android_apk android-debug  || status=1 ;;
     android-aab)      build_android_aab       || status=1 ;;
     deploy)           build_deploy            || status=1 ;;
     server)           build_server            || status=1 ;;

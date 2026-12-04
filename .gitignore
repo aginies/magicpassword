@@ -12,6 +12,10 @@ coverage/
 app/build/
 core/build/
 core/kdbx/build/
+# Intermédiaires Gradle (./build.sh android*) et Dart (dart test côté serveur) :
+# mêmes sorties, sous un autre répertoire.
+app/android/build/
+server/build/
 
 # Lock des bibliothèques (reproductibilité gérée par pub). Le lock de l'app
 # (app/pubspec.lock) est commité : builds applicatifs reproductibles.

@@ -184,6 +184,18 @@ public (`android`), so a debug-signed APK proves nothing about its author —
 anyone can produce one with the same identity — and it breaks the app update
 chain.
 
+### Test install without a keystore
+
+`./build.sh android-debug` builds the same release artefact but signed with the
+debug key, for installing on your own device. It sets `MAGICPASSWORD_DEBUG_SIGN=1`
+for that one build command — the only thing that lets Gradle fall back to the
+debug key, and only when no `key.properties` exists (a configured keystore always
+wins). CI never sets the variable, so a lost keystore still fails the build.
+Every other target (`android`, `android-aab`, `deploy`) explicitly unsets it, so
+an accidental `export` cannot turn a release artefact into a debug-signed one.
+The printed signer DN shows which identity the APK carries; a debug-signed APK is
+marked and must not be distributed.
+
 In CI the keystore is materialised from the repository secrets
 `ANDROID_KEYSTORE_BASE64` (base64 of the keystore file),
 `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`.

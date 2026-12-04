@@ -13,8 +13,16 @@ plugins {
 // un artefact ainsi signé ne garantit aucune mise à jour (n'importe qui peut
 // produire un APK de même identité) — voir `key.properties.example` et
 // `app/README.md#release-signing`.
+//
+// Exception *explicite* : `MAGICPASSWORD_DEBUG_SIGN=1` autorise le repli sur la
+// clé debug, pour installer un vrai build release sur son propre téléphone.
+// C'est la cible `./build.sh android-debug` qui pose la variable — la CI ne la
+// pose jamais, donc un keystore perdu fait toujours échouer le build au lieu de
+// publier un APK d'identité publique. Un keystore de release configuré garde
+// toujours la main : la variable ne fait rien quand `key.properties` existe.
 val keystorePropertiesFile = rootProject.file("key.properties")
 val hasReleaseSigning = keystorePropertiesFile.exists()
+val debugSignFallback = System.getenv("MAGICPASSWORD_DEBUG_SIGN") == "1"
 val keystoreProperties = Properties().apply {
     if (hasReleaseSigning) {
         keystorePropertiesFile.inputStream().use { load(it) }
@@ -60,16 +68,27 @@ android {
     buildTypes {
         // `debug` / `profile` gardent la clé debug (installation locale).
         release {
-            signingConfig = if (hasReleaseSigning) signingConfigs.getByName("release") else null
+            signingConfig = when {
+                hasReleaseSigning -> signingConfigs.getByName("release")
+                // Clé debug fournie par AGP (~/.android/debug.keystore, mot de
+                // passe public) : un APK de test, pas un artefact publiable.
+                debugSignFallback -> signingConfigs.getByName("debug")
+                else -> null
+            }
         }
     }
 }
 
-if (!hasReleaseSigning) {
+if (!hasReleaseSigning && debugSignFallback) {
+    logger.warn(
+        "MagicPassword : APK de TEST signé avec la clé debug " +
+            "(MAGICPASSWORD_DEBUG_SIGN) — à ne pas distribuer."
+    )
+} else if (!hasReleaseSigning) {
     logger.warn(
         "MagicPassword : pas de android/key.properties → build release non signé " +
-            "(voir key.properties.example). Utiliser `flutter build apk --debug` pour " +
-            "une installation de test."
+            "(voir key.properties.example). Utiliser `./build.sh android-debug` " +
+            "pour une installation de test."
     )
 }
 
