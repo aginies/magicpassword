@@ -15,14 +15,13 @@ import 'package:magicpassword/sync/sync_service.dart';
 import 'package:magicpassword/ui/settings_screen.dart';
 
 import 'fakes/fake_biometric_backend.dart';
+import 'support/fast_config.dart';
 import 'support/temp_dir.dart';
 
 /// Le dialogue « Se connecter » au serveur de sync avertit que le mot de passe
 /// maître qui déverrouille le coffre après la synchro est celui du coffre
 /// **du serveur** (il peut différer de celui du compte, et de celui du coffre
 /// local).
-final _fastConfig = const VaultConfig(kdfMemoryKiB: 16 * 1024);
-
 void main() {
   late Directory tempDir;
   late Settings settings;
@@ -34,7 +33,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     tempDir = await Directory.systemTemp.createTemp('sync-connect-note');
     final file = File(p.join(tempDir.path, 'test.mpvault'));
-    final created = await VaultFile.create('master', config: _fastConfig);
+    final created = await VaultFile.create('master', config: fastConfig);
     await file.writeAsBytes(await created.save(), flush: true);
     vault = VaultController(vaultPath: file.path);
     await vault.unlock('master');

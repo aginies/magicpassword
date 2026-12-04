@@ -5,27 +5,17 @@ import 'package:provider/provider.dart';
 import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'package:url_launcher_platform_interface/url_launcher_platform_interface.dart';
 
-import 'package:magicpassword/l10n/app_localizations.dart';
-import 'package:magicpassword/l10n/delegates.dart';
 import 'package:magicpassword/state/vault_controller.dart';
 import 'package:magicpassword/ui/entry_detail_screen.dart';
 import 'package:magicpassword/ui/open_url.dart';
 import 'package:magicpassword/ui/widgets/entry_tile.dart';
 
-/// Light KDF for fast tests (same logic as the default).
-final _fastConfig = const VaultConfig(kdfMemoryKiB: 16 * 1024);
+import 'support/pump.dart';
+
+import 'support/fast_config.dart';
 
 /// Wraps a screen in a localised MaterialApp (French, the default in tests), so
 /// that `AppLocalizations.of(context)` is available.
-Widget _app(Widget home) {
-  return MaterialApp(
-    localizationsDelegates: appLocalizationsDelegates,
-    supportedLocales: AppLocalizations.supportedLocales,
-    locale: const Locale('fr'),
-    home: home,
-  );
-}
-
 /// Fake url_launcher platform: records the launched URLs instead of talking to
 /// the system.
 class _FakeUrlLauncherPlatform extends Fake
@@ -82,7 +72,7 @@ void main() {
     testWidgets('detail: the button opens the URL in the browser', (
       tester,
     ) async {
-      final vault = await VaultFile.create('master', config: _fastConfig);
+      final vault = await VaultFile.create('master', config: fastConfig);
       final entry = vault.rootGroup.createEntry()
         ..title = 'GitHub'
         ..url = 'https://github.com'
@@ -90,7 +80,7 @@ void main() {
       await tester.pumpWidget(
         ChangeNotifierProvider<VaultController>.value(
           value: VaultController(),
-          child: _app(EntryDetailScreen(entry: entry)),
+          child: testApp(EntryDetailScreen(entry: entry)),
         ),
       );
       expect(find.byIcon(Icons.open_in_new), findsOneWidget);
@@ -100,14 +90,14 @@ void main() {
     });
 
     testWidgets('detail: URL without scheme opened as https', (tester) async {
-      final vault = await VaultFile.create('master', config: _fastConfig);
+      final vault = await VaultFile.create('master', config: fastConfig);
       final entry = vault.rootGroup.createEntry()
         ..title = 'Example'
         ..url = 'example.com';
       await tester.pumpWidget(
         ChangeNotifierProvider<VaultController>.value(
           value: VaultController(),
-          child: _app(EntryDetailScreen(entry: entry)),
+          child: testApp(EntryDetailScreen(entry: entry)),
         ),
       );
       await tester.tap(find.byIcon(Icons.open_in_new));
@@ -116,27 +106,27 @@ void main() {
     });
 
     testWidgets('detail: ssh:// URL has no open button', (tester) async {
-      final vault = await VaultFile.create('master', config: _fastConfig);
+      final vault = await VaultFile.create('master', config: fastConfig);
       final entry = vault.rootGroup.createEntry()
         ..title = 'Serveur'
         ..url = 'ssh://root@host';
       await tester.pumpWidget(
         ChangeNotifierProvider<VaultController>.value(
           value: VaultController(),
-          child: _app(EntryDetailScreen(entry: entry)),
+          child: testApp(EntryDetailScreen(entry: entry)),
         ),
       );
       expect(find.byIcon(Icons.open_in_new), findsNothing);
     });
 
     testWidgets('list: tapping the URL opens the browser', (tester) async {
-      final vault = await VaultFile.create('master', config: _fastConfig);
+      final vault = await VaultFile.create('master', config: fastConfig);
       final entry = vault.rootGroup.createEntry()
         ..title = 'GitHub'
         ..username = 'alice'
         ..url = 'https://github.com';
       await tester.pumpWidget(
-        _app(EntryTile(entry: entry, onTap: () {}, onFavorite: () {})),
+        testApp(EntryTile(entry: entry, onTap: () {}, onFavorite: () {})),
       );
       await tester.tap(find.text('https://github.com'));
       await tester.pump();
@@ -144,12 +134,12 @@ void main() {
     });
 
     testWidgets('list: ssh:// URL is not clickable', (tester) async {
-      final vault = await VaultFile.create('master', config: _fastConfig);
+      final vault = await VaultFile.create('master', config: fastConfig);
       final entry = vault.rootGroup.createEntry()
         ..title = 'Serveur'
         ..url = 'ssh://root@host';
       await tester.pumpWidget(
-        _app(EntryTile(entry: entry, onTap: () {}, onFavorite: () {})),
+        testApp(EntryTile(entry: entry, onTap: () {}, onFavorite: () {})),
       );
       // The text is displayed, but tapping launches nothing.
       await tester.tap(find.text('ssh://root@host'));

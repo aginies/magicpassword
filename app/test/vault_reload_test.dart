@@ -6,16 +6,13 @@ import 'package:path/path.dart' as p;
 
 import 'package:magicpassword/state/vault_controller.dart';
 
+import 'support/fast_config.dart';
 import 'support/temp_dir.dart';
 
 /// Tests of [VaultController.reloadFromDisk]: reloading the vault after an
 /// external replacement of the file (sync pull). This is the heart of the fix
 /// for "the second device does not see the updates": without a reload the UI
 /// stays on the old content and the next save overwrites the pull.
-///
-/// Light KDF for fast tests (same logic as the default).
-const _fastConfig = VaultConfig(kdfMemoryKiB: 16 * 1024);
-
 void main() {
   late Directory tempDir;
   late String vaultPath;
@@ -28,7 +25,7 @@ void main() {
   tearDown(() async => deleteTempDir(tempDir));
 
   Future<void> writeVault(String entryTitle, String password) async {
-    final vault = await VaultFile.create(password, config: _fastConfig);
+    final vault = await VaultFile.create(password, config: fastConfig);
     final entry = vault.rootGroup.createEntry();
     entry.title = entryTitle;
     await File(vaultPath).writeAsBytes(await vault.save(), flush: true);

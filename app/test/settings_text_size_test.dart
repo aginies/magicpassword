@@ -17,12 +17,11 @@ import 'package:magicpassword/sync/sync_service.dart';
 import 'package:magicpassword/ui/settings_screen.dart';
 import 'package:magicpassword/ui/text_scale.dart';
 
+import 'support/fast_config.dart';
 import 'support/temp_dir.dart';
 
 /// "Text size" setting (Appearance): 10 % steps, clamped, persisted, and applied
 /// on top of the system scaling.
-const _fastConfig = VaultConfig(kdfMemoryKiB: 16 * 1024);
-
 void main() {
   group('Settings.textScale', () {
     setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -102,7 +101,7 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       tempDir = await Directory.systemTemp.createTemp('magicpassword-textsize');
       final file = File(p.join(tempDir.path, 'vault.mpvault'));
-      final created = await VaultFile.create('master', config: _fastConfig);
+      final created = await VaultFile.create('master', config: fastConfig);
       created.rootGroup.createEntry()
         ..title = 'GitHub'
         ..password = 'pw-1';

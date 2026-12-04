@@ -10,6 +10,7 @@ import 'package:magicpassword/state/vault_controller.dart';
 import 'package:magicpassword/state/vault_error.dart';
 import 'package:magicpassword/ui/vault_error_text.dart';
 
+import 'support/fast_config.dart';
 import 'support/temp_dir.dart';
 
 /// Tests of the typed vault errors: the controller describes the fact
@@ -19,10 +20,6 @@ import 'support/temp_dir.dart';
 /// speaking user got French, and nothing guaranteed the message was displayed
 /// (the unlock screen did not show `vault.error` at all: a wrong password
 /// produced no message whatsoever).
-///
-/// Light KDF for fast tests (same logic as the default).
-const _fastConfig = VaultConfig(kdfMemoryKiB: 16 * 1024);
-
 void main() {
   late Directory tempDir;
   late String vaultPath;
@@ -44,7 +41,7 @@ void main() {
   });
 
   test('wrong password → VaultErrorKind.wrongPassword', () async {
-    final vault = await VaultFile.create('master', config: _fastConfig);
+    final vault = await VaultFile.create('master', config: fastConfig);
     await File(vaultPath).writeAsBytes(await vault.save(), flush: true);
 
     final ctrl = VaultController(vaultPath: vaultPath);
@@ -55,7 +52,7 @@ void main() {
   });
 
   test('unreadable file → VaultErrorKind.corrupt (with a detail)', () async {
-    final vault = await VaultFile.create('master', config: _fastConfig);
+    final vault = await VaultFile.create('master', config: fastConfig);
     final bytes = await vault.save();
     // Valid header, truncated body: decryption fails.
     await File(vaultPath)
@@ -70,7 +67,7 @@ void main() {
   });
 
   test('a successful unlock clears the error', () async {
-    final vault = await VaultFile.create('master', config: _fastConfig);
+    final vault = await VaultFile.create('master', config: fastConfig);
     await File(vaultPath).writeAsBytes(await vault.save(), flush: true);
 
     final ctrl = VaultController(vaultPath: vaultPath);

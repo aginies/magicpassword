@@ -10,6 +10,7 @@ import 'package:magicpassword/sync/sync_credentials.dart';
 import 'package:magicpassword_core/magicpassword_core.dart';
 
 import 'support/fake_group_server.dart';
+import 'support/fast_config.dart';
 
 /// Keystore qui perd silencieusement les écritures (`flutter_secure_storage`
 /// sur un trousseau verrouillé) : les tests vérifient que la session tient.
@@ -27,8 +28,6 @@ class _ForgetfulStore implements SecretStore {
 /// Behaviour tests of [GroupController] against an in-memory group server
 /// ([FakeGroupServer], qui reflète `server/lib/src/server.dart` : rôles
 /// owner/member, rotation de `key_version`, push « le plus récent gagne »).
-final _fastConfig = const VaultConfig(kdfMemoryKiB: 16 * 1024);
-
 void main() {
   late FakeGroupServer server;
   late MemorySecretStore store;
@@ -46,7 +45,7 @@ void main() {
           : null,
       selfEmail: () => server.selfEmail,
       store: store,
-      config: _fastConfig,
+      config: fastConfig,
     );
   });
 
@@ -98,7 +97,7 @@ void main() {
           token: 'tok', httpClient: _OutsiderServer(server).client),
       selfEmail: () => 'outsider@x.com',
       store: store,
-      config: _fastConfig,
+      config: fastConfig,
     );
     await expectLater(
       other.join(code.encode()),
@@ -177,7 +176,7 @@ void main() {
           token: 'tok', httpClient: server.client),
       selfEmail: () => server.selfEmail,
       store: _ForgetfulStore(),
-      config: _fastConfig,
+      config: fastConfig,
     );
     addTearDown(forgetful.dispose);
 
@@ -207,7 +206,7 @@ void main() {
     group.roles[server.selfUserId] = 'member';
     final good = GroupKeyCode.generate(group.id, keyVersion: 1);
     final vault = await VaultFile.create(good.vaultPassword,
-        name: 'Family', config: _fastConfig);
+        name: 'Family', config: fastConfig);
     group.blob = await vault.save();
     group.version = 1;
     group.timestamp = DateTime.now().millisecondsSinceEpoch;
@@ -381,7 +380,7 @@ void main() {
 
 /// A personal vault entry used as the source of a share.
 Future<Entry> _personalEntry() async {
-  final vault = await VaultFile.create('master-password', config: _fastConfig);
+  final vault = await VaultFile.create('master-password', config: fastConfig);
   return vault.rootGroup.createEntry()
     ..title = 'GitHub'
     ..username = 'team'

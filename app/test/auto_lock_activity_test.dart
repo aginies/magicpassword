@@ -24,10 +24,8 @@ import 'package:magicpassword/state/settings.dart';
 import 'package:magicpassword/state/vault_controller.dart';
 import 'package:magicpassword/sync/sync_service.dart';
 
+import 'support/fast_config.dart';
 import 'support/temp_dir.dart';
-
-/// KDF léger : les tests n'ont pas besoin des 64 Mio.
-final _fastConfig = const VaultConfig(kdfMemoryKiB: 16 * 1024);
 
 /// Délai d'auto-lock des tests : le minimum proposé (1 min).
 const _timeout = Duration(minutes: 1);
@@ -82,7 +80,7 @@ void main() {
     UserActivity.reset();
     tempDir = await Directory.systemTemp.createTemp('magicpassword-activity');
     final file = File(p.join(tempDir.path, 'vault.mpvault'));
-    final created = await VaultFile.create('master', config: _fastConfig);
+    final created = await VaultFile.create('master', config: fastConfig);
     created.rootGroup.createEntry()
       ..title = 'GitHub'
       ..password = 'pw-1';

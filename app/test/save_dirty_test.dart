@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 
 import 'package:magicpassword/state/vault_controller.dart';
 
+import 'support/fast_config.dart';
 import 'support/temp_dir.dart';
 
 /// Garde-fous de la sauvegarde : une écriture ne doit avoir lieu que si le
@@ -16,10 +17,6 @@ import 'support/temp_dir.dart';
 /// une sérialisation KDBX4 + un chiffrement complet (≈0,6 s pour 250 Ko) sur
 /// chaque clic d'étoile. Une régression ici ne se voit pas à l'œil : elle se
 /// sent comme un à-coup dans l'UI.
-///
-/// Light KDF for fast tests (same logic as the default).
-const _fastConfig = VaultConfig(kdfMemoryKiB: 16 * 1024);
-
 void main() {
   late Directory tempDir;
   late String vaultPath;
@@ -32,7 +29,7 @@ void main() {
   tearDown(() async => deleteTempDir(tempDir));
 
   Future<void> writeVault() async {
-    final vault = await VaultFile.create('master', config: _fastConfig);
+    final vault = await VaultFile.create('master', config: fastConfig);
     vault.rootGroup.createEntry()
       ..title = 'GitHub'
       ..username = 'alice'

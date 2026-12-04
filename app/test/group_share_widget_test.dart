@@ -6,8 +6,6 @@ import 'package:magicpassword_core/magicpassword_core.dart';
 import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
-import 'package:magicpassword/l10n/app_localizations.dart';
-import 'package:magicpassword/l10n/delegates.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:magicpassword/state/group_controller.dart';
@@ -20,21 +18,9 @@ import 'package:magicpassword/ui/vault_screen.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import 'support/fake_group_server.dart';
+import 'support/fast_config.dart';
 import 'support/temp_dir.dart';
-
-/// Widget-level tests of the groups UI: partager une entrée depuis le coffre
-/// personnel (copie dans le groupe + tag local) et rejoindre un groupe avec un
-/// code de partage.
-final _fastConfig = const VaultConfig(kdfMemoryKiB: 16 * 1024);
-
-Widget _app(Widget home) {
-  return MaterialApp(
-    localizationsDelegates: appLocalizationsDelegates,
-    supportedLocales: AppLocalizations.supportedLocales,
-    locale: const Locale('fr'),
-    home: home,
-  );
-}
+import 'support/pump.dart';
 
 /// Laisse tourner l'event loop **réel** par petits pas, puis pompe une frame,
 /// jusqu'à ce que [finder] trouve quelque chose (ou abandonne).
@@ -55,6 +41,9 @@ Future<void> _pumpRealAsync(
   }
 }
 
+/// Widget-level tests of the groups UI: partager une entrée depuis le coffre
+/// personnel (copie dans le groupe + tag local) et rejoindre un groupe avec un
+/// code de partage.
 void main() {
   late Directory tempDir;
   late FakeGroupServer server;
@@ -74,13 +63,13 @@ void main() {
       ),
       selfEmail: () => server.selfEmail,
       store: store,
-      config: _fastConfig,
+      config: fastConfig,
     );
 
     // Coffre personnel réel (KDF rapide) avec une entrée à partager.
     tempDir = await Directory.systemTemp.createTemp('magicpassword-groups');
     final file = File(p.join(tempDir.path, 'test.mpvault'));
-    final created = await VaultFile.create('master', config: _fastConfig);
+    final created = await VaultFile.create('master', config: fastConfig);
     created.rootGroup.createEntry()
       ..title = 'GitHub'
       ..username = 'team'
@@ -111,7 +100,7 @@ void main() {
     final groupVault = await VaultFile.create(
       code.vaultPassword,
       name: name,
-      config: _fastConfig,
+      config: fastConfig,
     );
     group.blob = await groupVault.save();
     group.version = 1;
@@ -135,7 +124,7 @@ void main() {
           ChangeNotifierProvider<SyncService>.value(value: service),
           ChangeNotifierProvider<GroupController>.value(value: groups),
         ],
-        child: _app(const VaultScreen()),
+        child: testApp(const VaultScreen()),
       ),
     );
     await tester.pumpAndSettle();
@@ -154,7 +143,7 @@ void main() {
           ChangeNotifierProvider<VaultController>.value(value: vault),
           ChangeNotifierProvider<GroupController>.value(value: groups),
         ],
-        child: _app(const GroupsScreen()),
+        child: testApp(const GroupsScreen()),
       ),
     );
     await tester.pumpAndSettle();
@@ -286,7 +275,7 @@ void main() {
           ChangeNotifierProvider<VaultController>.value(value: vault),
           ChangeNotifierProvider<GroupController>.value(value: groups),
         ],
-        child: _app(EntryDetailScreen(entry: entry)),
+        child: testApp(EntryDetailScreen(entry: entry)),
       ),
     );
     await tester.pumpAndSettle();
@@ -333,7 +322,7 @@ void main() {
           ChangeNotifierProvider<VaultController>.value(value: vault),
           ChangeNotifierProvider<GroupController>.value(value: groups),
         ],
-        child: _app(const GroupsScreen()),
+        child: testApp(const GroupsScreen()),
       ),
     );
     await tester.pumpAndSettle();
@@ -366,7 +355,7 @@ void main() {
           ChangeNotifierProvider<VaultController>.value(value: vault),
           ChangeNotifierProvider<GroupController>.value(value: groups),
         ],
-        child: _app(const GroupsScreen()),
+        child: testApp(const GroupsScreen()),
       ),
     );
     await tester.pumpAndSettle();
@@ -407,7 +396,7 @@ void main() {
           ChangeNotifierProvider<VaultController>.value(value: vault),
           ChangeNotifierProvider<GroupController>.value(value: groups),
         ],
-        child: _app(const GroupsScreen()),
+        child: testApp(const GroupsScreen()),
       ),
     );
     await tester.pumpAndSettle();
@@ -434,7 +423,7 @@ void main() {
           ChangeNotifierProvider<VaultController>.value(value: vault),
           ChangeNotifierProvider<GroupController>.value(value: groups),
         ],
-        child: _app(const GroupsScreen()),
+        child: testApp(const GroupsScreen()),
       ),
     );
     await tester.pumpAndSettle();
@@ -472,7 +461,7 @@ void main() {
           ChangeNotifierProvider<VaultController>.value(value: vault),
           ChangeNotifierProvider<GroupController>.value(value: groups),
         ],
-        child: _app(const GroupsScreen()),
+        child: testApp(const GroupsScreen()),
       ),
     );
     await tester.pumpAndSettle();
@@ -500,7 +489,7 @@ void main() {
           ChangeNotifierProvider<VaultController>.value(value: vault),
           ChangeNotifierProvider<GroupController>.value(value: groups),
         ],
-        child: _app(const GroupsScreen()),
+        child: testApp(const GroupsScreen()),
       ),
     );
     await tester.pumpAndSettle();

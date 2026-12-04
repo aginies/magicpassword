@@ -3,28 +3,18 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:magicpassword_core/magicpassword_core.dart';
 import 'package:provider/provider.dart';
 
-import 'package:magicpassword/l10n/app_localizations.dart';
-import 'package:magicpassword/l10n/delegates.dart';
 import 'package:magicpassword/state/vault_controller.dart';
 import 'package:magicpassword/ui/entry_detail_screen.dart';
 import 'package:magicpassword/ui/mono_font.dart';
 import 'package:magicpassword/ui/widgets/secret_text.dart';
 
-/// Light KDF for fast tests (same logic as the default).
-final _fastConfig = const VaultConfig(kdfMemoryKiB: 16 * 1024);
+import 'support/pump.dart';
+
+import 'support/fast_config.dart';
 
 /// Wraps a screen in a localised MaterialApp (French, the default in tests).
 /// `EntryDetailScreen` provides its own `Scaffold` (no parent scroll view, which
 /// would give it an unbounded height).
-Widget _app(Widget home) {
-  return MaterialApp(
-    localizationsDelegates: appLocalizationsDelegates,
-    supportedLocales: AppLocalizations.supportedLocales,
-    locale: const Locale('fr'),
-    home: home,
-  );
-}
-
 /// Narrow phone screen (320 dp wide).
 void _narrowScreen(WidgetTester tester) {
   tester.view.physicalSize = const Size(320, 640);
@@ -38,7 +28,7 @@ void main() {
       tester,
     ) async {
       await tester.pumpWidget(
-        _app(const SecretText(value: 's3cr3t-tres-long', visible: false)),
+        testApp(const SecretText(value: 's3cr3t-tres-long', visible: false)),
       );
       final text = tester.widget<Text>(find.byType(Text));
       expect(text.data, '•' * 's3cr3t-tres-long'.length);
@@ -49,7 +39,7 @@ void main() {
 
     testWidgets('revealed: full text, no line limit', (tester) async {
       await tester.pumpWidget(
-        _app(const SecretText(value: 's3cr3t-tres-long', visible: true)),
+        testApp(const SecretText(value: 's3cr3t-tres-long', visible: true)),
       );
       final text = tester.widget<Text>(find.text('s3cr3t-tres-long'));
       expect(text.maxLines, isNull);
@@ -67,7 +57,7 @@ void main() {
     testWidgets('long password: revealing shows it entirely '
         '(several lines, no "…")', (tester) async {
       _narrowScreen(tester);
-      final vault = await VaultFile.create('master', config: _fastConfig);
+      final vault = await VaultFile.create('master', config: fastConfig);
       final password = 'Tr0ub4dor&3-Tr0ub4dor&3-Tr0ub4dor&3-ab';
       expect(password.length, greaterThan(30));
       final entry = vault.rootGroup.createEntry()
@@ -77,7 +67,7 @@ void main() {
       await tester.pumpWidget(
         ChangeNotifierProvider<VaultController>.value(
           value: VaultController(),
-          child: _app(EntryDetailScreen(entry: entry)),
+          child: testApp(EntryDetailScreen(entry: entry)),
         ),
       );
 

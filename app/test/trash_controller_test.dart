@@ -6,12 +6,11 @@ import 'package:path/path.dart' as p;
 
 import 'package:magicpassword/state/vault_controller.dart';
 
+import 'support/fast_config.dart';
 import 'support/temp_dir.dart';
 
 /// Controller-side recycle-bin tests: counter, list, restore, permanent delete
 /// and emptying (each one saves the file).
-const _fastConfig = VaultConfig(kdfMemoryKiB: 16 * 1024);
-
 void main() {
   late Directory tempDir;
   late String vaultPath;
@@ -25,7 +24,7 @@ void main() {
 
   /// Vault: a "Sites" group (entry "GitHub") + a "Banque" entry at the root.
   Future<VaultController> makeVault() async {
-    final vault = await VaultFile.create('master', config: _fastConfig);
+    final vault = await VaultFile.create('master', config: fastConfig);
     final sites = vault.rootGroup.createGroup('Sites');
     sites.createEntry()
       ..title = 'GitHub'

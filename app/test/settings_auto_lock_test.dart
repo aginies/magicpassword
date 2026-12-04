@@ -14,12 +14,11 @@ import 'package:magicpassword/state/vault_controller.dart';
 import 'package:magicpassword/sync/sync_service.dart';
 import 'package:magicpassword/ui/settings_screen.dart';
 
+import 'support/fast_config.dart';
 import 'support/temp_dir.dart';
 
 /// "Auto-lock" setting: the list of delays goes up to one hour (1, 2, 5, 10,
 /// 30, 60 min, then "Never" last).
-final _fastConfig = const VaultConfig(kdfMemoryKiB: 16 * 1024);
-
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
@@ -74,7 +73,7 @@ void main() {
       SharedPreferences.setMockInitialValues({});
       tempDir = await Directory.systemTemp.createTemp('magicpassword-autolock');
       final file = File(p.join(tempDir.path, 'vault.mpvault'));
-      final created = await VaultFile.create('master', config: _fastConfig);
+      final created = await VaultFile.create('master', config: fastConfig);
       created.rootGroup.createEntry()
         ..title = 'GitHub'
         ..password = 'pw-1';

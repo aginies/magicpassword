@@ -6,12 +6,11 @@ import 'package:path/path.dart' as p;
 
 import 'package:magicpassword/state/vault_controller.dart';
 
+import 'support/fast_config.dart';
 import 'support/temp_dir.dart';
 
 /// Main screen tabs: opening on "Favorites", and a search that switches back
 /// to "All" (otherwise it stayed confined to the current tab).
-const _fastConfig = VaultConfig(kdfMemoryKiB: 16 * 1024);
-
 void main() {
   late Directory tempDir;
   late File file;
@@ -19,7 +18,7 @@ void main() {
   setUp(() async {
     tempDir = await Directory.systemTemp.createTemp('mp-default-tab');
     file = File(p.join(tempDir.path, 'vault.mpvault'));
-    final created = await VaultFile.create('master', config: _fastConfig);
+    final created = await VaultFile.create('master', config: fastConfig);
     created.rootGroup.createEntry()
       ..title = 'Favori'
       ..password = 'pw-fav-1234'

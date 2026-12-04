@@ -6,14 +6,8 @@ import 'package:path/path.dart' as p;
 
 import 'package:magicpassword/state/vault_controller.dart';
 
+import 'support/fast_config.dart';
 import 'support/temp_dir.dart';
-
-/// Tests of the controller filter computations: the "Weak" filter runs its
-/// zxcvbn computation in a background isolate (a large vault used to freeze the
-/// UI thread — zxcvbn costs 0.2–0.8 ms per password, much more for long ones),
-/// with the result memoised in a password → weak map; plus the "Reused" counter
-/// of the filter chip.
-const _fastConfig = VaultConfig(kdfMemoryKiB: 16 * 1024);
 
 /// Waits for the background zxcvbn computation, polling
 /// [VaultController.isFiltering].
@@ -28,6 +22,11 @@ Future<void> waitForWeakMap(VaultController ctrl) async {
   fail('the background zxcvbn computation did not finish');
 }
 
+/// Tests of the controller filter computations: the "Weak" filter runs its
+/// zxcvbn computation in a background isolate (a large vault used to freeze the
+/// UI thread — zxcvbn costs 0.2–0.8 ms per password, much more for long ones),
+/// with the result memoised in a password → weak map; plus the "Reused" counter
+/// of the filter chip.
 void main() {
   late Directory tempDir;
   late String vaultPath;
@@ -40,7 +39,7 @@ void main() {
   tearDown(() async => deleteTempDir(tempDir));
 
   Future<VaultController> makeVault() async {
-    final vault = await VaultFile.create('master', config: _fastConfig);
+    final vault = await VaultFile.create('master', config: fastConfig);
     vault.rootGroup.createEntry()
       ..title = 'Faible'
       ..entryType = 'web'
@@ -125,7 +124,7 @@ void main() {
 
   group('"reused" counter (filter chip)', () {
     test('counts the entries with a shared password', () async {
-      final vault = await VaultFile.create('master', config: _fastConfig);
+      final vault = await VaultFile.create('master', config: fastConfig);
       vault.rootGroup.createEntry()
         ..title = 'A'
         ..password = 'shared-123456';
@@ -148,7 +147,7 @@ void main() {
     });
 
     test('locked → 0', () async {
-      final vault = await VaultFile.create('master', config: _fastConfig);
+      final vault = await VaultFile.create('master', config: fastConfig);
       vault.rootGroup.createEntry()
         ..title = 'A'
         ..password = 'x';
@@ -160,7 +159,7 @@ void main() {
 
   group('"filtered" counter ("All" chip during a search)', () {
     test('without a search: the total; with one: the matches', () async {
-      final vault = await VaultFile.create('master', config: _fastConfig);
+      final vault = await VaultFile.create('master', config: fastConfig);
       vault.rootGroup.createEntry()
         ..title = 'GitHub'
         ..url = 'https://github.com'
@@ -193,7 +192,7 @@ void main() {
     });
 
     test('locked → 0', () async {
-      final vault = await VaultFile.create('master', config: _fastConfig);
+      final vault = await VaultFile.create('master', config: fastConfig);
       await File(vaultPath).writeAsBytes(await vault.save(), flush: true);
       final ctrl = VaultController(vaultPath: vaultPath);
       expect(ctrl.searchMatchCount, 0);

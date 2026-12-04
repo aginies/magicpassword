@@ -18,12 +18,11 @@ import 'package:magicpassword/ui/settings_screen.dart';
 
 import 'fakes/fake_biometric_backend.dart';
 import 'fakes/fake_secret_store.dart';
+import 'support/fast_config.dart';
 import 'support/temp_dir.dart';
 
 /// Settings: the "Biometric reconnect" switch asks for the account password
 /// **once** (keystore) and forgets it when turned off.
-final _fastConfig = const VaultConfig(kdfMemoryKiB: 16 * 1024);
-
 void main() {
   late Directory tempDir;
   late Settings settings;
@@ -40,7 +39,7 @@ void main() {
     });
     tempDir = await Directory.systemTemp.createTemp('sync-biometric-settings');
     final file = File(p.join(tempDir.path, 'test.mpvault'));
-    final created = await VaultFile.create('master', config: _fastConfig);
+    final created = await VaultFile.create('master', config: fastConfig);
     await file.writeAsBytes(await created.save(), flush: true);
     vault = VaultController(vaultPath: file.path);
     await vault.unlock('master');

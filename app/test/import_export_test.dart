@@ -8,20 +8,14 @@ import 'package:magicpassword_core/magicpassword_core.dart';
 import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
-import 'package:magicpassword/l10n/app_localizations.dart';
-import 'package:magicpassword/l10n/delegates.dart';
 import 'package:magicpassword/state/vault_controller.dart';
 import 'package:magicpassword/ui/csv_export.dart';
 import 'package:magicpassword/ui/csv_import.dart';
 import 'package:magicpassword/ui/import_screen.dart';
 
+import 'support/fast_config.dart';
 import 'support/temp_dir.dart';
-
-/// CSV import/export tests: decoding, file writing, the import screen (summary,
-/// selection, write into the vault) and the vault export.
-///
-/// Light KDF for fast tests (same logic as the default).
-final _fastConfig = const VaultConfig(kdfMemoryKiB: 16 * 1024);
+import 'support/pump.dart';
 
 const _chromeCsv =
     'name,url,username,password,note\r\n'
@@ -29,15 +23,8 @@ const _chromeCsv =
     'Fresh,fresh.io,carol,pw,\r\n'
     'Passkey,https://example.com,alice,,\r\n';
 
-Widget _app(Widget home) {
-  return MaterialApp(
-    localizationsDelegates: appLocalizationsDelegates,
-    supportedLocales: AppLocalizations.supportedLocales,
-    locale: const Locale('fr'),
-    home: home,
-  );
-}
-
+/// CSV import/export tests: decoding, file writing, the import screen (summary,
+/// selection, write into the vault) and the vault export.
 void main() {
   group('decodeCsv', () {
     test('nominal UTF-8', () {
@@ -99,7 +86,7 @@ void main() {
     setUp(() async {
       tempDir = await Directory.systemTemp.createTemp('magicpassword-import');
       final file = File(p.join(tempDir.path, 'test.mpvault'));
-      final created = await VaultFile.create('master', config: _fastConfig);
+      final created = await VaultFile.create('master', config: fastConfig);
       await file.writeAsBytes(await created.save(), flush: true);
       vault = VaultController(vaultPath: file.path);
       await vault.unlock('master');
@@ -115,7 +102,7 @@ void main() {
     }) {
       return ChangeNotifierProvider<VaultController>.value(
         value: vault,
-        child: _app(
+        child: testApp(
           ImportScreen(
             picker: () async => CsvFile(name: name, content: content),
           ),
@@ -266,7 +253,7 @@ void main() {
     setUp(() async {
       tempDir = await Directory.systemTemp.createTemp('magicpassword-exp');
       final file = File(p.join(tempDir.path, 'test.mpvault'));
-      final created = await VaultFile.create('master', config: _fastConfig);
+      final created = await VaultFile.create('master', config: fastConfig);
       await file.writeAsBytes(await created.save(), flush: true);
       vault = VaultController(vaultPath: file.path);
       await vault.unlock('master');
@@ -377,7 +364,7 @@ void main() {
     setUp(() async {
       tempDir = await Directory.systemTemp.createTemp('magicpassword-pk');
       final file = File(p.join(tempDir.path, 'test.mpvault'));
-      final created = await VaultFile.create('master', config: _fastConfig);
+      final created = await VaultFile.create('master', config: fastConfig);
       await file.writeAsBytes(await created.save(), flush: true);
       vault = VaultController(vaultPath: file.path);
       await vault.unlock('master');
@@ -433,7 +420,7 @@ void main() {
 
         // Re-import into a fresh vault: the attributes survive.
         final file2 = File(p.join(tempDir.path, 'test2.mpvault'));
-        final created2 = await VaultFile.create('master', config: _fastConfig);
+        final created2 = await VaultFile.create('master', config: fastConfig);
         await file2.writeAsBytes(await created2.save(), flush: true);
         final vault2 = VaultController(vaultPath: file2.path);
         await vault2.unlock('master');

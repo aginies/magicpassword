@@ -14,12 +14,11 @@ import 'package:magicpassword/state/vault_controller.dart';
 import 'package:magicpassword/sync/sync_service.dart';
 import 'package:magicpassword/ui/settings_screen.dart';
 
+import 'support/fast_config.dart';
 import 'support/temp_dir.dart';
 
 /// Settings screen: the AMOLED theme is part of the theme list (not a separate
 /// checkbox), and the footer no longer boasts "100 % PQC".
-final _fastConfig = const VaultConfig(kdfMemoryKiB: 16 * 1024);
-
 void main() {
   late Directory tempDir;
   late VaultController vault;
@@ -30,7 +29,7 @@ void main() {
     SharedPreferences.setMockInitialValues({});
     tempDir = await Directory.systemTemp.createTemp('magicpassword-settings');
     final file = File(p.join(tempDir.path, 'test.mpvault'));
-    final created = await VaultFile.create('master', config: _fastConfig);
+    final created = await VaultFile.create('master', config: fastConfig);
     created.rootGroup.createEntry()
       ..title = 'GitHub'
       ..password = 'pw-1';

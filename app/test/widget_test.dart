@@ -9,8 +9,6 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:magicpassword/app.dart';
-import 'package:magicpassword/l10n/app_localizations.dart';
-import 'package:magicpassword/l10n/delegates.dart';
 import 'package:magicpassword/lock/auto_lock.dart';
 import 'package:magicpassword/state/group_controller.dart';
 import 'package:magicpassword/state/otp_entry.dart';
@@ -28,22 +26,12 @@ import 'package:magicpassword/app_version.dart';
 import 'package:magicpassword/ui/widgets/strength_meter.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import 'support/fast_config.dart';
 import 'support/temp_dir.dart';
-
-/// Light KDF for fast tests (same logic as the default).
-final _fastConfig = const VaultConfig(kdfMemoryKiB: 16 * 1024);
+import 'support/pump.dart';
 
 /// Wraps a screen in a localized MaterialApp (French by default in the tests),
 /// so that `AppLocalizations.of(context)` is available.
-Widget _app(Widget home) {
-  return MaterialApp(
-    localizationsDelegates: appLocalizationsDelegates,
-    supportedLocales: AppLocalizations.supportedLocales,
-    locale: const Locale('fr'),
-    home: home,
-  );
-}
-
 void main() {
   group('UnlockScreen', () {
     testWidgets('shows the version number at the bottom of the screen', (
@@ -58,7 +46,7 @@ void main() {
             ChangeNotifierProvider<Settings>.value(value: settings),
             ChangeNotifierProvider<VaultController>.value(value: vault),
           ],
-          child: _app(const UnlockScreen()),
+          child: testApp(const UnlockScreen()),
         ),
       );
       expect(find.text(kAppVersion), findsOneWidget);
@@ -68,7 +56,7 @@ void main() {
   group('StrengthMeterWidget', () {
     testWidgets('shows 5 segments and the level label', (tester) async {
       await tester.pumpWidget(
-        _app(Scaffold(body: StrengthMeterWidget(password: 'a'))),
+        testApp(Scaffold(body: StrengthMeterWidget(password: 'a'))),
       );
       // 5 meter segments.
       expect(find.byType(AnimatedContainer), findsNWidgets(5));
@@ -78,7 +66,7 @@ void main() {
 
     testWidgets('strong password → strong level', (tester) async {
       await tester.pumpWidget(
-        _app(
+        testApp(
           Scaffold(
             body: StrengthMeterWidget(
               password: 'correct-horse-battery-staple-9X!',
@@ -96,7 +84,7 @@ void main() {
 
     testWidgets('visible=false renders nothing', (tester) async {
       await tester.pumpWidget(
-        _app(
+        testApp(
           Scaffold(body: StrengthMeterWidget(password: 'abc', visible: false)),
         ),
       );
@@ -145,13 +133,13 @@ void main() {
 
   group('EntryEditScreen — login fields per type', () {
     testWidgets('web: username + password shown', (tester) async {
-      await tester.pumpWidget(_app(EntryEditScreen()));
+      await tester.pumpWidget(testApp(EntryEditScreen()));
       expect(find.text('Utilisateur'), findsOneWidget);
       expect(find.text('Mot de passe'), findsOneWidget);
     });
 
     testWidgets('card: username + password hidden', (tester) async {
-      await tester.pumpWidget(_app(EntryEditScreen()));
+      await tester.pumpWidget(testApp(EntryEditScreen()));
       // Open the type dropdown and select "Carte".
       await tester.tap(find.byType(DropdownButtonFormField<EntryType>));
       await tester.pumpAndSettle();
@@ -163,7 +151,7 @@ void main() {
     });
 
     testWidgets('identity: username + password hidden', (tester) async {
-      await tester.pumpWidget(_app(EntryEditScreen()));
+      await tester.pumpWidget(testApp(EntryEditScreen()));
       // Open the type dropdown and select "Identité".
       await tester.tap(find.byType(DropdownButtonFormField<EntryType>));
       await tester.pumpAndSettle();
@@ -175,7 +163,7 @@ void main() {
     });
 
     testWidgets('server: login fields shown (new types)', (tester) async {
-      await tester.pumpWidget(_app(EntryEditScreen()));
+      await tester.pumpWidget(testApp(EntryEditScreen()));
       await tester.tap(find.byType(DropdownButtonFormField<EntryType>));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Serveur'));
@@ -187,7 +175,7 @@ void main() {
     testWidgets('API key: full-fledged type, secret shown first', (
       tester,
     ) async {
-      await tester.pumpWidget(_app(EntryEditScreen()));
+      await tester.pumpWidget(testApp(EntryEditScreen()));
       await tester.tap(find.byType(DropdownButtonFormField<EntryType>));
       await tester.pumpAndSettle();
       // The "Clé API" type appears in the type list (like Web, Carte…).
@@ -210,7 +198,7 @@ void main() {
     testWidgets('generation options hidden until "Générer" is tapped', (
       tester,
     ) async {
-      await tester.pumpWidget(_app(EntryEditScreen()));
+      await tester.pumpWidget(testApp(EntryEditScreen()));
       // By default: no length slider, no character checkboxes.
       expect(find.byType(Slider), findsNothing);
       expect(find.text('minuscules'), findsNothing);
@@ -222,7 +210,7 @@ void main() {
     });
 
     testWidgets('otpauth:// field present (2FA section)', (tester) async {
-      await tester.pumpWidget(_app(EntryEditScreen()));
+      await tester.pumpWidget(testApp(EntryEditScreen()));
       expect(find.text('Code 2FA (TOTP)'), findsOneWidget);
       expect(find.text('URI otpauth://'), findsOneWidget);
     });
@@ -230,14 +218,14 @@ void main() {
 
   group('EntryDetailScreen — conditional password block', () {
     testWidgets('card without a password: no password block', (tester) async {
-      final vault = await VaultFile.create('master', config: _fastConfig);
+      final vault = await VaultFile.create('master', config: fastConfig);
       final card = vault.rootGroup.createEntry()
         ..title = 'CB'
         ..cardNumber = '4111111111111111';
       await tester.pumpWidget(
         ChangeNotifierProvider<VaultController>.value(
           value: VaultController(),
-          child: _app(EntryDetailScreen(entry: card)),
+          child: testApp(EntryDetailScreen(entry: card)),
         ),
       );
       expect(find.byType(StrengthMeterWidget), findsNothing);
@@ -245,14 +233,14 @@ void main() {
     });
 
     testWidgets('web with a password: password block shown', (tester) async {
-      final vault = await VaultFile.create('master', config: _fastConfig);
+      final vault = await VaultFile.create('master', config: fastConfig);
       final web = vault.rootGroup.createEntry()
         ..title = 'GitHub'
         ..password = 's3cr3t!';
       await tester.pumpWidget(
         ChangeNotifierProvider<VaultController>.value(
           value: VaultController(),
-          child: _app(EntryDetailScreen(entry: web)),
+          child: testApp(EntryDetailScreen(entry: web)),
         ),
       );
       expect(find.byType(StrengthMeterWidget), findsOneWidget);
@@ -261,7 +249,7 @@ void main() {
     testWidgets('identity: passport and national ID numbers shown', (
       tester,
     ) async {
-      final vault = await VaultFile.create('master', config: _fastConfig);
+      final vault = await VaultFile.create('master', config: fastConfig);
       final id = vault.rootGroup.createEntry()
         ..title = 'Identité'
         ..fullName = 'Agnes Dupont'
@@ -270,7 +258,7 @@ void main() {
       await tester.pumpWidget(
         ChangeNotifierProvider<VaultController>.value(
           value: VaultController(),
-          child: _app(EntryDetailScreen(entry: id)),
+          child: testApp(EntryDetailScreen(entry: id)),
         ),
       );
       expect(find.text('Numéro passeport'), findsOneWidget);
@@ -280,7 +268,7 @@ void main() {
     });
 
     testWidgets('TOTP: 6-digit code + countdown shown', (tester) async {
-      final vault = await VaultFile.create('master', config: _fastConfig);
+      final vault = await VaultFile.create('master', config: fastConfig);
       final entry = vault.rootGroup.createEntry()
         ..title = 'GitHub'
         ..otpAuth =
@@ -288,7 +276,7 @@ void main() {
       await tester.pumpWidget(
         ChangeNotifierProvider<VaultController>.value(
           value: VaultController(),
-          child: _app(EntryDetailScreen(entry: entry)),
+          child: testApp(EntryDetailScreen(entry: entry)),
         ),
       );
       // "Code 2FA" label.
@@ -312,14 +300,14 @@ void main() {
     });
 
     testWidgets('without otpAuth: no TOTP card', (tester) async {
-      final vault = await VaultFile.create('master', config: _fastConfig);
+      final vault = await VaultFile.create('master', config: fastConfig);
       final entry = vault.rootGroup.createEntry()
         ..title = 'GitHub'
         ..password = 's3cr3t!';
       await tester.pumpWidget(
         ChangeNotifierProvider<VaultController>.value(
           value: VaultController(),
-          child: _app(EntryDetailScreen(entry: entry)),
+          child: testApp(EntryDetailScreen(entry: entry)),
         ),
       );
       expect(find.text('Code 2FA'), findsNothing);
@@ -334,7 +322,7 @@ void main() {
       // Real vault (fast KDF config) on a temporary file.
       tempDir = await Directory.systemTemp.createTemp('magicpassword-test');
       final file = File(p.join(tempDir.path, 'test.mpvault'));
-      final created = await VaultFile.create('master', config: _fastConfig);
+      final created = await VaultFile.create('master', config: fastConfig);
       await file.writeAsBytes(await created.save(), flush: true);
       vault = VaultController(vaultPath: file.path);
       await vault.unlock('master');
@@ -643,7 +631,7 @@ void main() {
 
   group('ShareScreen — secret sharing over QR', () {
     testWidgets('send: pasting a recipient key → encrypted QR', (tester) async {
-      final vault = await VaultFile.create('master', config: _fastConfig);
+      final vault = await VaultFile.create('master', config: fastConfig);
       final entry = vault.rootGroup.createEntry()
         ..title = 'GitHub'
         ..password = 's3cret';
@@ -651,7 +639,7 @@ void main() {
       await tester.pumpWidget(
         ChangeNotifierProvider<VaultController>.value(
           value: VaultController(),
-          child: _app(ShareScreen(entry: entry)),
+          child: testApp(ShareScreen(entry: entry)),
         ),
       );
 
@@ -675,7 +663,7 @@ void main() {
     });
 
     testWidgets('receive: public key shown + scan/paste', (tester) async {
-      final vault = await VaultFile.create('master', config: _fastConfig);
+      final vault = await VaultFile.create('master', config: fastConfig);
       final entry = vault.rootGroup.createEntry()
         ..title = 'GitHub'
         ..password = 's3cret';
@@ -683,7 +671,7 @@ void main() {
       await tester.pumpWidget(
         ChangeNotifierProvider<VaultController>.value(
           value: VaultController(),
-          child: _app(ShareScreen(entry: entry)),
+          child: testApp(ShareScreen(entry: entry)),
         ),
       );
 
@@ -703,7 +691,7 @@ void main() {
     setUp(() async {
       tempDir = await Directory.systemTemp.createTemp('magicpassword-test');
       final file = File(p.join(tempDir.path, 'test.mpvault'));
-      final created = await VaultFile.create('master', config: _fastConfig);
+      final created = await VaultFile.create('master', config: fastConfig);
       created.rootGroup.createEntry()
         ..title = 'GitHub'
         ..url = 'https://github.com'
@@ -718,22 +706,6 @@ void main() {
       await deleteTempDir(tempDir);
     });
 
-    Future<void> pumpVault(WidgetTester tester) async {
-      SharedPreferences.setMockInitialValues({});
-      final prefs = await SharedPreferences.getInstance();
-      final sync = SyncService(vaultPath: vault.vaultPath, prefs: prefs);
-      await tester.pumpWidget(
-        MultiProvider(
-          providers: [
-            ChangeNotifierProvider<VaultController>.value(value: vault),
-            ChangeNotifierProvider<SyncService>.value(value: sync),
-          ],
-          child: _app(const VaultScreen()),
-        ),
-      );
-      await tester.pumpAndSettle();
-    }
-
     Finder logo() => find.byWidgetPredicate(
       (w) =>
           w is Image &&
@@ -745,7 +717,7 @@ void main() {
       tester.view.physicalSize = const Size(400, 800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
-      await pumpVault(tester);
+      await pumpVaultScreen(tester, vault);
 
       expect(logo(), findsOneWidget);
       expect(tester.widget<AppBar>(find.byType(AppBar)).title, isNull);
@@ -755,7 +727,7 @@ void main() {
       tester.view.physicalSize = const Size(900, 700);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
-      await pumpVault(tester);
+      await pumpVaultScreen(tester, vault);
 
       expect(logo(), findsOneWidget);
       expect(tester.widget<AppBar>(find.byType(AppBar)).title, isNotNull);
@@ -771,7 +743,7 @@ void main() {
       // distinctive field).
       tempDir = await Directory.systemTemp.createTemp('magicpassword-test');
       final file = File(p.join(tempDir.path, 'test.mpvault'));
-      final created = await VaultFile.create('master', config: _fastConfig);
+      final created = await VaultFile.create('master', config: fastConfig);
       created.rootGroup.createEntry()
         ..title = 'GitHub'
         ..url = 'https://github.com'
@@ -797,24 +769,8 @@ void main() {
       await deleteTempDir(tempDir);
     });
 
-    Future<void> pumpVault(WidgetTester tester) async {
-      SharedPreferences.setMockInitialValues({});
-      final prefs = await SharedPreferences.getInstance();
-      final sync = SyncService(vaultPath: vault.vaultPath, prefs: prefs);
-      await tester.pumpWidget(
-        MultiProvider(
-          providers: [
-            ChangeNotifierProvider<VaultController>.value(value: vault),
-            ChangeNotifierProvider<SyncService>.value(value: sync),
-          ],
-          child: _app(const VaultScreen()),
-        ),
-      );
-      await tester.pumpAndSettle();
-    }
-
     testWidgets('default "all types": everything is listed', (tester) async {
-      await pumpVault(tester);
+      await pumpVaultScreen(tester, vault);
 
       expect(find.byType(EntryTypeFilterButton), findsOneWidget);
       expect(vault.typeFilter, isNull);
@@ -822,7 +778,7 @@ void main() {
     });
 
     testWidgets('selecting a type restricts the list', (tester) async {
-      await pumpVault(tester);
+      await pumpVaultScreen(tester, vault);
 
       await tester.tap(find.byType(EntryTypeFilterButton));
       await tester.pumpAndSettle();
@@ -848,7 +804,7 @@ void main() {
     });
 
     testWidgets('the type filter combines with the search', (tester) async {
-      await pumpVault(tester);
+      await pumpVaultScreen(tester, vault);
 
       vault.setSearchQuery('prod'); // only matches "Serveur prod"
       vault.setTypeFilter(EntryType.identity);
@@ -869,7 +825,7 @@ void main() {
     setUp(() async {
       tempDir = await Directory.systemTemp.createTemp('magicpassword-test');
       final file = File(p.join(tempDir.path, 'test.mpvault'));
-      final created = await VaultFile.create('master', config: _fastConfig);
+      final created = await VaultFile.create('master', config: fastConfig);
       created.rootGroup.createEntry()
         ..title = 'GitHub'
         ..entryType = 'web'
@@ -899,7 +855,7 @@ void main() {
             ChangeNotifierProvider<VaultController>.value(value: vault),
             ChangeNotifierProvider<SyncService>.value(value: sync),
           ],
-          child: _app(const VaultScreen()),
+          child: testApp(const VaultScreen()),
         ),
       );
       await tester.pumpAndSettle();
@@ -919,7 +875,7 @@ void main() {
             ChangeNotifierProvider<VaultController>.value(value: vault),
             ChangeNotifierProvider<SyncService>.value(value: sync),
           ],
-          child: _app(const VaultScreen()),
+          child: testApp(const VaultScreen()),
         ),
       );
       await tester.pumpAndSettle();
@@ -949,7 +905,7 @@ void main() {
             ChangeNotifierProvider<VaultController>.value(value: vault),
             ChangeNotifierProvider<SyncService>.value(value: sync),
           ],
-          child: _app(const VaultScreen()),
+          child: testApp(const VaultScreen()),
         ),
       );
       await tester.pumpAndSettle();
@@ -989,7 +945,7 @@ void main() {
       // Four entries: multiple tags, single tag, shared tag, no tag.
       tempDir = await Directory.systemTemp.createTemp('magicpassword-test');
       final file = File(p.join(tempDir.path, 'test.mpvault'));
-      final created = await VaultFile.create('master', config: _fastConfig);
+      final created = await VaultFile.create('master', config: fastConfig);
       created.rootGroup.createEntry()
         ..title = 'GitHub'
         ..url = 'https://github.com'
@@ -1020,22 +976,6 @@ void main() {
       await deleteTempDir(tempDir);
     });
 
-    Future<void> pumpVault(WidgetTester tester) async {
-      SharedPreferences.setMockInitialValues({});
-      final prefs = await SharedPreferences.getInstance();
-      final sync = SyncService(vaultPath: vault.vaultPath, prefs: prefs);
-      await tester.pumpWidget(
-        MultiProvider(
-          providers: [
-            ChangeNotifierProvider<VaultController>.value(value: vault),
-            ChangeNotifierProvider<SyncService>.value(value: sync),
-          ],
-          child: _app(const VaultScreen()),
-        ),
-      );
-      await tester.pumpAndSettle();
-    }
-
     test('allTags: distinct and sorted', () {
       expect(vault.allTags, ['banque', 'import', 'travail']);
     });
@@ -1052,7 +992,7 @@ void main() {
     });
 
     testWidgets('default "Tag": everything is listed', (tester) async {
-      await pumpVault(tester);
+      await pumpVaultScreen(tester, vault);
 
       expect(vault.tagFilter, isEmpty);
       // The dropdown shows its default label.
@@ -1063,7 +1003,7 @@ void main() {
     testWidgets(
       'the tag filter is at the end of the row (after "Réutilisés")',
       (tester) async {
-        await pumpVault(tester);
+        await pumpVaultScreen(tester, vault);
 
         double x(Finder f) => tester.getTopLeft(f).dx;
         final favorites = find.widgetWithText(FilterChip, 'Favoris');
@@ -1081,7 +1021,7 @@ void main() {
     );
 
     testWidgets('selecting a tag restricts the list', (tester) async {
-      await pumpVault(tester);
+      await pumpVaultScreen(tester, vault);
 
       await tester.tap(find.text('Tag'));
       await tester.pumpAndSettle();
@@ -1112,7 +1052,7 @@ void main() {
     });
 
     testWidgets('the tag filter combines with the search', (tester) async {
-      await pumpVault(tester);
+      await pumpVaultScreen(tester, vault);
 
       vault.setSearchQuery('prod'); // only matches "Serveur prod"
       vault.setTagFilter('banque');
@@ -1133,7 +1073,7 @@ void main() {
     setUp(() async {
       tempDir = await Directory.systemTemp.createTemp('magicpassword-test');
       final file = File(p.join(tempDir.path, 'test.mpvault'));
-      final created = await VaultFile.create('master', config: _fastConfig);
+      final created = await VaultFile.create('master', config: fastConfig);
       created.rootGroup.createEntry()
         ..title = 'GitHub'
         ..url = 'https://github.com'
@@ -1157,26 +1097,10 @@ void main() {
       await deleteTempDir(tempDir);
     });
 
-    Future<void> pumpVault(WidgetTester tester) async {
-      SharedPreferences.setMockInitialValues({});
-      final prefs = await SharedPreferences.getInstance();
-      final sync = SyncService(vaultPath: vault.vaultPath, prefs: prefs);
-      await tester.pumpWidget(
-        MultiProvider(
-          providers: [
-            ChangeNotifierProvider<VaultController>.value(value: vault),
-            ChangeNotifierProvider<SyncService>.value(value: sync),
-          ],
-          child: _app(const VaultScreen()),
-        ),
-      );
-      await tester.pumpAndSettle();
-    }
-
     testWidgets('long press → selection mode (checkboxes + bar)', (
       tester,
     ) async {
-      await pumpVault(tester);
+      await pumpVaultScreen(tester, vault);
       expect(find.byType(Checkbox), findsNothing);
 
       await tester.longPress(find.text('GitHub'));
@@ -1195,7 +1119,7 @@ void main() {
     testWidgets('multiple selection then delete with confirmation', (
       tester,
     ) async {
-      await pumpVault(tester);
+      await pumpVaultScreen(tester, vault);
       expect(vault.allEntries, hasLength(3));
 
       // GitHub (long press) + Banque (tap) → 2 selected.
@@ -1231,7 +1155,7 @@ void main() {
     testWidgets('"Terminé" leaves selection mode without deleting', (
       tester,
     ) async {
-      await pumpVault(tester);
+      await pumpVaultScreen(tester, vault);
       await tester.longPress(find.text('GitHub'));
       await tester.pumpAndSettle();
       expect(find.byType(Checkbox), findsNWidgets(3));
@@ -1246,7 +1170,7 @@ void main() {
     testWidgets('"Tout sélectionner" checks then unchecks everything', (
       tester,
     ) async {
-      await pumpVault(tester);
+      await pumpVaultScreen(tester, vault);
       await tester.longPress(find.text('GitHub'));
       await tester.pumpAndSettle();
 
@@ -1268,7 +1192,7 @@ void main() {
     setUp(() async {
       tempDir = await Directory.systemTemp.createTemp('magicpassword-test');
       final file = File(p.join(tempDir.path, 'test.mpvault'));
-      final created = await VaultFile.create('master', config: _fastConfig);
+      final created = await VaultFile.create('master', config: fastConfig);
       // Three entries sharing the same password (in reverse alphabetical order)
       // and one unique entry: only the first ones must form a group.
       for (final title in ['GitHub', 'Banque', 'Zulu']) {
@@ -1290,22 +1214,6 @@ void main() {
       await deleteTempDir(tempDir);
     });
 
-    Future<void> pumpVault(WidgetTester tester) async {
-      SharedPreferences.setMockInitialValues({});
-      final prefs = await SharedPreferences.getInstance();
-      final sync = SyncService(vaultPath: vault.vaultPath, prefs: prefs);
-      await tester.pumpWidget(
-        MultiProvider(
-          providers: [
-            ChangeNotifierProvider<VaultController>.value(value: vault),
-            ChangeNotifierProvider<SyncService>.value(value: sync),
-          ],
-          child: _app(const VaultScreen()),
-        ),
-      );
-      await tester.pumpAndSettle();
-    }
-
     /// Vertical position of the [finder] widget in the list.
     double dy(WidgetTester tester, Finder finder) =>
         tester.getTopLeft(finder).dy;
@@ -1313,7 +1221,7 @@ void main() {
     testWidgets('entries sharing a password → one group, side by side', (
       tester,
     ) async {
-      await pumpVault(tester);
+      await pumpVaultScreen(tester, vault);
       await tester.tap(find.text('Réutilisés (3)'));
       await tester.pumpAndSettle();
 
@@ -1339,7 +1247,7 @@ void main() {
     testWidgets('a search isolating one member removes the header', (
       tester,
     ) async {
-      await pumpVault(tester);
+      await pumpVaultScreen(tester, vault);
       await tester.tap(find.text('Réutilisés (3)'));
       await tester.pumpAndSettle();
       expect(find.text('Mot de passe partagé par 3 entrées'), findsOneWidget);
@@ -1362,7 +1270,7 @@ void main() {
     setUp(() async {
       tempDir = await Directory.systemTemp.createTemp('mp-add');
       final file = File(p.join(tempDir.path, 'v.mpvault'));
-      final created = await VaultFile.create('master', config: _fastConfig);
+      final created = await VaultFile.create('master', config: fastConfig);
       created.rootGroup.createEntry()
         ..title = 'GitHub'
         ..password = 'pw-1234';
@@ -1373,24 +1281,8 @@ void main() {
 
     tearDown(() async => deleteTempDir(tempDir));
 
-    Future<void> pumpVault(WidgetTester tester) async {
-      SharedPreferences.setMockInitialValues({});
-      final prefs = await SharedPreferences.getInstance();
-      final sync = SyncService(vaultPath: vault.vaultPath, prefs: prefs);
-      await tester.pumpWidget(
-        MultiProvider(
-          providers: [
-            ChangeNotifierProvider<VaultController>.value(value: vault),
-            ChangeNotifierProvider<SyncService>.value(value: sync),
-          ],
-          child: _app(const VaultScreen()),
-        ),
-      );
-      await tester.pumpAndSettle();
-    }
-
     testWidgets('the add button is a plain "+" icon', (tester) async {
-      await pumpVault(tester);
+      await pumpVaultScreen(tester, vault);
 
       // No more extended FAB: the label is no longer displayed, only the icon
       // is left (and the label as a tooltip, for accessibility/hover).
@@ -1413,7 +1305,7 @@ void main() {
     testWidgets('the 2FA QR button is present (platform with a camera)', (
       tester,
     ) async {
-      await pumpVault(tester);
+      await pumpVaultScreen(tester, vault);
 
       // `flutter test` simulates Android → `hasCamera` is true, the QR button
       // is offered above the "+".
@@ -1423,7 +1315,7 @@ void main() {
     });
 
     testWidgets('tapping the "+" opens the creation form', (tester) async {
-      await pumpVault(tester);
+      await pumpVaultScreen(tester, vault);
       await tester.tap(find.byIcon(Icons.add));
       await tester.pumpAndSettle();
       expect(find.byType(EntryEditScreen), findsOneWidget);
@@ -1439,7 +1331,7 @@ void main() {
         '?secret=JBSWY3DPEHPK3PXP&issuer=GitHub',
       );
       expect(draft, isNotNull);
-      await tester.pumpWidget(_app(EntryEditScreen(draft: draft)));
+      await tester.pumpWidget(testApp(EntryEditScreen(draft: draft)));
 
       // Form fields pre-filled (the user only has to type the password, absent
       // from the QR code).
@@ -1457,7 +1349,7 @@ void main() {
     });
 
     testWidgets('a draft with entry= is rejected (assert)', (tester) async {
-      final vault = await VaultFile.create('master', config: _fastConfig);
+      final vault = await VaultFile.create('master', config: fastConfig);
       final entry = vault.rootGroup.createEntry()..title = 'X';
       expect(
         () => EntryEditScreen(entry: entry, draft: EntryDraft()),

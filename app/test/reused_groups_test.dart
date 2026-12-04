@@ -5,13 +5,12 @@ import 'package:magicpassword/state/vault_controller.dart';
 import 'package:magicpassword_core/magicpassword_core.dart';
 import 'package:path/path.dart' as p;
 
+import 'support/fast_config.dart';
 import 'support/temp_dir.dart';
 
 /// Tests of the grouping in the "Reused" tab: entries sharing the same password
 /// must form one group (rendered under a header in the UI) instead of staying
 /// scattered across the list.
-const _fastConfig = VaultConfig(kdfMemoryKiB: 16 * 1024);
-
 void main() {
   late Directory tempDir;
   late String vaultPath;
@@ -26,7 +25,7 @@ void main() {
   /// Vault: two entries sharing "shared-1", three sharing "shared-2", one
   /// unique, and one without a password.
   Future<VaultController> makeVault() async {
-    final vault = await VaultFile.create('master', config: _fastConfig);
+    final vault = await VaultFile.create('master', config: fastConfig);
     void add(String title, String? password, {String user = ''}) {
       vault.rootGroup.createEntry()
         ..title = title
