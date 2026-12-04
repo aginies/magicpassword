@@ -363,7 +363,8 @@ void main() {
       final pulled = await json(await call('GET', 'api/groups/$id/vault', token: token));
       expect(base64.decode(pulled['blob'] as String), [1, 2, 3, 4]);
       expect(pulled['version'], 1);
-      expect(pulled['timestamp'], now);
+      expect(pulled['timestamp'], greaterThanOrEqualTo(now),
+          reason: 'server-assigned, not the client\'s');
       expect(pulled['checksum'], 'c1');
     });
 
@@ -380,19 +381,24 @@ void main() {
       expect(base64.decode(pulled['blob'] as String), [9, 9]);
     });
 
-    test('a stale push is rejected with the server state (409)', () async {
+    test('a push with an OLD client timestamp is accepted (server clock wins)',
+        () async {
       final token = seedToken(seedUser('alice@x.com'));
       final id = await createGroup(token);
-      await push(token, id, version: 2, timestamp: now + 1000, blob: [7]);
+      final first = await push(token, id, version: 2, timestamp: now + 1000, blob: [7]);
 
+      // A member whose clock lags behind the stored timestamp pushes: the
+      // push is accepted (last write wins, ordered by the server) and the
+      // server timestamp stays monotonic.
       final stale = await push(token, id, version: 1, timestamp: now, blob: [1]);
-      expect(stale['status'], 409);
-      expect(stale['stored'], isFalse);
-      expect(stale['version'], 2);
-      expect(base64.decode(stale['blob'] as String), [7]);
+      expect(stale['status'], 200);
+      expect(stale['stored'], isTrue);
+      expect(stale['timestamp'], greaterThan(first['timestamp'] as int),
+          reason: 'monotonic, independent of the client clock');
 
-      final equal = await push(token, id, version: 2, timestamp: now + 1000, blob: [8]);
-      expect(equal['status'], 200, reason: 'equal timestamp is accepted (upsert)');
+      final pulled = await json(await call('GET', 'api/groups/$id/vault', token: token));
+      expect(base64.decode(pulled['blob'] as String), [1],
+          reason: 'the last push wins');
     });
 
     test('rejects an oversized blob (8 MiB cap)', () async {
@@ -418,8 +424,11 @@ void main() {
                   }))
               .statusCode,
           400);
+      // A far-future client timestamp is no longer rejected: the client
+      // clock is not trusted, the server assigns its own.
       final future = await push(token, id, timestamp: now + 3600 * 1000);
-      expect(future['status'], 400, reason: 'timestamp far in the future');
+      expect(future['status'], 200);
+      expect(future['timestamp'], lessThan(now + 3600 * 1000));
     });
 
     test('a non-member can neither read nor write the blob', () async {
@@ -431,6 +440,38 @@ void main() {
       expect((await call('GET', 'api/groups/$id/vault', token: eveToken)).statusCode,
           404);
       expect((await push(eveToken, id))['status'], 404);
+    });
+
+    test('meta: same state as the blob, without the blob', () async {
+      final token = seedToken(seedUser('alice@x.com'));
+      final id = await createGroup(token);
+      expect(
+          (await call('GET', 'api/groups/$id/vault/meta', token: token))
+              .statusCode,
+          404);
+
+      await push(token, id, version: 3, blob: [1, 2, 3, 4, 5]);
+
+      final meta = await json(
+          await call('GET', 'api/groups/$id/vault/meta', token: token));
+      expect(meta['version'], 3);
+      expect(meta['timestamp'], greaterThanOrEqualTo(now),
+          reason: 'server-assigned, not the client\'s');
+      expect(meta['checksum'], 'c1');
+      expect(meta['size'], 5);
+      expect(meta.containsKey('blob'), isFalse,
+          reason: 'the meta endpoint must not ship the envelope');
+    });
+
+    test('meta: a non-member gets the same 404 as for the blob', () async {
+      final aliceToken = seedToken(seedUser('alice@x.com'));
+      final id = await createGroup(aliceToken);
+      await push(aliceToken, id);
+      final eveToken = seedToken(seedUser('eve@x.com'));
+      expect(
+          (await call('GET', 'api/groups/$id/vault/meta', token: eveToken))
+              .statusCode,
+          404);
     });
   });
 
@@ -448,7 +489,7 @@ void main() {
       final userId = seedUser('alice@x.com');
       final id = db.createGroup('Family', userId, now);
 
-      db.putGroupVault(id, Uint8List.fromList([1]), 1, now, 'c', now + 5000);
+      db.putGroupVault(id, Uint8List.fromList([1]), 1, 'c', now + 5000);
 
       expect(db.purgeStaleGroups(now + 1000), 0,
           reason: 'a push moves last_activity_at forward');

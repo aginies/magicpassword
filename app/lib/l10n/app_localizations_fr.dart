@@ -970,6 +970,9 @@ class AppLocalizationsFr extends AppLocalizations {
   String get syncPulledNewer => 'Coffre mis à jour depuis le serveur';
 
   @override
+  String get syncPushedLocal => 'Changements envoyés au serveur';
+
+  @override
   String get syncUpToDate => 'Coffre déjà à jour';
 
   @override

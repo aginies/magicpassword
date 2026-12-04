@@ -23,6 +23,17 @@ void main() {
     final authed = request.headers['authorization'] == goodToken;
     if (path == '/api/register') return json({'token': 'good-token'});
     if (path == '/api/login') return json({'token': 'good-token'});
+    if (path == '/api/vault/meta' && request.method == 'GET') {
+      if (!authed) return json({'error': 'unauthorized'}, 401);
+      final v = state['vault'];
+      if (v == null) return json({'error': 'no vault'}, 404);
+      return json({
+        'version': v['version'],
+        'timestamp': v['timestamp'],
+        'checksum': v['checksum'],
+        'size': (v['blob'] as String).length,
+      });
+    }
     if (path == '/api/vault' && request.method == 'GET') {
       if (!authed) return json({'error': 'unauthorized'}, 401);
       final v = state['vault'];

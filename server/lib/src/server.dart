@@ -106,8 +106,15 @@ class _AsyncSemaphore {
 ///   (si [registrationToken] est configuré, `registrationToken` est exigé)
 /// - `POST /api/login`     `{email, password}` → `{token}`
 /// - `GET  /api/vault`     (auth) → `{blob, version, timestamp, checksum}` ou 404
-/// - `PUT  /api/vault`     (auth) `{blob, version, timestamp, checksum}`
-///   → `{stored: true, ...}` ou 409 + le coffre courant (plus récent)
+/// - `GET  /api/vault/meta` (auth) → `{version, timestamp, checksum, size}` ou 404
+///   (même état **sans le blob** : la synchro périodique ne télécharge
+///   l'enveloppe que si le serveur est plus récent)
+/// - `PUT  /api/vault`     (auth) `{blob, version[, timestamp], checksum}`
+///   → `{stored: true, version, timestamp, checksum}`. Le `timestamp` du
+///   client n'est plus utilisé : le serveur l'assigne lui-même (horloge
+///   serveur, monotone) — l'horloge des appareils n'est pas fiable, et un
+///   push « en retard » ne doit pas être rejeté (une suppression faite sur un
+///   téléphone à l'horloge en retard serait perdue).
 /// - `POST /api/password`  (auth) `{currentPassword, newPassword}` → `{changed: true}`
 ///   ou 401 (mot de passe courant erroné) ; déconnecte les autres sessions
 /// - `DELETE /api/account` (auth) → 204
@@ -120,8 +127,10 @@ class _AsyncSemaphore {
 /// - `POST   /api/groups/{id}/members`     `{email}` → 204 (owner uniquement)
 /// - `DELETE /api/groups/{id}/members/{uid}` → 204 + `key_version++`,
 /// - `GET    /api/groups/{id}/vault`         → `{blob,version,timestamp,checksum}` ou 404
-/// - `PUT    /api/groups/{id}/vault`       `{blob,version,timestamp,checksum}`
-///   → `{stored: true}` ou 409 + l'état serveur (comme `/api/vault`)
+/// - `GET    /api/groups/{id}/vault/meta`    → idem **sans le blob** (`size`)
+/// - `PUT    /api/groups/{id}/vault`       `{blob,version[,timestamp],checksum}`
+///   → `{stored: true, version, timestamp, checksum}` (timestamp assigné par
+///   le serveur, comme `/api/vault`)
 ///
 /// Le serveur ne voit **jamais** la clé de groupe : il ne stocke que le blob
 /// chiffré et l'état (version/checksum). Un membre non révoqué peut tout lire
@@ -203,7 +212,6 @@ class SyncServer {
   static const int _maxEmailLength = 254; // RFC 5321 : longueur max d'une adresse
   static const int _maxPasswordLength = 256;
   static const int _maxChecksumLength = 128; // le client envoie un SHA-256 hex (64)
-  static const Duration _maxClockSkew = Duration(minutes: 10);
 
   /// Refuse un email/mot de passe anormalement long (400).
   void _checkCredentialsLength(String email, String password) {
@@ -225,6 +233,9 @@ class SyncServer {
       }
       if (request.method == 'GET' && path == 'api/vault') {
         return await _getVault(request);
+      }
+      if (request.method == 'GET' && path == 'api/vault/meta') {
+        return await _getVaultMeta(request);
       }
       if (request.method == 'PUT' && path == 'api/vault') {
         return await _putVault(request);
@@ -398,15 +409,48 @@ class SyncServer {
     });
   }
 
+  /// État du coffre **sans le blob** (`GET /api/vault/meta`).
+  ///
+  /// La synchro périodique appelle ce point d'entrée : quelques dizaines
+  /// d'octets suffisent au client pour savoir s'il doit télécharger
+  /// l'enveloppe (voir `GET /api/vault`). Sans lui, chaque tick rapatriait le
+  /// blob entier — un coffre de 300 Ko toutes les deux minutes, pour un coffre
+  /// qui n'avait pas bougé.
+  Future<Response> _getVaultMeta(Request request) async {
+    final userId = _requireAuth(request);
+    final meta = _db.vaultMeta(userId);
+    if (meta == null) {
+      _audit('META', _emailOf(userId), '404 no vault');
+      return _json({'error': 'no vault'}, 404);
+    }
+    _audit('META', _emailOf(userId),
+        'v=${meta.version} ts=${meta.timestamp} size=${meta.size}B');
+    return _json({
+      'version': meta.version,
+      'timestamp': meta.timestamp,
+      'checksum': meta.checksum,
+      'size': meta.size,
+    });
+  }
+
+  /// `PUT /api/vault` — push du coffre.
+  ///
+  /// `{blob, version[, timestamp], checksum}` →
+  /// `{stored: true, version, timestamp, checksum}`.
+  ///
+  /// Le champ `timestamp` du client n'est plus utilisé (les versions
+  /// anciennes de l'app l'envoient encore) : le serveur assigne lui-même le
+  /// timestamp (horloge serveur, monotone — voir [Db.putVault]). Un appareil
+  /// dont l'horloge est en retard ne se fait donc plus rejeter son push, et
+  /// ses changements (suppressions comprises) atteignent le serveur.
   Future<Response> _putVault(Request request) async {
     final userId = _requireAuth(request);
     final body = await _body(request);
     final blobB64 = body['blob'] as String?;
     final version = body['version'] as int?;
-    final timestamp = body['timestamp'] as int?;
     final checksum = body['checksum'] as String?;
-    if (blobB64 == null || version == null || timestamp == null || checksum == null) {
-      throw _ApiError('blob, version, timestamp, checksum required', 400);
+    if (blobB64 == null || version == null || checksum == null) {
+      throw _ApiError('blob, version, checksum required', 400);
     }
     if (checksum.length > _maxChecksumLength) {
       throw _ApiError('checksum too long', 400);
@@ -418,36 +462,10 @@ class SyncServer {
       throw _ApiError('invalid base64 blob', 400);
     }
     final now = DateTime.now().millisecondsSinceEpoch;
-    if (timestamp < 0 || timestamp > now + _maxClockSkew.inMilliseconds) {
-      throw _ApiError('invalid timestamp or too far in the future', 400);
-    }
-    final stored = _db.putVault(userId, blob, version, timestamp, checksum, now);
-    if (!stored) {
-      final current = _db.getVault(userId)!;
-      _audit(
-        'PUSH',
-        _emailOf(userId),
-        'v=$version ts=$timestamp REJECTED (server has v=${current.$2} '
-        'ts=${current.$3})',
-      );
-      return _json(
-        {
-          'stored': false,
-          'blob': base64.encode(current.$1),
-          'version': current.$2,
-          'timestamp': current.$3,
-          'checksum': current.$4,
-        },
-        409,
-      );
-    }
-    _audit(
-      'PUSH',
-      _emailOf(userId),
-      'v=$version ts=$timestamp size=${blob.lengthInBytes}B stored',
-    );
+    final ts = _db.putVault(userId, blob, version, checksum, now);
+    _audit('PUSH', _emailOf(userId), 'v=$version ts=$ts size=${blob.lengthInBytes}B stored');
     return _json(
-        {'stored': true, 'version': version, 'timestamp': timestamp, 'checksum': checksum});
+        {'stored': true, 'version': version, 'timestamp': ts, 'checksum': checksum});
   }
 
   Future<Response> _deleteAccount(Request request) async {
@@ -532,6 +550,10 @@ class SyncServer {
     if (segments.length == 4 && segments[3] == 'vault') {
       if (request.method == 'GET') return _getGroupVault(request, groupId);
       if (request.method == 'PUT') return _putGroupVault(request, groupId);
+      throw _ApiError('method not allowed', 405);
+    }
+    if (segments.length == 5 && segments[3] == 'vault' && segments[4] == 'meta') {
+      if (request.method == 'GET') return _getGroupVaultMeta(request, groupId);
       throw _ApiError('method not allowed', 405);
     }
     if (segments.length == 4 && segments[3] == 'members') {
@@ -692,15 +714,34 @@ class SyncServer {
     });
   }
 
+  /// État du blob du groupe **sans le blob**
+  /// (`GET /api/groups/{id}/vault/meta`) : « pull d'abord » compare les
+  /// timestamps sans rapatrier l'enveloppe du groupe.
+  Future<Response> _getGroupVaultMeta(Request request, int groupId) async {
+    final (userId, _) = _requireMember(request, groupId);
+    final meta = _db.groupVaultMeta(groupId);
+    if (meta == null) {
+      _audit('GROUP_META', _emailOf(userId), 'g=$groupId 404 no blob');
+      return _json({'error': 'no vault'}, 404);
+    }
+    _audit('GROUP_META', _emailOf(userId),
+        'g=$groupId v=${meta.version} ts=${meta.timestamp} size=${meta.size}B');
+    return _json({
+      'version': meta.version,
+      'timestamp': meta.timestamp,
+      'checksum': meta.checksum,
+      'size': meta.size,
+    });
+  }
+
   Future<Response> _putGroupVault(Request request, int groupId) async {
     final (userId, _) = _requireMember(request, groupId);
     final body = await _body(request);
     final blobB64 = body['blob'] as String?;
     final version = body['version'] as int?;
-    final timestamp = body['timestamp'] as int?;
     final checksum = body['checksum'] as String?;
-    if (blobB64 == null || version == null || timestamp == null || checksum == null) {
-      throw _ApiError('blob, version, timestamp, checksum required', 400);
+    if (blobB64 == null || version == null || checksum == null) {
+      throw _ApiError('blob, version, checksum required', 400);
     }
     if (checksum.length > _maxChecksumLength) {
       throw _ApiError('checksum too long', 400);
@@ -714,37 +755,16 @@ class SyncServer {
     if (blob.lengthInBytes > _maxGroupBlobBytes) {
       throw _ApiError('group blob too large', 413);
     }
+    // Timestamp assigné par le serveur (même règle que _putVault) : l'horloge
+    // des membres n'est pas fiable.
     final now = DateTime.now().millisecondsSinceEpoch;
-    if (timestamp < 0 || timestamp > now + _maxClockSkew.inMilliseconds) {
-      throw _ApiError('invalid timestamp or too far in the future', 400);
-    }
-    final stored =
-        _db.putGroupVault(groupId, blob, version, timestamp, checksum, now);
-    if (!stored) {
-      final current = _db.getGroupVault(groupId)!;
-      _audit(
-        'GROUP_PUSH',
-        _emailOf(userId),
-        'g=$groupId v=$version ts=$timestamp REJECTED (server has v=${current.$2} '
-            'ts=${current.$3})',
-      );
-      return _json(
-        {
-          'stored': false,
-          'blob': base64.encode(current.$1),
-          'version': current.$2,
-          'timestamp': current.$3,
-          'checksum': current.$4,
-        },
-        409,
-      );
-    }
+    final ts = _db.putGroupVault(groupId, blob, version, checksum, now);
     _audit('GROUP_PUSH', _emailOf(userId),
-        'g=$groupId v=$version ts=$timestamp size=${blob.lengthInBytes}B stored');
+        'g=$groupId v=$version ts=$ts size=${blob.lengthInBytes}B stored');
     return _json({
       'stored': true,
       'version': version,
-      'timestamp': timestamp,
+      'timestamp': ts,
       'checksum': checksum,
     });
   }

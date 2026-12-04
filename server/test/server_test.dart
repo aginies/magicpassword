@@ -193,8 +193,9 @@ void main() {
     // No vault yet.
     var r = await call('GET', 'api/vault', token: token);
     expect(r.statusCode, 404);
-    // Push.
+    // Push (the client timestamp is ignored: the server assigns its own).
     final blob = base64.encode([1, 2, 3, 4]);
+    final before = DateTime.now().millisecondsSinceEpoch;
     r = await call('PUT', 'api/vault', token: token,
         body: {'blob': blob, 'version': 1, 'timestamp': 1000, 'checksum': 'abc'});
     expect(r.statusCode, 200);
@@ -205,23 +206,45 @@ void main() {
     final v = await json(r);
     expect(base64Decode(v['blob'] as String), [1, 2, 3, 4]);
     expect(v['version'], 1);
-    expect(v['timestamp'], 1000);
+    expect(v['timestamp'], greaterThanOrEqualTo(before),
+        reason: 'server-assigned timestamp, not the client\'s');
     expect(v['checksum'], 'abc');
   });
 
-  test('vault: older timestamp rejected (409) + current vault returned',
+  test(
+      'vault: push with an OLD client timestamp is accepted (server clock is the only clock)',
       () async {
     final token = await register('a@b.com', 'secret');
     await call('PUT', 'api/vault', token: token,
         body: {'blob': base64.encode([1]), 'version': 1, 'timestamp': 2000, 'checksum': 'a'});
-    // Older push → rejected, the current (newer) vault is returned.
+    // A device whose clock is BEHIND the stored timestamp (set by another
+    // device with a correct clock) pushes: previously rejected with 409, and
+    // the app silently dropped the change — a deletion on a lagging phone
+    // never reached the server. Now: accepted, server-assigned timestamp.
     final r = await call('PUT', 'api/vault', token: token,
         body: {'blob': base64.encode([9]), 'version': 2, 'timestamp': 1000, 'checksum': 'b'});
-    expect(r.statusCode, 409);
+    expect(r.statusCode, 200);
     final v = await json(r);
-    expect(v['stored'], false);
-    expect(v['timestamp'], 2000);
-    expect(base64Decode(v['blob'] as String), [1]);
+    expect(v['stored'], true);
+    expect(v['timestamp'], greaterThan(2000),
+        reason: 'monotonic, independent of the client clock');
+    // The last push wins.
+    final pulled = await json(await call('GET', 'api/vault', token: token));
+    expect(base64Decode(pulled['blob'] as String), [9]);
+  });
+
+  test('vault: timestamps are strictly increasing (monotonic) across pushes',
+      () async {
+    final token = await register('a@b.com', 'secret');
+    var previous = 0;
+    for (var i = 0; i < 5; i++) {
+      final r = await call('PUT', 'api/vault', token: token,
+          body: {'blob': base64.encode([i]), 'version': i + 1, 'timestamp': 1000, 'checksum': 'c'});
+      final ts = (await json(r))['timestamp'] as int;
+      expect(ts, greaterThan(previous),
+          reason: 'even for rapid pushes the server timestamp must advance');
+      previous = ts;
+    }
   });
 
   test('vault: newer timestamp stored', () async {
@@ -234,6 +257,32 @@ void main() {
     expect((await json(r))['stored'], true);
   });
 
+  test('vault: meta returns version/timestamp/checksum/size, no blob', () async {
+    final token = await register('a@b.com', 'secret');
+    var r = await call('GET', 'api/vault/meta', token: token);
+    expect(r.statusCode, 404, reason: 'no vault yet');
+
+    final blob = base64.encode([1, 2, 3, 4]);
+    await call('PUT', 'api/vault', token: token,
+        body: {'blob': blob, 'version': 7, 'timestamp': 1234, 'checksum': 'abc'});
+
+    r = await call('GET', 'api/vault/meta', token: token);
+    expect(r.statusCode, 200);
+    final meta = await json(r);
+    expect(meta['version'], 7);
+    expect(meta['timestamp'], greaterThan(0),
+        reason: 'server-assigned, not the client\'s 1234');
+    expect(meta['checksum'], 'abc');
+    expect(meta['size'], 4);
+    expect(meta.containsKey('blob'), isFalse,
+        reason: 'the whole point: no envelope over the wire');
+  });
+
+  test('vault: meta requires a valid session (401)', () async {
+    expect((await call('GET', 'api/vault/meta')).statusCode, 401);
+    expect((await call('GET', 'api/vault/meta', token: 'nope')).statusCode, 401);
+  });
+
   test('vault: invalid base64 blob → 400', () async {
     final token = await register('a@b.com', 'secret');
     final r = await call('PUT', 'api/vault', token: token,
@@ -241,16 +290,24 @@ void main() {
     expect(r.statusCode, 400);
   });
 
-  test('vault: far-future or negative timestamp → 400', () async {
+  test('vault: far-future or negative client timestamp is ignored (not trusted)',
+      () async {
     final token = await register('a@b.com', 'secret');
-    final futureTs = DateTime.now().millisecondsSinceEpoch + const Duration(hours: 1).inMilliseconds;
+    final futureTs =
+        DateTime.now().millisecondsSinceEpoch + const Duration(hours: 1).inMilliseconds;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    // Previously → 400. Now the client clock is simply not trusted: the push
+    // is accepted and the server assigns its own timestamp.
     final r1 = await call('PUT', 'api/vault', token: token,
         body: {'blob': base64.encode([1]), 'version': 1, 'timestamp': futureTs, 'checksum': 'a'});
-    expect(r1.statusCode, 400);
+    expect(r1.statusCode, 200);
+    expect((await json(r1))['timestamp'], lessThan(futureTs),
+        reason: 'the far-future client value must not be stored');
 
     final r2 = await call('PUT', 'api/vault', token: token,
-        body: {'blob': base64.encode([1]), 'version': 1, 'timestamp': -1, 'checksum': 'a'});
-    expect(r2.statusCode, 400);
+        body: {'blob': base64.encode([2]), 'version': 2, 'timestamp': -1, 'checksum': 'b'});
+    expect(r2.statusCode, 200);
+    expect((await json(r2))['timestamp'], greaterThanOrEqualTo(now));
   });
 
   test('unauthenticated request → 401', () async {

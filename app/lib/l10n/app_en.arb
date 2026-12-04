@@ -292,6 +292,7 @@
   "syncAutoInterval": "Sync interval",
   "syncInProgress": "Syncing…",
   "syncPulledNewer": "Vault updated from the server",
+  "syncPushedLocal": "Changes sent to the server",
   "syncUpToDate": "Vault already up to date",
   "syncEmail": "Email",
   "syncCreateAccount": "Create account",

@@ -49,6 +49,18 @@ void main() {
     final authed =
         request.headers['authorization'] == 'Bearer tok' &&
         (state['tokenValid'] as bool? ?? true);
+    if (path == '/api/vault/meta' && request.method == 'GET') {
+      state['metas'] = (state['metas'] as int? ?? 0) + 1;
+      if (!authed) return json({'error': 'unauthorized'}, 401);
+      final v = state['vault'];
+      if (v == null) return json({'error': 'no vault'}, 404);
+      return json({
+        'version': v['version'],
+        'timestamp': v['timestamp'],
+        'checksum': v['checksum'],
+        'size': (v['blob'] as String).length,
+      });
+    }
     if (path == '/api/vault' && request.method == 'GET') {
       state['pulls'] = (state['pulls'] as int? ?? 0) + 1;
       if (!authed) return json({'error': 'unauthorized'}, 401);
@@ -57,6 +69,7 @@ void main() {
       return json(v);
     }
     if (path == '/api/vault' && request.method == 'PUT') {
+      state['pushes'] = (state['pushes'] as int? ?? 0) + 1;
       if (!authed) return json({'error': 'unauthorized'}, 401);
       final body = jsonDecode(request.body) as Map<String, dynamic>;
       final current = state['vault'] as Map<String, dynamic>?;
@@ -209,6 +222,59 @@ void main() {
     await s.pullIfNeeded();
     expect(File(vaultPath).readAsBytesSync(), [1]); // unchanged
     expect(s.timestamp, 2000);
+  });
+
+  test('pullIfNeeded (server unchanged) → only the meta is fetched', () async {
+    final s = makeService();
+    await s.connect('https://x', 'a@b.com', 'pw', register: true);
+    File(vaultPath).writeAsBytesSync([1]);
+    await prefs.setInt('sync.timestamp', 2000);
+    state['vault'] = {
+      'blob': base64.encode([9]),
+      'version': 5,
+      'timestamp': 2000, // même timestamp : rien de neuf
+      'checksum': 'x',
+    };
+    state['pulls'] = 0;
+    state['metas'] = 0; // `connect` en a déjà fait un
+    expect(await s.pullIfNeeded(), isFalse);
+    expect(File(vaultPath).readAsBytesSync(), [1]); // unchanged
+    expect(state['metas'], 1);
+    expect(state['pulls'], 0,
+        reason: 'the envelope must not cross the wire when nothing moved');
+    expect(state['pushes'], isNull);
+  });
+
+  test('pullIfNeeded (newer server) → the envelope is downloaded once',
+      () async {
+    final s = makeService();
+    await s.connect('https://x', 'a@b.com', 'pw', register: true);
+    await prefs.setInt('sync.timestamp', 1000);
+    state['vault'] = {
+      'blob': base64.encode([9]),
+      'version': 5,
+      'timestamp': 2000,
+      'checksum': 'x',
+    };
+    state['metas'] = 0; // `connect` en a déjà fait un
+    expect(await s.pullIfNeeded(), isTrue);
+    expect(state['metas'], 1);
+    expect(state['pulls'], 1);
+  });
+
+  test('pushAfterSave (blob already on the server) → no PUT', () async {
+    final s = makeService();
+    await s.connect('https://x', 'a@b.com', 'pw', register: true);
+    final blob = Uint8List.fromList([1, 2, 3]);
+    await s.pushAfterSave(blob);
+    expect(state['pushes'], 1);
+    // Même contenu (favori re-basculé, sauvegarde à l'identique) : le serveur
+    // détient déjà ce checksum, rien ne part.
+    await s.pushAfterSave(blob);
+    expect(state['pushes'], 1, reason: 'identical blob → no upload');
+    // Contenu différent : le push repart.
+    await s.pushAfterSave(Uint8List.fromList([1, 2, 4]));
+    expect(state['pushes'], 2);
   });
 
   test('pushAfterSave → pushes the blob + updates version/timestamp', () async {

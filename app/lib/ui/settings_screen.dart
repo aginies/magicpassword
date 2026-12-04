@@ -157,7 +157,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               : const Icon(Icons.sync),
           title: Text(l10n.syncNow),
           enabled: !sync.isBusy,
-          onTap: () => sync.pullNow(),
+          onTap: () => sync.syncNow(),
         ),
         ListTile(
           leading: const Icon(Icons.key_outlined),

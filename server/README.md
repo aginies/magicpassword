@@ -68,7 +68,7 @@ All responses are JSON. Auth uses `Authorization: Bearer <token>`.
 | POST | `/api/register` | `{email, password}` | `{token}` (409 if email taken) |
 | POST | `/api/login`    | `{email, password}` | `{token}` (401 if wrong) |
 | GET  | `/api/vault`    | — (auth) | `{blob, version, timestamp, checksum}` (404 if empty) |
-| PUT  | `/api/vault`    | `{blob, version, timestamp, checksum}` (auth) | `{stored:true,…}` or 409 + current vault |
+| PUT  | `/api/vault`    | `{blob, version[, timestamp], checksum}` (auth) | `{stored:true, version, timestamp, checksum}` |
 | DELETE | `/api/account` | — (auth) | 204 |
 
 `blob` is base64. `timestamp` is in milliseconds.
@@ -88,7 +88,7 @@ the server.
 | POST | `/api/groups/{id}/members` | `{email}` | 204 (owner only, 403 otherwise) |
 | DELETE | `/api/groups/{id}/members/{userId}` | — | 204; `key_version++` |
 | GET | `/api/groups/{id}/vault` | — | `{blob, version, timestamp, checksum}` (404 if empty) |
-| PUT | `/api/groups/{id}/vault` | `{blob, version, timestamp, checksum}` | `{stored:true}` or 409 + current blob |
+| PUT | `/api/groups/{id}/vault` | `{blob, version[, timestamp], checksum}` | `{stored:true, version, timestamp, checksum}` |
 
 `403` means "not a member of this group" (or "not the owner" on member
 management) — not an authentication failure, which is `401`. Every revocation
@@ -98,9 +98,16 @@ last member drops the group and its blob (cascade).
 
 ## Conflicts
 
-"Newest wins": a `PUT` is only stored if its `timestamp` is ≥ the one already
-stored (atomic conditional upsert). Otherwise the server returns `409` with the
-current vault, so the client can fetch it.
+"Last write wins, ordered by the server": every `PUT` is stored, and the
+server assigns the timestamp itself (its own clock, monotonic — `max(now,
+stored + 1)`, so it never goes backwards). The client `timestamp` field is
+accepted for backward compatibility but **ignored**.
+
+Why not trust the client's clock? A device whose clock lags behind the
+timestamp already stored (set by another device with a correct clock) would
+see its push rejected with `409`, and the app would silently drop the change
+— a deletion made on a lagging phone never reached the server, while the same
+deletion from a correctly-clocked machine did.
 
 ## Audit log (sync debugging)
 

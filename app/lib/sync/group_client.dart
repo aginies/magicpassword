@@ -180,9 +180,29 @@ class GroupClient {
     return VaultMeta.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
   }
 
-  /// Pousse le blob du groupe. Lève [SyncConflictException] (avec le blob du
-  /// serveur) si le serveur a une version plus récente.
-  Future<void> pushVault(int groupId, VaultMeta meta) async {
+  /// État du blob du groupe **sans le blob** (voir [VaultMetaInfo]).
+  ///
+  /// La synchro d'un groupe passe par ici : « pull d'abord, push ensuite »
+  /// n'a besoin que du timestamp serveur pour savoir s'il faut télécharger.
+  Future<VaultMetaInfo?> pullVaultMeta(int groupId) async {
+    final res = await _send('GET', 'api/groups/$groupId/vault/meta');
+    if (res.statusCode == 404) return null;
+    _requireOk(res);
+    return VaultMetaInfo.fromJson(
+      jsonDecode(res.body) as Map<String, dynamic>,
+    );
+  }
+
+  /// Pousse le blob du groupe et renvoie l'état serveur résultant
+  /// (version/timestamp/checksum) — le timestamp est **assigné par le
+  /// serveur** (horloge serveur, monotone), pas celui du client : le base
+  /// local doit l'adopter, sinon la synchro suivante croirait à tort que le
+  /// serveur est plus récent (conflit fantôme quand l'horloge du membre est
+  /// en retard sur celle du serveur).
+  /// Lève [SyncConflictException] (avec le blob du serveur) si le serveur a
+  /// une version plus récente (serveurs anciens, qui se fient à l'horloge
+  /// client).
+  Future<VaultMetaInfo> pushVault(int groupId, VaultMeta meta) async {
     final res =
         await _send('PUT', 'api/groups/$groupId/vault', body: meta.toJson());
     if (res.statusCode == 409) {
@@ -193,6 +213,9 @@ class GroupClient {
       );
     }
     _requireOk(res);
+    return VaultMetaInfo.fromJson(
+      jsonDecode(res.body) as Map<String, dynamic>,
+    );
   }
 
   void close() => _http.close();

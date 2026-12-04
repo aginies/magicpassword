@@ -33,6 +33,38 @@ class VaultMeta {
       );
 }
 
+/// État d'un coffre côté serveur, **sans le blob**.
+///
+/// C'est ce que renvoie `GET /api/vault/meta` : de quoi savoir si le serveur a
+/// quelque chose de plus récent sans télécharger l'enveloppe complète (un blob
+/// de 300 Ko à chaque tick de synchro, pour rien la plupart du temps).
+class VaultMetaInfo {
+  const VaultMetaInfo({
+    required this.version,
+    required this.timestamp,
+    required this.checksum,
+    required this.size,
+  });
+
+  final int version;
+
+  /// Millisecondes depuis l'époque (horloge du serveur, à la réception).
+  final int timestamp;
+
+  /// SHA-256 hex du blob (tel que poussé par le client).
+  final String checksum;
+
+  /// Taille du blob en octets.
+  final int size;
+
+  factory VaultMetaInfo.fromJson(Map<String, dynamic> j) => VaultMetaInfo(
+    version: j['version'] as int,
+    timestamp: j['timestamp'] as int,
+    checksum: j['checksum'] as String,
+    size: j['size'] as int? ?? 0,
+  );
+}
+
 /// Résultat d'un push : soit le blob a été stocké, soit le serveur a une
 /// version plus récente (conflit « la plus récente gagne ») et renvoie le
 /// coffre courant.
@@ -165,6 +197,20 @@ class SyncClient {
     if (res.statusCode == 404) return null;
     _requireOk(res, isAuth: true);
     return VaultMeta.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+  }
+
+  /// Récupère l'état du coffre stocké **sans le blob**, ou `null` s'il n'y en a
+  /// pas.
+  ///
+  /// La synchro périodique passe par ici : quelques dizaines d'octets suffisent
+  /// à savoir s'il faut télécharger l'enveloppe (voir [VaultMetaInfo]).
+  Future<VaultMetaInfo?> pullMeta(String token) async {
+    final res = await _get('api/vault/meta', token);
+    if (res.statusCode == 404) return null;
+    _requireOk(res, isAuth: true);
+    return VaultMetaInfo.fromJson(
+      jsonDecode(res.body) as Map<String, dynamic>,
+    );
   }
 
   /// Pousse le coffre. Renvoie [PushResult] : soit stocké, soit conflit

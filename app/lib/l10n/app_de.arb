@@ -292,6 +292,7 @@
   "syncAutoInterval": "Synchronisationsintervall",
   "syncInProgress": "Synchronisierung läuft…",
   "syncPulledNewer": "Tresor vom Server aktualisiert",
+  "syncPushedLocal": "Änderungen an den Server gesendet",
   "syncUpToDate": "Tresor ist bereits aktuell",
   "syncEmail": "E-Mail",
   "syncCreateAccount": "Konto erstellen",

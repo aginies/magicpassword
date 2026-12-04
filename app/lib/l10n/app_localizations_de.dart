@@ -963,6 +963,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get syncPulledNewer => 'Tresor vom Server aktualisiert';
 
   @override
+  String get syncPushedLocal => 'Änderungen an den Server gesendet';
+
+  @override
   String get syncUpToDate => 'Tresor ist bereits aktuell';
 
   @override

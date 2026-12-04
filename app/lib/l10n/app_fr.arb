@@ -308,6 +308,7 @@
   "syncAutoInterval": "Intervalle de synchro",
   "syncInProgress": "Synchronisation en cours…",
   "syncPulledNewer": "Coffre mis à jour depuis le serveur",
+  "syncPushedLocal": "Changements envoyés au serveur",
   "syncUpToDate": "Coffre déjà à jour",
   "syncEmail": "E-mail",
   "syncCreateAccount": "Créer un compte",

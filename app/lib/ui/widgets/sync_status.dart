@@ -9,10 +9,12 @@ import 'sync_reconnect_dialog.dart';
 
 /// Bouton « synchroniser maintenant » de la topbar.
 ///
-/// Tire un coffre serveur plus récent (pull) ; si le fichier local est
-/// remplacé, [SyncService.onLocalReplaced] recharge le coffre déverrouillé
-/// (voir `main.dart`). Masqué tant que la sync n'est pas configurée avec une
-/// session active (la reconnexion passe par les réglages).
+/// Synchronise dans les deux sens : tire un coffre serveur plus récent
+/// (pull), puis pousse le local si le serveur n'a rien de plus récent
+/// (push — y compris un push de sauvegarde resté en attente). Si le fichier
+/// local est remplacé, [SyncService.onLocalReplaced] recharge le coffre
+/// déverrouillé (voir `main.dart`). Masqué tant que la sync n'est pas
+/// configurée avec une session active (la reconnexion passe par les réglages).
 class SyncNowButton extends StatelessWidget {
   const SyncNowButton({super.key});
 
@@ -38,11 +40,15 @@ class SyncNowButton extends StatelessWidget {
       onPressed: sync.isBusy
           ? null
           : () async {
-              final replaced = await sync.pullNow();
+              final result = await sync.syncNow();
               messenger.showSnackBar(
                 SnackBar(
                   content: Text(
-                    replaced ? l10n.syncPulledNewer : l10n.syncUpToDate,
+                    switch (result) {
+                      SyncNowResult.pulled => l10n.syncPulledNewer,
+                      SyncNowResult.pushed => l10n.syncPushedLocal,
+                      SyncNowResult.upToDate => l10n.syncUpToDate,
+                    },
                   ),
                 ),
               );

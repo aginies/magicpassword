@@ -25,7 +25,8 @@ class FakeGroup {
 
 /// Serveur de groupes en mémoire pour les tests : implémente les sept routes
 /// `api/groups…` de `server/lib/src/server.dart` (rôles owner/member,
-/// `key_version` qui tourne à la révocation, « le plus récent gagne »).
+/// `key_version` qui tourne à la révocation, « le dernier push reçu gagne »
+/// avec timestamp assigné par le serveur).
 ///
 /// Assez fidèle pour que le client ([GroupClient]) et le contrôleur
 /// ([GroupController]) soient exercés sans socket ni base de données.
@@ -50,6 +51,14 @@ class FakeGroupServer {
 
   /// Simule une session expirée (`401` sur toutes les routes).
   bool unauthorized = false;
+
+  /// Nombre de `GET …/vault` (enveloppe complète) servis — les tests de
+  /// synchro vérifient qu'un tick sans changement n'en fait pas monter le
+  /// compteur (`…/vault/meta` a le sien).
+  int vaultPulls = 0;
+
+  /// Nombre de `GET …/vault/meta` servis.
+  int vaultMetas = 0;
 
   late final http.Client client = MockClient(_handle);
 
@@ -116,8 +125,20 @@ class FakeGroupServer {
         ],
       });
     }
+    if (segs.length == 5 && segs[3] == 'vault' && segs[4] == 'meta') {
+      vaultMetas++;
+      final blob = group.blob;
+      if (blob == null) return _json({'error': 'no vault'}, 404);
+      return _json({
+        'version': group.version,
+        'timestamp': group.timestamp,
+        'checksum': group.checksum,
+        'size': blob.length,
+      });
+    }
     if (segs.length == 4 && segs[3] == 'vault') {
       if (request.method == 'GET') {
+        vaultPulls++;
         final blob = group.blob;
         if (blob == null) return _json({'error': 'no vault'}, 404);
         return _json({
@@ -127,21 +148,20 @@ class FakeGroupServer {
           'checksum': group.checksum,
         });
       }
-      final timestamp = body['timestamp'] as int;
-      if (group.blob != null && timestamp < group.timestamp) {
-        return _json({
-          'stored': false,
-          'blob': base64.encode(group.blob!),
-          'version': group.version,
-          'timestamp': group.timestamp,
-          'checksum': group.checksum,
-        }, 409);
-      }
+      // Même règle que le serveur réel : le timestamp client est ignoré, le
+      // serveur assigne le sien (monotone). Le push est toujours accepté.
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final storedTs = group.blob != null ? group.timestamp : 0;
+      group.timestamp = now > storedTs ? now : storedTs + 1;
       group.blob = base64.decode(body['blob'] as String);
       group.version = body['version'] as int;
-      group.timestamp = timestamp;
       group.checksum = body['checksum'] as String;
-      return _json({'stored': true});
+      return _json({
+        'stored': true,
+        'version': group.version,
+        'timestamp': group.timestamp,
+        'checksum': group.checksum,
+      });
     }
     if (segs.length == 4 && segs[3] == 'members' && request.method == 'POST') {
       if (role != 'owner') return _json({'error': 'not owner'}, 403);

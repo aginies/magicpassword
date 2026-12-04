@@ -72,7 +72,7 @@ Toutes les réponses sont JSON. L'auth utilise `Authorization: Bearer <token>`.
 | POST | `/api/register` | `{email, password}` | `{token}` (409 si email pris) |
 | POST | `/api/login`    | `{email, password}` | `{token}` (401 si mauvais) |
 | GET  | `/api/vault`    | — (auth) | `{blob, version, timestamp, checksum}` (404 si vide) |
-| PUT  | `/api/vault`    | `{blob, version, timestamp, checksum}` (auth) | `{stored:true,…}` ou 409 + coffre courant |
+| PUT  | `/api/vault`    | `{blob, version[, timestamp], checksum}` (auth) | `{stored:true, version, timestamp, checksum}` |
 | DELETE | `/api/account` | — (auth) | 204 |
 
 `blob` est en base64. `timestamp` est en millisecondes.
@@ -92,7 +92,7 @@ illisible pour le serveur.
 | POST | `/api/groups/{id}/members` | `{email}` | 204 (propriétaire seulement, sinon 403) |
 | DELETE | `/api/groups/{id}/members/{userId}` | — | 204 ; `key_version++` |
 | GET | `/api/groups/{id}/vault` | — | `{blob, version, timestamp, checksum}` (404 si vide) |
-| PUT | `/api/groups/{id}/vault` | `{blob, version, timestamp, checksum}` | `{stored:true}` ou 409 + blob courant |
+| PUT | `/api/groups/{id}/vault` | `{blob, version[, timestamp], checksum}` | `{stored:true, version, timestamp, checksum}` |
 
 `403` signifie « pas membre de ce groupe » (ou « pas propriétaire » sur la
 gestion des membres) — ce n'est pas un échec d'authentification, lequel est
@@ -103,9 +103,17 @@ supprime le groupe et son blob (cascade).
 
 ## Conflits
 
-« La plus récente gagne » : un `PUT` n'est stocké que si son `timestamp` est
-≥ celui déjà stocké (upsert conditionnel atomique). Sinon le serveur renvoie
-`409` avec le coffre courant, pour que le client le récupère.
+« Le dernier push reçu gagne, ordonné par le serveur » : tout `PUT` est
+stocké, et le serveur assigne lui-même le timestamp (son propre horodatage,
+monotone — `max(now, stocké + 1)`, il ne recule jamais). Le champ `timestamp`
+client est accepté pour la rétrocompatibilité mais **ignoré**.
+
+Pourquoi ne pas faire confiance à l'horloge du client ? Un appareil dont
+l'horloge est en retard sur le timestamp déjà stocké (posé par un autre
+appareil à l'heure juste) se voyait rejeter son push (`409`), et l'app
+supprimait alors le changement en silence — une suppression faite sur un
+téléphone en retard n'atteignait jamais le serveur, alors que la même
+suppression depuis un poste à l'heure juste fonctionnait.
 
 ## Journal d'audit (debug sync)
 

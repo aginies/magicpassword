@@ -291,6 +291,29 @@ class Db {
 
   // --- vaults ------------------------------------------------------------
 
+  /// État du coffre stocké **sans le blob** (`null` s'il n'y en a pas).
+  ///
+  /// Sert à `GET /api/vault/meta` : le client compare [timestamp] au sien et
+  /// ne télécharge l'enveloppe que si le serveur est plus récent. `size` est la
+  /// taille réelle du blob, sans le lire en mémoire (`length()` côté SQLite).
+  ({int version, int timestamp, String checksum, int size})? vaultMeta(
+    int userId,
+  ) {
+    final rs = _db.select(
+      'SELECT version, timestamp, checksum, length(blob) AS size '
+      'FROM vaults WHERE user_id = ?',
+      [userId],
+    );
+    if (rs.isEmpty) return null;
+    final row = rs.first;
+    return (
+      version: row['version'] as int,
+      timestamp: row['timestamp'] as int,
+      checksum: row['checksum'] as String,
+      size: (row['size'] as int?) ?? 0,
+    );
+  }
+
   /// Renvoie le coffre stocké `(blob, version, timestamp, checksum)` ou `null`.
   (Uint8List, int, int, String)? getVault(int userId) {
     final rs = _db.select(
@@ -303,27 +326,29 @@ class Db {
         row['checksum'] as String);
   }
 
-  /// Stocke le coffre si [timestamp] >= le timestamp déjà stocké
-  /// (« la plus récente gagne »).
+  /// Stocke le coffre et renvoie le timestamp **assigné par le serveur**.
   ///
-  /// Renvoie `true` si le blob a été stocké, `false` si le coffre déjà présent
-  /// est plus récent (le client doit alors faire un pull). L'opération est
-  /// atomique (upsert conditionnel).
-  bool putVault(int userId, Uint8List blob, int version, int timestamp, String checksum,
-      int nowMs) {
+  /// L'horloge du client n'est pas fiable : un appareil dont l'horloge est en
+  /// retard sur le timestamp déjà stocké (posé par un autre appareil à l'heure
+  /// juste) se voyait rejeter son push (409), et l'app supprimait alors le
+  /// changement en silence — une suppression faite sur un téléphone en retard
+  /// n'atteignait jamais le serveur, alors que la même opération depuis un
+  /// poste à l'heure juste fonctionnait. Le serveur assigne donc lui-même le
+  /// timestamp : son propre horodatage, et monotone même si son horloge est
+  /// reculée (`max(now, stocké + 1)`). L'upsert est inconditionnel : le
+  /// dernier push reçu gagne (« last write wins », ordonné par le serveur).
+  int putVault(int userId, Uint8List blob, int version, String checksum, int nowMs) {
     _db.execute('''
       INSERT INTO vaults (user_id, blob, version, timestamp, checksum, updated_at)
       VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT(user_id) DO UPDATE SET
         blob = excluded.blob,
         version = excluded.version,
-        timestamp = excluded.timestamp,
+        timestamp = MAX(excluded.timestamp, vaults.timestamp + 1),
         checksum = excluded.checksum,
         updated_at = excluded.updated_at
-      WHERE vaults.timestamp <= excluded.timestamp
-    ''', [userId, blob, version, timestamp, checksum, nowMs]);
-    final changes = _db.select('SELECT changes()').first.values.first as int;
-    return changes > 0;
+    ''', [userId, blob, version, nowMs, checksum, nowMs]);
+    return vaultMeta(userId)!.timestamp;
   }
 
   // --- groupes de partage ------------------------------------------------
@@ -488,6 +513,25 @@ class Db {
   }
 
   /// Blob du groupe « `(blob, version, timestamp, checksum)` » ou `null`.
+  ({int version, int timestamp, String checksum, int size})? groupVaultMeta(
+    int groupId,
+  ) {
+    final rs = _db.select(
+      'SELECT version, timestamp, checksum, length(blob) AS size '
+      'FROM group_vaults WHERE group_id = ?',
+      [groupId],
+    );
+    if (rs.isEmpty) return null;
+    final row = rs.first;
+    return (
+      version: row['version'] as int,
+      timestamp: row['timestamp'] as int,
+      checksum: row['checksum'] as String,
+      size: (row['size'] as int?) ?? 0,
+    );
+  }
+
+  /// Blob du groupe `(blob, version, timestamp, checksum)` ou `null`.
   (Uint8List, int, int, String)? getGroupVault(int groupId) {
     final rs = _db.select(
       'SELECT blob, version, timestamp, checksum FROM group_vaults '
@@ -504,24 +548,23 @@ class Db {
     );
   }
 
-  /// Stocke le blob du groupe si [timestamp] >= celui déjà stocké
-  /// (« la plus récente gagne », comme [putVault]).
-  bool putGroupVault(int groupId, Uint8List blob, int version, int timestamp,
-      String checksum, int nowMs) {
+  /// Stocke le blob du groupe et renvoie le timestamp **assigné par le
+  /// serveur** (même règle que [putVault] : horloge serveur, monotone —
+  /// l'horloge des membres n'est pas fiable).
+  int putGroupVault(int groupId, Uint8List blob, int version, String checksum,
+      int nowMs) {
     _db.execute('''
       INSERT INTO group_vaults (group_id, blob, version, timestamp, checksum, updated_at)
       VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT(group_id) DO UPDATE SET
         blob = excluded.blob,
         version = excluded.version,
-        timestamp = excluded.timestamp,
+        timestamp = MAX(excluded.timestamp, group_vaults.timestamp + 1),
         checksum = excluded.checksum,
         updated_at = excluded.updated_at
-      WHERE group_vaults.timestamp <= excluded.timestamp
-    ''', [groupId, blob, version, timestamp, checksum, nowMs]);
-    final changes = _db.select('SELECT changes()').first.values.first as int;
-    if (changes > 0) _touchGroup(groupId, nowMs);
-    return changes > 0;
+    ''', [groupId, blob, version, nowMs, checksum, nowMs]);
+    _touchGroup(groupId, nowMs);
+    return groupVaultMeta(groupId)!.timestamp;
   }
 
   /// Ferme la base.

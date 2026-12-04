@@ -1729,6 +1729,12 @@ abstract class AppLocalizations {
   /// **'Coffre mis à jour depuis le serveur'**
   String get syncPulledNewer;
 
+  /// No description provided for @syncPushedLocal.
+  ///
+  /// In fr, this message translates to:
+  /// **'Changements envoyés au serveur'**
+  String get syncPushedLocal;
+
   /// No description provided for @syncUpToDate.
   ///
   /// In fr, this message translates to:

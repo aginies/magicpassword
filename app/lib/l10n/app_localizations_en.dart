@@ -955,6 +955,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get syncPulledNewer => 'Vault updated from the server';
 
   @override
+  String get syncPushedLocal => 'Changes sent to the server';
+
+  @override
   String get syncUpToDate => 'Vault already up to date';
 
   @override

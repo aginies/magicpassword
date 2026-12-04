@@ -52,7 +52,8 @@ void main() {
               headers: {'content-type': 'application/json'},
             );
     }
-    if (path == '/api/vault' && request.method == 'GET') {
+    if ((path == '/api/vault' || path == '/api/vault/meta') &&
+        request.method == 'GET') {
       return http.Response(
         '{"error":"no vault"}',
         404,

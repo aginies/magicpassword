@@ -109,9 +109,36 @@ void main() {
     expect(meta.checksum, 'abc');
   });
 
-  test('pushVault posts the blob and treats 409 as a conflict', () async {
-    var client = clientReturning({'stored': true});
-    await client.pushVault(
+  test('pullVaultMeta hits …/vault/meta and parses the state', () async {
+    final client = clientReturning({
+      'version': 5,
+      'timestamp': 1700000000000,
+      'checksum': 'abc',
+      'size': 1234,
+    });
+    final meta = await client.pullVaultMeta(3);
+    expect(requests.single.url.path, '/api/groups/3/vault/meta');
+    expect(requests.single.method, 'GET');
+    expect(meta!.version, 5);
+    expect(meta.timestamp, 1700000000000);
+    expect(meta.checksum, 'abc');
+    expect(meta.size, 1234);
+
+    final empty = clientReturning({'error': 'no vault'}, status: 404);
+    expect(await empty.pullVaultMeta(3), isNull);
+  });
+
+  test('pushVault posts the blob, returns the server state, treats 409 as a conflict',
+      () async {
+    // Le serveur assigne son propre timestamp (horloge serveur, monotone) :
+    // la réponse le renvoie et le client doit l'adopter comme base.
+    var client = clientReturning({
+      'stored': true,
+      'version': 2,
+      'timestamp': 1700000000001,
+      'checksum': 'c',
+    });
+    final result = await client.pushVault(
       3,
       VaultMeta(
         blob: Uint8List.fromList([9]),
@@ -128,6 +155,10 @@ void main() {
       'timestamp': 1700000000000,
       'checksum': 'c',
     });
+    expect(result.version, 2);
+    expect(result.timestamp, 1700000000001,
+        reason: 'server-assigned, not the client\'s');
+    expect(result.checksum, 'c');
 
     client = clientReturning({
       'stored': false,
