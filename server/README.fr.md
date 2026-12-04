@@ -36,6 +36,7 @@ Options (lignes de commande, surchargent les variables d'environnement) :
 | `--port N`     | `PORT`       | `8888`                    | port d'écoute |
 | `--stale-days N` | `STALE_DAYS` | `360`                   | purger les comptes inactifs depuis plus de N jours (`0` désactive) |
 | `--registration-token T` | `REGISTRATION_TOKEN` | *(vide)* | si défini, `POST /api/register` exige ce jeton ; sinon inscription ouverte |
+| `--trust-proxy` | `TRUST_PROXY` (`1`/`true`/`yes`/`on`) | désactivé | lit `X-Forwarded-For` pour l'IP cliente (rate limiting) ; **uniquement** derrière un reverse proxy maîtrisé |
 
 `-h` / `--help` affiche l'aide. Si la base ne peut pas être ouverte
 (répertoire absent ou non accessible en écriture), le serveur s'arrête avec
@@ -48,6 +49,19 @@ y voyage en base64), blob du coffre plafonné à 16 Mio et blob de groupe à
 passe 256 caractères) ; au plus 5 sessions vivantes par utilisateur. Pour un
 serveur exposé sur internet, définir un jeton d'inscription et ajouter un rate
 limiting par IP au reverse proxy TLS sur `/api/login` et `/api/register`.
+
+Derrière un proxy, l'IP cliente utilisée pour le rate limiting est celle de la
+connexion TCP tant que `--trust-proxy` (ou `TRUST_PROXY=1`) n'est pas activé. Ne
+pas l'activer sur un serveur joignable directement : `X-Forwarded-For` est écrit
+par le client, qui choisirait alors sa propre clé de rate limit (inscriptions et
+tentatives de login illimitées). Une fois activé, c'est la **dernière** entrée de
+l'en-tête qui est retenue — celle que le proxy ajoute
+(`$proxy_add_x_forwarded_for`), les précédentes étant fournies par le client.
+
+Les jetons de session sont stockés sous forme d'empreinte (`sessions.token_hash`
+= `sha256(jeton)`), jamais en clair : un dump de la base ou une sauvegarde volée
+ne donne aucune session utilisable. Une base existante est migrée
+automatiquement au démarrage (les sessions vivantes restent valides).
 
 Durabilité : la base SQLite tourne en mode WAL avec `synchronous = NORMAL`
 (un fsync par point de contrôle au lieu d'un par transaction) et

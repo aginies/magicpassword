@@ -217,7 +217,7 @@ cmd_vaults() {
 cmd_sessions() {
   printf '%ssessions%s\n\n' "$BOLD" "$RESET"
   q "SELECT s.user_id, u.email,
-            substr(s.token, 1, 8) || '…'    AS jeton,
+            substr(s.token_hash, 1, 8) || '…'      AS empreinte,
             datetime(s.created_at/1000,'unixepoch')  AS creee,
             datetime(s.expires_at/1000,'unixepoch')  AS expire,
             CASE WHEN s.expires_at > $(now_ms) THEN 'active' ELSE 'EXPIRÉE' END AS etat

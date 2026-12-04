@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 
 /// Accès SQLite du serveur : tables `users`, `sessions`, `vaults` et les
@@ -61,14 +63,20 @@ class Db {
       _db.execute(
           'UPDATE users SET last_access_at = created_at WHERE last_access_at = 0');
     }
-    _db.execute('''
-      CREATE TABLE IF NOT EXISTS sessions (
-        token TEXT PRIMARY KEY,
-        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        created_at INTEGER NOT NULL,
-        expires_at INTEGER NOT NULL
-      );
-    ''');
+    // --- sessions ---------------------------------------------------------
+    // Seule l'empreinte SHA-256 du jeton est stockée (colonnes `token_hash`) :
+    // une fuite de la base (sauvegarde, dump de maintenance, disque volé) ne
+    // fournit donc aucune session utilisable. Un simple SHA-256 suffit : le
+    // jeton est un aléa de 256 bits (aucune entropie à deviner), contrairement à
+    // un mot de passe.
+    final sessionCols = _db
+        .select('PRAGMA table_info(sessions)')
+        .map((r) => r['name'] as String)
+        .toSet();
+    if (sessionCols.contains('token')) {
+      _migratePlaintextSessions();
+    }
+    _createSessionsTable();
     _db.execute('''
       CREATE TABLE IF NOT EXISTS vaults (
         user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -118,6 +126,51 @@ class Db {
     _db.execute(
         'CREATE INDEX IF NOT EXISTS idx_members_user ON group_members(user_id)');
   }
+
+  void _createSessionsTable() => _db.execute('''
+      CREATE TABLE IF NOT EXISTS sessions (
+        token_hash TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL
+      );
+    ''');
+
+  /// Convertit une table `sessions` historique (colonnes `token`, jeton en
+  /// clair) vers le schéma `token_hash`.
+  ///
+  /// Les sessions vivantes sont conservées (l'utilisateur reste connecté) : le
+  /// jeton en clair n'étant plus nécessaire pour les retrouver, il est remplacé
+  /// par son empreinte, puis la table d'origine est supprimée.
+  void _migratePlaintextSessions() {
+    _tx(() {
+      _db.execute('ALTER TABLE sessions RENAME TO sessions_plaintext');
+      _createSessionsTable();
+      for (final row in _db.select('SELECT token, user_id, created_at, expires_at '
+          'FROM sessions_plaintext')) {
+        _db.execute(
+          'INSERT OR REPLACE INTO sessions (token_hash, user_id, created_at, '
+          'expires_at) VALUES (?, ?, ?, ?)',
+          [
+            hashToken(row['token'] as String),
+            row['user_id'],
+            row['created_at'],
+            row['expires_at'],
+          ],
+        );
+      }
+      _db.execute('DROP TABLE sessions_plaintext');
+    });
+  }
+
+  /// Empreinte stockée en base à la place d'un jeton de session :
+  /// `sha256(token)` en hexadécimal.
+  ///
+  /// Le jeton lui-même n'est **jamais** écrit sur disque : seule cette valeur
+  /// y figure, et elle ne permet pas de reconstituer le jeton (256 bits
+  /// aléatoires, sans structure à deviner).
+  static String hashToken(String token) =>
+      sha256.convert(utf8.encode(token)).toString();
 
   /// Exécute [body] dans une transaction (rollback si elle lève).
   void _tx(void Function() body) {
@@ -278,27 +331,29 @@ class Db {
   static const int maxSessionsPerUser = 5;
 
   void createSession(String token, int userId, int nowMs, int expiresAtMs) {
+    final tokenHash = hashToken(token);
     // Purge des sessions expirées à la création d'une nouvelle session (login /
     // register) plutôt qu'à chaque requête authentifiée, qui est un chemin de
     // lecture : on évite ainsi une écriture (DELETE) sur chaque GET/PUT /vault.
     _db.execute('DELETE FROM sessions WHERE expires_at <= ?', [nowMs]);
     _db.execute(
-      'INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)',
-      [token, userId, nowMs, expiresAtMs],
+      'INSERT INTO sessions (token_hash, user_id, created_at, expires_at) '
+      'VALUES (?, ?, ?, ?)',
+      [tokenHash, userId, nowMs, expiresAtMs],
     );
     // Ne garde que les [maxSessionsPerUser] sessions les plus récentes de
     // l'utilisateur (la courante n'est jamais supprimée).
     _db.execute('''
       DELETE FROM sessions
       WHERE user_id = ?
-        AND token <> ?
+        AND token_hash <> ?
         AND rowid IN (
           SELECT rowid FROM sessions
           WHERE user_id = ?
-          ORDER BY created_at DESC, token DESC
+          ORDER BY created_at DESC, token_hash DESC
           LIMIT -1 OFFSET ?
         )
-    ''', [userId, token, userId, maxSessionsPerUser]);
+    ''', [userId, tokenHash, userId, maxSessionsPerUser]);
   }
 
   /// Renvoie l'id utilisateur du [token] s'il est valide (non expiré), sinon
@@ -306,8 +361,9 @@ class Db {
   /// (voir [createSession]), pas ici.
   int? userIdForToken(String token) {
     final now = DateTime.now().millisecondsSinceEpoch;
-    final rs =
-        _db.select('SELECT user_id FROM sessions WHERE token = ? AND expires_at > ?', [token, now]);
+    final rs = _db.select(
+        'SELECT user_id FROM sessions WHERE token_hash = ? AND expires_at > ?',
+        [hashToken(token), now]);
     if (rs.isEmpty) return null;
     return rs.first['user_id'] as int;
   }
@@ -317,8 +373,8 @@ class Db {
   /// déconnectés, l'appareil à l'origine du changement reste connecté.
   void deleteSessionsExcept(int userId, String keepToken) {
     _db.execute(
-      'DELETE FROM sessions WHERE user_id = ? AND token <> ?',
-      [userId, keepToken],
+      'DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?',
+      [userId, hashToken(keepToken)],
     );
   }
 

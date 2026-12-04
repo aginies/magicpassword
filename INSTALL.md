@@ -40,6 +40,7 @@ PORT=8888 DB_PATH=/var/lib/magicpassword/magicpassword_server.db \
 | `DB_PATH`    | `magicpassword_server.db`   | path to the SQLite database |
 | `STALE_DAYS` | `360`                       | purge accounts inactive for more than N days (`0` disables) |
 | `REGISTRATION_TOKEN` | *(empty)*           | if set, registration requires this token (open otherwise) — recommended for internet-facing servers |
+| `TRUST_PROXY` | *(unset)*                | `1` makes the server read `X-Forwarded-For` for its per-IP rate limiting. **Only** behind a reverse proxy you control: on a directly reachable server the header is client-written, so anyone could pick a fresh rate-limit key per request |
 
 The same settings can be passed on the command line — `--db PATH`, `--port N`,
 `--stale-days N` (see `--help`) — and take precedence over environment

@@ -40,6 +40,7 @@ PORT=8888 DB_PATH=/var/lib/magicpassword/magicpassword_server.db \
 | `DB_PATH`    | `magicpassword_server.db`   | chemin de la base SQLite |
 | `STALE_DAYS` | `360`                       | purger les comptes inactifs depuis plus de N jours (`0` désactive) |
 | `REGISTRATION_TOKEN` | *(vide)*           | si défini, l'inscription exige ce jeton (ouverte sinon) — recommandé pour un serveur exposé sur internet |
+| `TRUST_PROXY` | *(non défini)*           | `1` fait lire `X-Forwarded-For` au serveur pour son rate limiting par IP. **Uniquement** derrière un reverse proxy maîtrisé : sur un serveur joignable directement, l'en-tête est écrit par le client, qui pourrait donc changer de clé de rate limit à chaque requête |
 
 Les mêmes réglages peuvent être passés en ligne de commande — `--db PATH`,
 `--port N`, `--stale-days N` (voir `--help`) — et ils surchargent les

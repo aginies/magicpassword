@@ -34,6 +34,7 @@ Options (command line, take precedence over environment variables):
 | `--port N`     | `PORT`     | `8888`                      | listening port |
 | `--stale-days N` | `STALE_DAYS` | `360`                   | purge accounts inactive for more than N days (`0` disables) |
 | `--registration-token T` | `REGISTRATION_TOKEN` | *(empty)* | if set, `POST /api/register` requires this token; open registration otherwise |
+| `--trust-proxy` | `TRUST_PROXY` (`1`/`true`/`yes`/`on`) | off | read `X-Forwarded-For` for the client IP (rate limiting); **only** behind a trusted reverse proxy |
 
 `-h` / `--help` prints the usage. If the database cannot be opened (missing
 or non-writable directory), the server exits with a readable error instead of
@@ -46,6 +47,19 @@ once decoded; field length caps (email 254 / password 256 chars); at most 5
 live sessions per user. For a server exposed to the internet, set a
 registration token and add per-IP rate limiting at the TLS reverse proxy on
 `/api/login` and `/api/register`.
+
+Behind a proxy, the client IP used for rate limiting comes from the TCP
+connection unless `--trust-proxy` (or `TRUST_PROXY=1`) is set. Do not enable it
+on a server that is directly reachable: `X-Forwarded-For` is written by the
+client, which would then pick its own rate-limit key (unlimited registrations
+and login attempts). When enabled, the **last** entry of the header is used —
+the one your proxy appends (`$proxy_add_x_forwarded_for`), the previous ones
+being client-supplied.
+
+Session tokens are stored as `sha256(token)` (`sessions.token_hash`), never in
+cleartext: a database dump or a stolen backup yields no usable session. An
+existing database is migrated automatically on startup (live sessions stay
+valid).
 
 Durability: the SQLite database runs in WAL mode with `synchronous = NORMAL`
 (one fsync per checkpoint instead of one per transaction) and

@@ -134,6 +134,50 @@ void main() {
     });
   });
 
+  group('proxy de confiance et X-Forwarded-For', () {
+    // Rate limiting indexé par IP : si l'en-tête est cru sur parole, un client
+    // choisit sa propre clé et contourne la limite à chaque requête.
+    Future<int> registerXff(SyncServer s, String email, String xff) async {
+      final response = await s.handler(Request(
+        'POST',
+        Uri.parse('http://localhost/api/register'),
+        headers: {
+          'content-type': 'application/json',
+          'x-forwarded-for': xff,
+        },
+        body: jsonEncode({'email': email, 'password': 'secret'}),
+      ));
+      await response.readAsString();
+      return response.statusCode;
+    }
+
+    test('sans --trust-proxy, X-Forwarded-For ne change pas la clé', () async {
+      final s = SyncServer(db, null, const Duration(hours: 24), null, '',
+          RateLimiter(maxRegistrations: 2));
+
+      expect(await registerXff(s, 'a@b.com', '1.1.1.1'), 200);
+      expect(await registerXff(s, 'b@b.com', '2.2.2.2'), 200);
+      // Troisième IP annoncée : si l'en-tête était cru, elle aurait son quota.
+      expect(await registerXff(s, 'c@b.com', '3.3.3.3'), 429);
+      expect(db.userByEmail('c@b.com'), isNull);
+    });
+
+    test('avec --trust-proxy, la dernière entrée de l\'en-tête est la clé',
+        () async {
+      final s = SyncServer(db, null, const Duration(hours: 24), null, '',
+          RateLimiter(maxRegistrations: 2), 4, true);
+
+      // Une entropie que le client contrôle en tête de liste ne doit pas
+      // servir de clé : seuls les ajouts du proxy (en fin de liste) comptent.
+      expect(await registerXff(s, 'a@b.com', 'client-fourbe, 10.0.0.1'), 200);
+      expect(await registerXff(s, 'b@b.com', 'client-fourbe, 10.0.0.2'), 200);
+      expect(await registerXff(s, 'c@b.com', 'client-fourbe, 10.0.0.3'), 200);
+      // Le vrai client derrière la même IP, lui, retombe sur son quota.
+      expect(await registerXff(s, 'd@b.com', 'autre, 10.0.0.1'), 200);
+      expect(await registerXff(s, 'e@b.com', 'autre, 10.0.0.1'), 429);
+    });
+  });
+
   group('RateLimiter', () {
     test('la table est bornée : les clés les plus anciennes sont évincées',
         () async {

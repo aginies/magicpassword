@@ -173,6 +173,16 @@ class _AsyncSemaphore {
 /// (email/mot de passe/checksum), sessions plafonnées par utilisateur
 /// (voir [Db.maxSessionsPerUser]), jeton d'inscription optionnel.
 ///
+/// ## Adresse cliente et proxy
+///
+/// Le rate limiting est indexé par IP. Par défaut l'IP vient de la connexion
+/// TCP ([HttpConnectionInfo.remoteAddress]) et `X-Forwarded-For` est **ignoré** :
+/// l'en-tête est fourni par le client, qui choisirait alors sa propre clé de
+/// rate limit (inscriptions et tentatives de login illimitées). Derrière un
+/// reverse proxy de confiance, passer `trustProxy: true` : l'en-tête est lu et
+/// c'est sa **dernière** entrée qui est retenue (celle que le proxy ajoute ; les
+/// précédentes sont fournies par le client).
+///
 /// ## Journal d'audit (debug sync)
 ///
 /// Chaque opération (register / login / pull / push / delete) écrit une ligne
@@ -180,24 +190,32 @@ class _AsyncSemaphore {
 /// **quand**. Aucun secret n'y figure (ni mot de passe, ni jeton, ni blob).
 /// Passer [log] (4e paramètre) pour rediriger ou capturer (tests).
 class SyncServer {
+  /// [auth] (défaut : [Auth]), [sessionTtl] (défaut 24 h), [log] (défaut :
+  /// stdout), [registrationToken] (défaut : inscription ouverte), [rateLimiter]
+  /// (défaut : [RateLimiter]) et [maxConcurrentAuth] (défaut 4) sont les
+  /// réglages habituels. [trustProxy] active la lecture de `X-Forwarded-For`
+  /// (voir la doc de classe) : à ne faire que derrière un proxy de confiance.
   SyncServer(this._db,
       [Auth? auth,
       Duration sessionTtl = const Duration(hours: 24),
       void Function(String line)? log,
       String registrationToken = '',
       RateLimiter? rateLimiter,
-      int maxConcurrentAuth = 4])
+      int maxConcurrentAuth = 4,
+      bool trustProxy = false])
       : _auth = auth ?? Auth(),
         _sessionTtl = sessionTtl,
         _log = log ?? _stdoutLog,
         _registrationToken = registrationToken,
         _rateLimiter = rateLimiter ?? RateLimiter(),
-        _authSemaphore = _AsyncSemaphore(maxConcurrentAuth);
+        _authSemaphore = _AsyncSemaphore(maxConcurrentAuth),
+        _trustProxy = trustProxy;
 
   final Db _db;
   final Auth _auth;
   final Duration _sessionTtl;
   final void Function(String line) _log;
+  final bool _trustProxy;
 
   /// Si non vide, `POST /api/register` exige `registrationToken` égal à cette
   /// valeur (comparaison constante en temps) : l'inscription n'est plus
@@ -217,10 +235,24 @@ class SyncServer {
   }
 
   /// Extrait l'IP cliente (pour le rate limiting).
+  ///
+  /// `X-Forwarded-For` n'est lu que si le serveur est derrière un proxy de
+  /// confiance ([SyncServer] `trustProxy`, `--trust-proxy`/`TRUST_PROXY=1`) ;
+  /// sinon il est ignoré (un client le forge à volonté pour changer de clé de
+  /// rate limit à chaque requête). Dans ce cas, c'est la **dernière** entrée qui
+  /// est retenue : un proxy de confiance ajoute l'adresse réelle en fin de liste
+  /// (`$proxy_add_x_forwarded_for`), le reste venant du client.
   String _clientIp(Request request) {
-    final xff = request.headers['x-forwarded-for'];
-    if (xff != null && xff.isNotEmpty) {
-      return xff.split(',').first.trim();
+    if (_trustProxy) {
+      final xff = request.headers['x-forwarded-for'];
+      if (xff != null) {
+        final hops = xff
+            .split(',')
+            .map((s) => s.trim())
+            .where((s) => s.isNotEmpty)
+            .toList();
+        if (hops.isNotEmpty) return hops.last;
+      }
     }
     final connectionInfo = request.context['shelf.io.connection_info'];
     if (connectionInfo is HttpConnectionInfo) {
