@@ -1,4 +1,5 @@
 import 'dart:convert' show utf8;
+import 'dart:isolate';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -16,6 +17,37 @@ import '../pqc/x25519.dart';
 import 'envelope.dart';
 import 'entry.dart';
 import 'group.dart';
+
+/// Ce que l'isolate de déchiffrement renvoie à l'isolate appelant.
+///
+/// Les isolates ne partagent aucun objet : seuls des `Uint8List`, des entiers
+/// et des chaînes traversent la frontière. Les exceptions typées (mot de passe
+/// erroné, fichier corrompu) ne sont pas transmissibles non plus — elles
+/// reviennent sous forme de code dans `error` / `errorDetail`, et [VaultFile.open]
+/// relève l'exception attendue par l'appelant.
+typedef _OpenedBytes = ({
+  /// KDBX4 interne déchiffré (`null` si [error] est renseigné).
+  Uint8List? inner,
+
+  /// Clé KDF dérivée, réutilisée pour la relecture du KDBX4 interne.
+  Uint8List? transformedKey,
+
+  /// Sel KDF externe (recopié dans l'en-tête de l'enveloppe).
+  Uint8List? outerSalt,
+
+  /// Clé publique KEM dérivée — vérifiée contre celle de l'enveloppe.
+  Uint8List? kemPublicKey,
+
+  /// Paramètres KDF lus dans l'enveloppe (revalidés par [Envelope.parse]).
+  int kdfMemoryKiB,
+  int kdfIterations,
+  int kdfParallelism,
+  int kdfVersion,
+
+  /// Code d'erreur (`wrong-password`, `unsupported`, `corrupt`) ou `null`.
+  String? error,
+  String? errorDetail,
+});
 
 /// Coffre MagicPassword : KDBX4 enveloppé d'une couche PQC.
 ///
@@ -35,8 +67,21 @@ import 'group.dart';
 ///
 /// À la sauvegarde : zéro KDF (clé en cache), encapsulation KEM éphémère
 /// fraîche, nonce GCM frais.
+///
+/// **Hors de l'isolate appelant.** Argon2d (≈1 s aux paramètres par défaut) et
+/// AES-GCM (≈1,3 Mo/s en pur Dart) s'exécutent dans un isolate de travail :
+/// l'isolate appelant — celui de l'UI dans l'app Flutter — reste libre de
+/// peindre. Ne traversent la frontière que des `Uint8List` et des entiers
+/// (déchiffrement de l'enveloppe en entrée, blob final en sortie) : l'arbre des
+/// objets KDBX4, lui, ne peut pas être envoyé, c'est pourquoi la sérialisation
+/// et la relecture du KDBX4 interne ([KdbxFormat.read] / `save`) restent sur
+/// l'isolate appelant.
 class VaultFile {
   VaultFile._();
+
+  /// Nombre d'isolates lancés (diagnostic des tests : vérifie que le KDF et
+  /// l'enveloppe ne tournent pas sur l'isolate appelant).
+  static int debugIsolateSpawns = 0;
 
   // Contextes HKDF (stables, versionnés avec le format).
   static final Uint8List _kemSeedInfo =
@@ -59,7 +104,8 @@ class VaultFile {
     VaultConfig config = const VaultConfig(),
   }) async {
     final outerSalt = _random(Envelope.saltLength);
-    final argon = _deriveKdf(password, outerSalt, config);
+    // KDF hors de l'isolate appelant (~1 s aux paramètres par défaut).
+    final argon = await _spawn(() => _deriveKdf(password, outerSalt, config));
     final (pk, _) = _deriveKemKeyPair(argon);
 
     // Header KDBX4 : KDF = Argon2 avec le même sel et les mêmes paramètres
@@ -108,55 +154,39 @@ class VaultFile {
   /// [CorruptVaultException] si le fichier est illisible,
   /// [UnsupportedVaultException] si le format est inconnu.
   static Future<UnlockedVault> open(Uint8List bytes, String password) async {
-    final (header, kemCt, nonce, ciphertext, aad) = Envelope.parse(bytes);
-
-    // 1) Le seul KDF de l'ouverture.
-    final argon = _deriveKdf(
-      password,
-      header.outerSalt,
-      VaultConfig(
-        kdfMemoryKiB: header.kdfMemoryKiB,
-        kdfIterations: header.kdfIterations,
-        kdfParallelism: header.kdfParallelism,
-        kdfVersion: header.kdfVersion,
-      ),
-    );
-
-    // 2) Vérification du mot de passe : les clés publiques dérivées doivent
-    //    correspondre à celles stockées dans l'enveloppe.
-    final (pk, sk) = _deriveKemKeyPair(argon);
-    if (!_constantTimeEqual(pk, header.kemPublicKey)) {
-      throw const WrongPasswordException();
+    // 1) Décomposition de l'enveloppe, KDF, décapsulation KEM et déchiffrement
+    //    AES-GCM dans un isolate de travail : c'est l'essentiel du temps
+    //    d'ouverture (≈1,2 s pour un coffre de 250 Ko aux paramètres par
+    //    défaut) et rien de tout cela n'a besoin de l'arbre des objets.
+    final opened = await _spawn(() => _openBytes(bytes, password));
+    if (opened.error != null) {
+      // Les exceptions typées ne traversent pas la frontière des isolates :
+      // l'isolate renvoie un code, on relève ici l'exception attendue par
+      // l'appelant (mot de passe erroné, fichier corrompu, format inconnu).
+      throw switch (opened.error) {
+        _errorWrongPassword => WrongPasswordException(
+          opened.errorDetail ?? 'wrong master password',
+        ),
+        _errorUnsupported => UnsupportedVaultException(
+          opened.errorDetail ?? 'unsupported vault',
+        ),
+        _ => CorruptVaultException(opened.errorDetail ?? 'corrupt vault'),
+      };
     }
 
-    // 3) Décapsulation KEM → session key.
-    final Uint8List ss;
-    try {
-      ss = HybridKem.decapsulate(sk, kemCt);
-    } on Exception {
-      throw const WrongPasswordException(
-        'authentication failed (wrong password or tampered vault)',
-      );
-    }
-
-    // 4) Déchiffrement AES-GCM du KDBX4 interne (tag = détecteur de
-    //    tamponnement, y compris sur l'en-tête lié via AAD).
-    final Uint8List inner;
-    try {
-      inner = AesGcm.decrypt(ss, nonce, ciphertext, aad: aad);
-    } on InvalidCipherTextException {
-      throw const WrongPasswordException(
-        'authentication failed (wrong password or tampered vault)',
-      );
-    }
-
-    // 5) Ouverture du KDBX4 interne avec la clé KDF en cache (pas de 2e KDF).
+    // 2) Relecture du KDBX4 interne, avec la clé KDF déjà dérivée (pas de 2e
+    //    KDF). Reste sur l'isolate appelant : elle produit l'arbre des objets,
+    //    qui n'est pas transmissible.
+    final inner = opened.inner!;
     final KdbxFile file;
     try {
       final fingerprint = KdbxFormat.kdbx4KdfFingerprint(inner);
       file = await _kdbx.read(
         inner,
-        CachedKeyCredentials(transformedKey: argon, kdfFingerprint: fingerprint),
+        CachedKeyCredentials(
+          transformedKey: opened.transformedKey!,
+          kdfFingerprint: fingerprint,
+        ),
       );
     } on KdbxException catch (e) {
       throw CorruptVaultException('inner KDBX4: $e', cause: e);
@@ -165,19 +195,128 @@ class VaultFile {
     return UnlockedVault(
       file: file,
       cachedKey: CachedKeyCredentials(
-        transformedKey: argon,
+        transformedKey: opened.transformedKey!,
         kdfFingerprint: file.kdfFingerprint,
       ),
       envelope: EnvelopeHeader(
-        version: header.version,
+        version: Envelope.currentVersion,
+        kdfMemoryKiB: opened.kdfMemoryKiB,
+        kdfIterations: opened.kdfIterations,
+        kdfParallelism: opened.kdfParallelism,
+        kdfVersion: opened.kdfVersion,
+        outerSalt: opened.outerSalt!,
+        kemPublicKey: opened.kemPublicKey!,
+      ),
+    );
+  }
+
+  // Codes d'erreur échangés avec l'isolate de déchiffrement (les exceptions ne
+  // sont pas transmissibles) — voir [open] et [_openBytes].
+  static const String _errorWrongPassword = 'wrong-password';
+  static const String _errorUnsupported = 'unsupported';
+  static const String _errorCorrupt = 'corrupt';
+
+  /// Étapes 1 à 4 de [open], dans l'isolate de travail.
+  ///
+  /// Ne renvoie que des valeurs transmissibles (`Uint8List`, entiers, chaînes) :
+  /// le KDBX4 interne déchiffré, la clé KDF dérivée et les champs d'en-tête
+  /// nécessaires pour reconstruire l'[EnvelopeHeader] côté appelant.
+  static _OpenedBytes _openBytes(Uint8List bytes, String password) {
+    try {
+      final (header, kemCt, nonce, ciphertext, aad) = Envelope.parse(bytes);
+
+      // Le seul KDF de l'ouverture.
+      final argon = _deriveKdf(
+        password,
+        header.outerSalt,
+        VaultConfig(
+          kdfMemoryKiB: header.kdfMemoryKiB,
+          kdfIterations: header.kdfIterations,
+          kdfParallelism: header.kdfParallelism,
+          kdfVersion: header.kdfVersion,
+        ),
+      );
+
+      // Vérification du mot de passe : les clés publiques dérivées doivent
+      // correspondre à celles stockées dans l'enveloppe.
+      final (pk, sk) = _deriveKemKeyPair(argon);
+      if (!_constantTimeEqual(pk, header.kemPublicKey)) {
+        return _openFailure(_errorWrongPassword, 'wrong master password');
+      }
+
+      // Décapsulation KEM → session key.
+      final Uint8List ss;
+      try {
+        ss = HybridKem.decapsulate(sk, kemCt);
+      } on Exception {
+        return _openFailure(
+          _errorWrongPassword,
+          'authentication failed (wrong password or tampered vault)',
+        );
+      }
+
+      // Déchiffrement AES-GCM du KDBX4 interne (tag = détecteur de
+      // tamponnement, y compris sur l'en-tête lié via AAD).
+      final Uint8List inner;
+      try {
+        inner = AesGcm.decrypt(ss, nonce, ciphertext, aad: aad);
+      } on InvalidCipherTextException {
+        return _openFailure(
+          _errorWrongPassword,
+          'authentication failed (wrong password or tampered vault)',
+        );
+      }
+
+      return (
+        inner: inner,
+        transformedKey: argon,
+        outerSalt: header.outerSalt,
+        kemPublicKey: pk,
         kdfMemoryKiB: header.kdfMemoryKiB,
         kdfIterations: header.kdfIterations,
         kdfParallelism: header.kdfParallelism,
         kdfVersion: header.kdfVersion,
-        outerSalt: header.outerSalt,
-        kemPublicKey: header.kemPublicKey,
-      ),
-    );
+        error: null,
+        errorDetail: null,
+      );
+    } on UnsupportedVaultException catch (e) {
+      return _openFailure(_errorUnsupported, e.message);
+    } on CorruptVaultException catch (e) {
+      return _openFailure(_errorCorrupt, e.message);
+    }
+  }
+
+  static _OpenedBytes _openFailure(String error, String detail) => (
+    inner: null,
+    transformedKey: null,
+    outerSalt: null,
+    kemPublicKey: null,
+    kdfMemoryKiB: 0,
+    kdfIterations: 0,
+    kdfParallelism: 0,
+    kdfVersion: 0,
+    error: error,
+    errorDetail: detail,
+  );
+
+  /// Calcule sur l'isolate appelant au lieu d'en lancer un.
+  ///
+  /// Réservé aux tests de widgets : `testWidgets` exécute son corps dans une
+  /// zone `FakeAsync`, où les messages d'isolate — pompés par la boucle
+  /// d'événements **réelle** — n'arrivent jamais, si bien qu'un
+  /// `await VaultFile.create(...)` y resterait pendu. `app/test/flutter_test_
+  /// config.dart` active donc ce mode pour toute la suite de l'app ; le chemin
+  /// d'isolate lui-même est couvert par `core/test/vault_isolate_test.dart`.
+  static bool debugRunOnCallerIsolate = false;
+
+  /// Lance [body] dans un isolate de travail et renvoie son résultat.
+  ///
+  /// [body] ne doit capturer que des valeurs transmissibles et renvoyer un
+  /// type transmissible (record de `Uint8List`/entiers/chaînes).
+  static Future<T> _spawn<T>(T Function() body) {
+    if (debugRunOnCallerIsolate) return Future<T>.sync(body);
+    debugIsolateSpawns++;
+    return Isolate.run(body);
   }
 
   // -------------------------------------------------------------------
@@ -212,18 +351,46 @@ class VaultFile {
   ) async {
     final Uint8List inner;
     try {
+      // KDBX4 interne : sérialisation + chiffrement, sur l'isolate appelant
+      // (l'arbre des objets ne traverse pas).
       inner = await file.save();
     } on KdbxException catch (e) {
       throw CorruptVaultException('inner KDBX4 save: $e', cause: e);
     }
+    // Enveloppe (encapsulation KEM + AES-GCM, ≈1,3 Mo/s : 4 s pour un coffre
+    // de 5 Mo avec pièces jointes) hors de l'isolate appelant.
+    return _spawn(
+      () => _wrap(
+        inner,
+        outerSalt,
+        pk,
+        config.kdfMemoryKiB,
+        config.kdfIterations,
+        config.kdfParallelism,
+        config.kdfVersion,
+      ),
+    );
+  }
+
+  /// Chiffre et encode l'enveloppe du KDBX4 interne [inner] — les paramètres
+  /// KDF sont recopiés tels quels dans l'en-tête (aucune dérivation ici).
+  static Uint8List _wrap(
+    Uint8List inner,
+    Uint8List outerSalt,
+    Uint8List pk,
+    int kdfMemoryKiB,
+    int kdfIterations,
+    int kdfParallelism,
+    int kdfVersion,
+  ) {
     final (ct, ss) = HybridKem.encapsulate(pk);
     final nonce = _random(12);
     final header = EnvelopeHeader(
       version: Envelope.currentVersion,
-      kdfMemoryKiB: config.kdfMemoryKiB,
-      kdfIterations: config.kdfIterations,
-      kdfParallelism: config.kdfParallelism,
-      kdfVersion: config.kdfVersion,
+      kdfMemoryKiB: kdfMemoryKiB,
+      kdfIterations: kdfIterations,
+      kdfParallelism: kdfParallelism,
+      kdfVersion: kdfVersion,
       outerSalt: outerSalt,
       kemPublicKey: pk,
     );
@@ -354,6 +521,13 @@ class UnlockedVault {
 
   /// Indique si le coffre a été verrouillé.
   bool get isLocked => _isLocked;
+
+  /// Des objets ont-ils changé depuis la dernière sauvegarde ?
+  ///
+  /// Permet d'éviter une sauvegarde complète (sérialisation + chiffrement du
+  /// KDBX4 + enveloppe) quand rien n'a bougé : le déverrouillage, un pull de
+  /// synchro ou un verrouillage n'écrivent plus le fichier pour rien.
+  bool get isDirty => _file.isDirty;
 
   void _checkUnlocked() {
     if (_isLocked) {
@@ -600,11 +774,17 @@ class UnlockedVault {
       kdfParallelism: envelope.kdfParallelism,
       kdfVersion: envelope.kdfVersion,
     );
-    // 1) Nouveau sel KDF aléatoire et nouvelle clé KDF (l'unique KDF de l'opération).
+    // 1) Nouveau sel KDF aléatoire et nouvelle clé KDF (l'unique KDF de
+    //    l'opération) — ainsi que la paire de clés KEM qui en dérive, dans un
+    //    isolate de travail : ~1 s qui ne doivent pas figer l'UI.
     final newSalt = VaultFile._random(Envelope.saltLength);
-    final newArgon = VaultFile._deriveKdf(newPassword, newSalt, config);
-    // 2) Nouvelle paire de clés KEM (déterministe depuis la clé KDF).
-    final (newPk, _) = VaultFile._deriveKemKeyPair(newArgon);
+    final derived = await VaultFile._spawn(() {
+      final argon = VaultFile._deriveKdf(newPassword, newSalt, config);
+      final (pk, _) = VaultFile._deriveKemKeyPair(argon);
+      return (key: argon, kemPublicKey: pk);
+    });
+    final newArgon = derived.key;
+    final newPk = derived.kemPublicKey;
     // 3) Met à jour le sel KDF dans le header KDBX4 interne pour que le KDBX4
     //    interne reste ouvrable par un logiciel tiers avec le mot de passe maître.
     final kdf = file.header.readKdfParameters;
