@@ -19,8 +19,8 @@
  *   src/  scripts/  _locales/  icons/  test/
  *   README.md  README.fr.md  LICENSE  SOURCE.txt (généré)
  *
- * `icons/` et `src/argon2-wasm-b64.ts` sont des *entrées* du build (produites
- * une fois, versionnées), pas des sorties : ils sont donc inclus.
+ * `icons/` sont des *entrées* du build (produites une fois, versionnées), pas
+ * des sorties : ils sont donc inclus.
  *
  * Reconstruction à partir de l'archive :
  *   tar xzf magicpassword-<version>-extension-source.tar.gz

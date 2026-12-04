@@ -64,7 +64,7 @@ Firefox **≥ 142** is required (`browser_specific_settings.gecko.strict_min_ver
 ### Crypto chain (identical to the Flutter app — see `core/`)
 
 ```
-password → SHA-256² → Argon2d (WASM) → KDF key
+password → SHA-256² → Argon2d (TypeScript) → KDF key
    ├─ verification: derived KEM public key == stored key
    └─ hybrid KEM (ML-KEM-768 + X25519) → session key
         └─ AES-256-GCM → inner KDBX4 → (parser) entries
@@ -301,8 +301,7 @@ dist-artifacts/magicpassword-<ver>-extension-source.tar.gz
 `dist/`, `dist-artifacts/` or `.git/` (checked again after staging, which also
 happens in a temp dir: the working tree is never touched). `SOURCE.txt`
 records the rebuild recipe (`npm ci && npm run build:chrome`) and the Node
-version. `icons/` and `src/argon2-wasm-b64.ts` are build *inputs*, so they are
-included.
+version. `icons/` are build *inputs*, so they are included.
 
 ## Load the extension (developer mode)
 
@@ -361,37 +360,33 @@ included.
 
 ## Build notes
 
-`argon2-browser` (WASM) is bundled with esbuild. Its entry point references
-Node builtins (`path`, `fs`) and the `.wasm` file — dead code in the browser
-that we stub with an esbuild plugin (`scripts/esbuild-shared.mjs`, shared with
-the test). The WASM binary itself is **embedded in the bundle** as base64
-(`src/argon2-wasm-b64.ts`, regenerated on every build) and handed to the module
-through its `self.loadArgon2WasmBinary()` hook — no fetch, no URL to resolve.
-`test/argon2_loader.test.ts` runs the bundle in a `process`-less context with
-`fetch` disabled, so a regression (the `BufferSource argument is empty` crash)
-fails CI instead of the user's browser.
+The vault KDF (Argon2d) is **pure TypeScript**: `@noble/hashes`, the library
+already used for SHA-2, HMAC and HKDF — no WebAssembly, no native module, no
+extra dependency. `test/interop.test.ts` opens a vault produced by the Dart core
+(`core/tool/gen_test_vault.dart`), which is what pins byte-compatibility with
+`pointycastle`; the derived keys are compared on every run.
 
-> Setting `self.Module.wasmBinary` does **not** work: `initWasm()` replaces
-> `self.Module` with a fresh object built from `loadWasmBinary()`.
+History: this used to be `argon2-browser` (WASM, last release 2020). Making it
+work inside MV3 cost three patches — a base64-embedded binary
+(`src/argon2-wasm-b64.ts`, 33.7 KB regenerated on every build), an esbuild
+plugin to stub its Node branch (`require('fs')`, `require('path')`,
+`require('*.wasm')`) and `'wasm-unsafe-eval'` in the CSP. All three are gone.
+Price, measured on the real vault parameters (128 MiB, t = 2, p = 1, 32-byte
+output): **860 ms in JS against 405 ms in WASM (×2.1)** — once per unlock, on a
+KDF that is deliberately slow anyway.
 
-### CSP: WebAssembly must be allowed explicitly
-
-Embedding the bytes is not enough. In MV3 the default policy is
-`script-src 'self'`, which also blocks the `WebAssembly.instantiate()` **call**
-(`CompileError: … violates the following Content Security policy directive …
-"script-src 'self'"`). The manifest therefore declares:
+### CSP: no eval at all
 
 ```json
 "content_security_policy": {
-  "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  "extension_pages": "script-src 'self'; object-src 'self'"
 }
 ```
 
-- `'wasm-unsafe-eval'` is the **narrow** permission (WebAssembly only);
-  `'unsafe-eval'` is not permitted in MV3 and would get the extension rejected.
-- MV3 only accepts `'none'`, `'self'` and `'wasm-unsafe-eval'` as script
-  sources; `object-src` is required by Chrome.
-- The same policy covers the popup and the service worker.
+- nothing compiles WebAssembly any more, so `'wasm-unsafe-eval'` is not needed;
+- `'unsafe-eval'` is not permitted in MV3 and would get the extension rejected;
+- `object-src` is required by Chrome; the same policy covers the popup and the
+  service worker.
 
-`test/manifest_csp.test.ts` guards it: drop the key, or put `'unsafe-eval'` in
-`script-src`, and the test fails.
+`test/manifest_csp.test.ts` guards it: any widening (`'unsafe-eval'`,
+`'unsafe-inline'`, `'wasm-unsafe-eval'`) fails the test.

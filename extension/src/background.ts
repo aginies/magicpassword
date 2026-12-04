@@ -43,9 +43,9 @@ import { matchesUrl } from './url_match.js';
 import browser from './browser.js';
 import type { Runtime } from 'webextension-polyfill';
 
-// NB : le WASM d'argon2-browser est embarqué en base64 dans le bundle et servi
-// au module via le hook `self.loadArgon2WasmBinary` (`crypto/argon2.ts`) : le
-// service worker ne peut pas compter sur le fetch relatif interne du module.
+// NB : le KDF (Argon2d) est en TypeScript pur (`crypto/argon2.ts`,
+// `@noble/hashes`) — aucun WASM à charger, donc rien à bloquer en CSP et aucune
+// dépendance au `fetch` interne d'un module compilé.
 
 /** Durée d'inactivité avant verrouillage automatique (défaut, en minutes). */
 const DEFAULT_AUTO_LOCK_MIN = 5;

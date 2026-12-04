@@ -1,17 +1,16 @@
 /**
- * Manifest CSP test: opening the vault goes through Argon2 in WebAssembly, and
- * MV3 blocks `WebAssembly.instantiate()` as long as the extension pages CSP
- * does not allow `'wasm-unsafe-eval'`.
+ * Manifest CSP test: the MV3 policy must stay as narrow as possible.
  *
- * Symptom without that directive:
- *   CompileError: WebAssembly.instantiate(): Compiling or instantiating
- *   WebAssembly module violates the following Content Security policy
- *   directive ... "script-src 'self'"
+ * The vault KDF (Argon2d) used to run through WebAssembly, which forced
+ * `'wasm-unsafe-eval'` into the extension pages CSP. It is now pure TypeScript
+ * (`@noble/hashes`, see `src/crypto/argon2.ts`), so the policy no longer needs
+ * to allow WebAssembly compilation at all: any extension page that starts
+ * compiling WASM is a regression, not a feature.
  *
  * This test therefore checks that `content_security_policy.extension_pages`
- * (the MV3 key) is present, allows `'self'` + `'wasm-unsafe-eval'`, stays
- * within the value set accepted by browsers (`'none'`, `'self'`,
- * `'wasm-unsafe-eval'` only in MV3) and does not forget `object-src`.
+ * (the MV3 key) is present, allows only `'self'`, refuses `'wasm-unsafe-eval'`
+ * (and `'unsafe-eval'`, which would get the manifest rejected anyway) and does
+ * not forget `object-src`.
  *
  * Usage: npx tsx test/manifest_csp.test.ts
  */
@@ -43,7 +42,7 @@ function extensionPagesCsp(manifest: Manifest): string | undefined {
 }
 
 /**
- * Extracts the sources of a CSP directive (`script-src 'self' 'wasm-…'`).
+ * Extracts the sources of a CSP directive (`script-src 'self'`).
  * Returns `null` when the directive is missing.
  */
 function directiveSources(csp: string, directive: string): string[] | null {
@@ -69,37 +68,30 @@ function main(): void {
 
   const csp = extensionPagesCsp(manifest);
   if (!csp) {
-    fail(
-      'content_security_policy.extension_pages missing → WebAssembly.instantiate() will be blocked (Argon2 broken)',
-    );
+    fail('content_security_policy.extension_pages missing (MV3 key)');
     console.error(`\n${failures} failure(s)`);
     process.exit(1);
   }
   ok('content_security_policy.extension_pages present');
 
-  // `script-src` (or `default-src` as a fallback) must allow 'self' + 'wasm-unsafe-eval'.
   const scriptSrc = directiveSources(csp, 'script-src');
   if (!scriptSrc) {
     fail('script-src directive missing from the CSP');
   } else {
-    for (const needed of ["'self'", "'wasm-unsafe-eval'"]) {
-      if (scriptSrc.some((s) => s.toLowerCase() === needed)) {
-        ok(`script-src allows ${needed}`);
-      } else {
-        fail(`script-src does not allow ${needed} (CSP: ${csp})`);
-      }
+    if (scriptSrc.some((s) => s.toLowerCase() === "'self'")) {
+      ok("script-src allows 'self'");
+    } else {
+      fail(`script-src does not allow 'self' (CSP: ${csp})`);
     }
 
-    // MV3: only 'none', 'self' and 'wasm-unsafe-eval' are accepted for script
-    // sources; 'unsafe-eval' would make the manifest be rejected.
-    const allowed = new Set(["'none'", "'self'", "'wasm-unsafe-eval'"]);
-    const rejected = scriptSrc.filter(
-      (s) => s.startsWith("'") && !allowed.has(s.toLowerCase()),
-    );
-    if (rejected.length > 0) {
-      fail(`sources forbidden in MV3 within script-src: ${rejected.join(' ')}`);
+    // Everything that widens the policy back up. `'wasm-unsafe-eval'` in
+    // particular: nothing compiles WebAssembly any more.
+    const forbidden = ["'wasm-unsafe-eval'", "'unsafe-eval'", "'unsafe-inline'"];
+    const found = scriptSrc.filter((s) => forbidden.includes(s.toLowerCase()));
+    if (found.length === 0) {
+      ok('script-src allows no eval: no wasm-unsafe-eval, no unsafe-eval');
     } else {
-      ok('script-src only uses sources allowed in MV3');
+      fail(`script-src must not allow ${found.join(' ')} (CSP: ${csp})`);
     }
   }
 
@@ -115,7 +107,7 @@ function main(): void {
     console.error(`\n${failures} failure(s)`);
     process.exit(1);
   }
-  console.log('  → CSP compatible with Argon2/WASM');
+  console.log('  → CSP minimal: no WebAssembly compilation allowed');
 }
 
 main();

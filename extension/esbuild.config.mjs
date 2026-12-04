@@ -17,7 +17,6 @@ import * as esbuild from 'esbuild';
 import { cpSync, mkdirSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { argon2BrowserStubPlugin } from './scripts/esbuild-shared.mjs';
 import { filterManifestForBrowser } from './scripts/manifest-filter.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -66,7 +65,6 @@ const options = {
   sourcemap: !watch && !process.env.PROD,
   minify: !watch,
   logLevel: 'info',
-  plugins: [argon2BrowserStubPlugin],
 };
 
 async function copyStatic() {
@@ -94,38 +92,14 @@ async function copyStatic() {
   }
 }
 
-/**
- * Génère `src/argon2-wasm-b64.ts` : le WASM d'argon2-browser en base64.
- *
- * Le module argon2-browser charge son binaire par défaut via `fetch` sur un
- * chemin relatif (`node_modules/argon2-browser/dist/argon2.wasm`) — vide dans
- * une extension → `BufferSource argument is empty`. On embarque donc le binaire
- * dans le bundle : `crypto/argon2.ts` le décode et le sert au hook
- * `self.loadArgon2WasmBinary` AVANT l'import dynamique → aucun fetch.
- * Le fichier est régénéré à chaque build (non versionné).
- */
-function generateWasmB64() {
-  const wasmPath = join('node_modules/argon2-browser/dist/argon2.wasm');
-  const b64 = readFileSync(wasmPath).toString('base64');
-  const out = join('src', 'argon2-wasm-b64.ts');
-  writeFileSync(
-    out,
-    `// GÉNÉRÉ par esbuild.config.mjs — ne pas éditer (régénéré à chaque build).\n` +
-      `// Binaire argon2.wasm (argon2-browser) en base64, embarqué dans le bundle.\n` +
-      `export const argon2WasmB64 = ${JSON.stringify(b64)};\n`,
-  );
-}
-
 if (watch) {
   rmSync(outDir, { recursive: true, force: true });
-  generateWasmB64();
   await copyStatic();
   const ctx = await esbuild.context(options);
   await ctx.watch();
   console.log(`watch mode (${browser}) — rebuild automatique dans ${outDir}/…`);
 } else {
   rmSync(outDir, { recursive: true, force: true });
-  generateWasmB64();
   await esbuild.build(options);
   await copyStatic();
   console.log(`✓ build terminé → ${outDir}/ (${browser})`);

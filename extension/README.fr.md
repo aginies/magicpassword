@@ -66,7 +66,7 @@ Firefox **≥ 142** requis (`browser_specific_settings.gecko.strict_min_version`
 ### Chaîne crypto (identique à l'app Flutter — voir `core/`)
 
 ```
-mot de passe → SHA-256² → Argon2d (WASM) → clé KDF
+mot de passe → SHA-256² → Argon2d (TypeScript) → clé KDF
    ├─ vérification : clé publique KEM dérivée == clé stockée
    └─ KEM hybride (ML-KEM-768 + X25519) → session key
         └─ AES-256-GCM → KDBX4 interne → (parser) entrées
@@ -316,8 +316,7 @@ dist-artifacts/magicpassword-<ver>-extension-source.tar.gz
 `dist/`, `dist-artifacts/` ou `.git/` (revérifié après la copie, qui se fait dans
 un dossier temporaire : l'arbre de travail n'est jamais modifié). `SOURCE.txt`
 rappelle la recette de reconstruction (`npm ci && npm run build:chrome`) et la
-version de Node. `icons/` et `src/argon2-wasm-b64.ts` sont des *entrées* du
-build, donc inclus.
+version de Node. `icons/` sont des *entrées* du build, donc inclus.
 
 ## Charger l'extension (mode développeur)
 
@@ -385,38 +384,33 @@ build, donc inclus.
 
 ## Notes de build
 
-`argon2-browser` (WASM) est bundlé avec esbuild. Son point d'entrée référence
-des builtins Node (`path`, `fs`) et le fichier `.wasm` — du code mort côté
-navigateur, stubé via un plugin esbuild (`scripts/esbuild-shared.mjs`, partagé
-avec le test). Le binaire WASM lui-même est **embarqué dans le bundle** en
-base64 (`src/argon2-wasm-b64.ts`, régénéré à chaque build) et fourni au module
-par son hook `self.loadArgon2WasmBinary()` — aucun fetch, aucune URL à
-résoudre. `test/argon2_loader.test.ts` exécute le bundle dans
-un contexte sans `process` et avec `fetch` interdit : une régression (le crash
-`BufferSource argument is empty`) casse la CI plutôt que le navigateur de
-l'utilisateur.
+Le KDF du coffre (Argon2d) est en **TypeScript pur** : `@noble/hashes`, la
+bibliothèque déjà utilisée pour SHA-2, HMAC et HKDF — pas de WebAssembly, pas de
+module natif, aucune dépendance de plus. `test/interop.test.ts` ouvre un coffre
+produit par le cœur Dart (`core/tool/gen_test_vault.dart`) : c'est ce test qui
+verrouille la compatibilité octet pour octet avec `pointycastle`, à chaque run.
 
-> Poser `self.Module.wasmBinary` NE fonctionne PAS : `initWasm()` remplace
-> `self.Module` par un objet neuf bâti sur `loadWasmBinary()`.
+Historique : c'était `argon2-browser` (WASM, dernière version en 2020). Le faire
+tourner sous MV3 coûtait trois rustines — un binaire embarqué en base64
+(`src/argon2-wasm-b64.ts`, 33,7 Ko régénérés à chaque build), un plugin esbuild
+pour neutraliser sa branche Node (`require('fs')`, `require('path')`,
+`require('*.wasm')`) et `'wasm-unsafe-eval'` dans la CSP. Les trois ont disparu.
+Le prix, mesuré sur les paramètres réels du coffre (128 Mio, t = 2, p = 1,
+sortie 32 o) : **860 ms en JS contre 405 ms en WASM (×2,1)** — une fois par
+déverrouillage, pour un KDF volontairement lent de toute façon.
 
-### CSP : WebAssembly doit être autorisé explicitement
-
-Embarquer les octets ne suffit pas. En MV3 la politique par défaut est
-`script-src 'self'`, qui bloque aussi l'**appel** à
-`WebAssembly.instantiate()` (`CompileError: … violates the following Content
-Security policy directive … "script-src 'self'"`). Le manifeste déclare donc :
+### CSP : aucun eval du tout
 
 ```json
 "content_security_policy": {
-  "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  "extension_pages": "script-src 'self'; object-src 'self'"
 }
 ```
 
-- `'wasm-unsafe-eval'` est la permission **étroite** (WebAssembly seulement) ;
-  `'unsafe-eval'` est refusé en MV3 et ferait rejeter l'extension.
-- En MV3 les sources de script admises sont uniquement `'none'`, `'self'` et
-  `'wasm-unsafe-eval'` ; `object-src` est exigé par Chrome.
-- La même politique couvre le popup et le service worker.
+- plus rien ne compile de WebAssembly, donc `'wasm-unsafe-eval'` est inutile ;
+- `'unsafe-eval'` est refusé en MV3 et ferait rejeter l'extension ;
+- `object-src` est exigé par Chrome ; la même politique couvre le popup et le
+  service worker.
 
-`test/manifest_csp.test.ts` verrouille tout ça : retirez la clé ou mettez
-`'unsafe-eval'` dans `script-src`, le test échoue.
+`test/manifest_csp.test.ts` verrouille tout ça : tout élargissement
+(`'unsafe-eval'`, `'unsafe-inline'`, `'wasm-unsafe-eval'`) fait échouer le test.

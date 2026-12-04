@@ -13,8 +13,6 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-// Node setup for argon2-browser (must be imported before vault_open).
-import './argon2-setup.js';
 import { openEnvelope } from '../src/crypto/vault_open.js';
 import { parseKdbx } from '../src/kdbx/parser.js';
 

@@ -85,12 +85,11 @@ try {
     'SOURCE.txt',
     'src/background.ts',
     'src/popup.ts',
-    'scripts/esbuild-shared.mjs',
     'scripts/source-tarball.mjs',
     '_locales/en/messages.json',
     '_locales/fr/messages.json',
     'icons/icon-48.png',
-    'test/argon2_loader.test.ts',
+    'test/interop.test.ts',
     'test/fixture.mpvault',
   ].map((p) => `magicpassword-${version}/${p}`);
 
