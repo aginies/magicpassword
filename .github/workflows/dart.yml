@@ -14,9 +14,10 @@ name: Dart CI
 #
 # Sur un tag `vX.Y.Z` (`git tag v0.6.0 && git push origin v0.6.0`), les mêmes
 # jobs construisent **en plus** les artefacts de publication et le job `release`
-# crée la Release GitHub et y attache tout (linux, windows, apk, aab,
-# serveur, extension Chrome/Firefox, SHA256SUMS). Un tag contenant `-`
-# (v0.6.0-rc1) est publié en pré-release.
+# crée la Release GitHub et y attache tout (linux, windows, apk,
+# serveur, extension Chrome/Firefox, SHA256SUMS). L'APK seul est construit :
+# l'AAB (Play Store) n'a pas sa place dans une Release GitHub. Un tag
+# contenant `-` (v0.6.0-rc1) est publié en pré-release.
 on:
   push:
   pull_request:
@@ -180,7 +181,7 @@ jobs:
       # mis en cache ce qu'il a téléchargé. (Le retry interne de Flutter
       # n'attend que 100 ms, trop court pour que la limite se lève.)
       # Signature de release. Les quatre secrets sont facultatifs : un fork n'y
-      # a pas accès et produit alors un APK/AAB **non signé** (jamais signé avec
+      # a pas accès et produit alors un APK **non signé** (jamais signé avec
       # la clé debug : son mot de passe est public, donc un artefact ainsi signé
       # n'authentifie aucun émetteur et casse la mise à jour applicative).
       # Sur un tag, l'absence de keystore est une erreur : ce qui est publié doit
@@ -199,7 +200,7 @@ jobs:
               echo "::error::Publication sans signature : renseigner ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS et ANDROID_KEY_PASSWORD." >&2
               exit 1
             fi
-            echo "::notice::Pas de keystore release : APK/AAB non signés (attendu hors tag)."
+            echo "::notice::Pas de keystore release : APK non signé (attendu hors tag)."
             exit 0
           fi
           printf '%s' "${ANDROID_KEYSTORE_BASE64}" | base64 -d > release.keystore
@@ -229,7 +230,6 @@ jobs:
             done
           }
           retry flutter build apk --release
-          retry flutter build appbundle --release
 
       # ── Artefacts de publication ────────────────────
       # Seulement sur un tag : le job `release` les télécharge tous et les
@@ -250,20 +250,14 @@ jobs:
           set -eu
           apk=$(ls build/app/outputs/flutter-apk/app-release.apk \
                    build/app/outputs/apk/release/app-release.apk 2>/dev/null | head -1)
-          aab=build/app/outputs/bundle/release/app-release.aab
-          test -f "$apk" && test -f "$aab"
+          test -f "$apk"
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           apksigner=$(ls "$sdk"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
           if [ -z "$apksigner" ] || ! "$apksigner" verify --print-certs "$apk"; then
             echo "::error::APK release non signé (secrets de signature absents ?)" >&2
             exit 1
           fi
-          unzip -l "$aab" | grep -qE 'META-INF/[^/]+\.(RSA|EC|DSA)' || {
-            echo "::error::AAB release non signé (secrets de signature absents ?)" >&2
-            exit 1
-          }
           cp "$apk" "${RUNNER_TEMP}/magicpassword-${GITHUB_REF_NAME}.apk"
-          cp "$aab" "${RUNNER_TEMP}/magicpassword-${GITHUB_REF_NAME}.aab"
 
       - uses: actions/upload-artifact@v4
         if: startsWith(github.ref, 'refs/tags/')
@@ -273,7 +267,6 @@ jobs:
           path: |
             ${{ runner.temp }}/magicpassword-*.tar.gz
             ${{ runner.temp }}/magicpassword-*.apk
-            ${{ runner.temp }}/magicpassword-*.aab
 
   # Même application, compilée avec la chaîne native Windows (MSVC). Sans ce
   # job, `app/windows/` n'était jamais construit : une API absente de Windows
