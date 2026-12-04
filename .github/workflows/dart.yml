@@ -73,6 +73,35 @@ jobs:
         working-directory: core
         run: dart test
 
+  bench:
+    # Mesure indicative : publie `open()` / `save()` / `search()` sur un coffre
+    # synthétique. Volontairement NON bloquant — un runner partagé n'est pas un
+    # banc de mesure fiable — mais le chiffre est dans le journal de chaque push :
+    # une régression d'un ordre de grandeur se voit sans instrumenter l'app.
+    name: core — mesure (indicatif, non bloquant)
+    runs-on: ubuntu-latest
+    needs: [core]
+    continue-on-error: true
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+
+      - name: Resolve dependencies (core/kdbx)
+        working-directory: core/kdbx
+        run: dart pub get
+
+      - name: Resolve dependencies (core)
+        working-directory: core
+        run: dart pub get
+
+      - name: Bench (2000 entrées, KDF de production)
+        working-directory: core
+        run: dart run tool/bench_vault.dart 2000
+
   kdbx-fork:
     name: core/kdbx (fork) — analyze + test
     runs-on: ubuntu-latest
