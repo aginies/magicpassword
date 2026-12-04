@@ -35,9 +35,6 @@ class ImportPlanItem {
   /// Entrée du coffre en conflit (ou en doublon), `null` pour un ajout.
   final Entry? existing;
 
-  /// Vrai si la ligne peut être écrite telle quelle sans arbitrage.
-  bool get isSafe => action == ImportAction.add;
-
   @override
   String toString() => 'ImportPlanItem(${action.name}, ${entry.title})';
 }

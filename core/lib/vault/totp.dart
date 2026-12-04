@@ -289,6 +289,4 @@ class OtpAuth {
     return period - (unix % period);
   }
 
-  /// Secondes restantes avant le prochain code (maintenant).
-  int remainingSeconds() => remainingSecondsAt(DateTime.now());
 }

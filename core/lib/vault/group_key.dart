@@ -35,9 +35,6 @@ class GroupKeyCode {
   /// Longueur de la clé de groupe (32 octets = AES-256).
   static const int keyLength = 32;
 
-  /// Version du format de code.
-  static const int formatVersion = 1;
-
   static const List<int> _magic = [0x4D, 0x50, 0x47, 0x31]; // 'MPG1'
   static const int _headerLen = 4 + 4 + 1; // magic + group_id + key_version
   static const int _crcLen = 2;
