@@ -1,9 +1,11 @@
+import 'package:flutter/services.dart' show KeyDownEvent, KeyRepeatEvent;
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'l10n/app_localizations.dart';
 import 'l10n/delegates.dart';
 import 'lock/auto_lock.dart';
+import 'lock/user_activity.dart';
 import 'platform/secure_clipboard.dart';
 import 'state/group_controller.dart';
 import 'state/settings.dart';
@@ -207,6 +209,15 @@ class _UnlockedShellState extends State<UnlockedShell> {
 }
 
 /// Widget qui redémarre la minuterie d'auto-lock à chaque interaction.
+///
+/// Deux sources d'activité, car aucune ne suffit seule :
+///  - les `PointerEvent` du sous-arbre (appuis, glissements, défilements) ;
+///  - les touches : `KeyEvent` d'un clavier physique — ils remontent la chaîne
+///    de focus, un `Listener` ne les voit pas ; ils sont donc captés par le
+///    `Focus` racine de ce widget ;
+///  - la frappe au clavier tactile (Android/iOS), qui ne produit ni l'un ni
+///    l'autre : les champs de saisie signalent leurs modifications par
+///    [UserActivity.ping] (voir `lib/lock/user_activity.dart`).
 class _AutoLockTicker extends StatefulWidget {
   const _AutoLockTicker({
     required this.timeout,
@@ -231,6 +242,7 @@ class _AutoLockTickerState extends State<_AutoLockTicker> {
   @override
   void initState() {
     super.initState();
+    UserActivity.beats.addListener(_onActivity);
     _rebuildTimer();
   }
 
@@ -250,8 +262,8 @@ class _AutoLockTickerState extends State<_AutoLockTicker> {
     _autoLock.reset();
   }
 
-  /// Toute interaction pointeur (clic, glisser, défilement, survol) redémarre
-  /// la minuterie : le timer ne « court » que pendant l'inactivité réelle.
+  /// Toute interaction (pointeur, touche physique, frappe) redémarre la
+  /// minuterie : le timer ne « court » que pendant l'inactivité réelle.
   /// Throttlé à 1 reset/s pour ne pas recréer le Timer à chaque mouvement de
   /// souris (le timeout est en minutes, bien plus grand que la fenêtre).
   void _onActivity() {
@@ -263,18 +275,32 @@ class _AutoLockTickerState extends State<_AutoLockTicker> {
 
   @override
   void dispose() {
+    UserActivity.beats.removeListener(_onActivity);
     _autoLock.cancel();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Listener(
-      behavior: HitTestBehavior.translucent,
-      onPointerDown: (_) => _onActivity(),
-      onPointerMove: (_) => _onActivity(),
-      onPointerUp: (_) => _onActivity(),
-      child: widget.child,
+    // Clavier physique : les `KeyEvent` partent du nœud focalisé et remontent
+    // la chaîne de focus, donc ce nœud ancêtre les reçoit. `canRequestFocus:
+    // false` + `skipTraversal` : il ne prend jamais le focus et ne perturbe pas
+    // la navigation au clavier. `ignored` laisse l'événement suivre son chemin
+    // (champ de saisie, raccourcis).
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onKeyEvent: (node, event) {
+        if (event is KeyDownEvent || event is KeyRepeatEvent) _onActivity();
+        return KeyEventResult.ignored;
+      },
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (_) => _onActivity(),
+        onPointerMove: (_) => _onActivity(),
+        onPointerUp: (_) => _onActivity(),
+        child: widget.child,
+      ),
     );
   }
 }

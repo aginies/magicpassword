@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../l10n/app_localizations.dart';
+import '../../lock/user_activity.dart';
 import '../../platform/biometric_backend.dart';
 import '../../platform/biometric_factory.dart';
 import '../../sync/sync_client.dart';
@@ -241,6 +242,7 @@ class _SyncReconnectDialogState extends State<_SyncReconnectDialog> {
             ),
             const SizedBox(height: 12),
             TextField(
+              onChanged: (_) => UserActivity.ping(),
               controller: _pwCtrl,
               decoration: InputDecoration(labelText: l10n.syncPassword),
               obscureText: true,

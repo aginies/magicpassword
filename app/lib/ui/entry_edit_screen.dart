@@ -3,6 +3,7 @@ import 'package:magicpassword_core/magicpassword_core.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/app_localizations.dart';
+import '../lock/user_activity.dart';
 import '../state/vault_controller.dart';
 import 'widgets/entry_type_filter.dart';
 import 'widgets/section_title.dart';
@@ -179,7 +180,10 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
               ),
               validator: (v) =>
                   (v == null || v.trim().isEmpty) ? l10n.required : null,
-              onChanged: (v) => _draft[EntryField.title] = v,
+              onChanged: (v) {
+                UserActivity.ping();
+                _draft[EntryField.title] = v;
+              },
             ),
             const SizedBox(height: 12),
 
@@ -203,7 +207,10 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
                   labelText: l10n.urlField,
                   prefixIcon: const Icon(Icons.language),
                 ),
-                onChanged: (v) => _draft[EntryField.url] = v,
+                onChanged: (v) {
+                  UserActivity.ping();
+                  _draft[EntryField.url] = v;
+                },
               ),
               const SizedBox(height: 12),
               TextFormField(
@@ -212,7 +219,10 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
                   labelText: l10n.usernameField,
                   prefixIcon: const Icon(Icons.person),
                 ),
-                onChanged: (v) => _draft[EntryField.username] = v,
+                onChanged: (v) {
+                  UserActivity.ping();
+                  _draft[EntryField.username] = v;
+                },
               ),
               const SizedBox(height: 12),
               // Mot de passe + générateur + mètre
@@ -303,7 +313,10 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
                   return l10n.totpUriInvalid;
                 }
               },
-              onChanged: (v) => _draft[EntryField.otpAuth] = v,
+              onChanged: (v) {
+                UserActivity.ping();
+                _draft[EntryField.otpAuth] = v;
+              },
             ),
 
             // Champs personnalisés
@@ -331,7 +344,10 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
                 labelText: l10n.tagsField,
                 prefixIcon: const Icon(Icons.local_offer_outlined),
               ),
-              onChanged: (v) => _draft[EntryField.tags] = v,
+              onChanged: (v) {
+                UserActivity.ping();
+                _draft[EntryField.tags] = v;
+              },
             ),
             const SizedBox(height: 12),
 
@@ -343,7 +359,10 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
                 labelText: l10n.notesField,
                 prefixIcon: const Icon(Icons.notes),
               ),
-              onChanged: (v) => _draft[EntryField.notes] = v,
+              onChanged: (v) {
+                UserActivity.ping();
+                _draft[EntryField.notes] = v;
+              },
             ),
             const SizedBox(height: 24),
 
@@ -376,7 +395,10 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
     return TextFormField(
       initialValue: _draft[field],
       decoration: InputDecoration(labelText: label),
-      onChanged: (v) => _draft[field] = v,
+      onChanged: (v) {
+        UserActivity.ping();
+        _draft[field] = v;
+      },
     );
   }
 
@@ -416,7 +438,10 @@ class _CustomFieldRow extends StatelessWidget {
           child: TextFormField(
             initialValue: field.key,
             decoration: InputDecoration(labelText: l10n.fieldName),
-            onChanged: (v) => onChanged(v, field.value),
+            onChanged: (v) {
+              UserActivity.ping();
+              onChanged(v, field.value);
+            },
           ),
         ),
         const SizedBox(width: 8),
@@ -425,7 +450,10 @@ class _CustomFieldRow extends StatelessWidget {
           child: TextFormField(
             initialValue: field.value,
             decoration: InputDecoration(labelText: l10n.fieldValue),
-            onChanged: (v) => onChanged(field.key, v),
+            onChanged: (v) {
+              UserActivity.ping();
+              onChanged(field.key, v);
+            },
           ),
         ),
         IconButton(icon: const Icon(Icons.delete_outline), onPressed: onRemove),
@@ -491,7 +519,10 @@ class _PasswordField extends StatelessWidget {
                       labelText: l10n.passwordField,
                       prefixIcon: const Icon(Icons.vpn_key),
                     ),
-                    onChanged: onChanged,
+                    onChanged: (v) {
+                      UserActivity.ping();
+                      onChanged(v);
+                    },
                   ),
                 ),
                 IconButton(
@@ -620,7 +651,10 @@ class _SecretFieldState extends State<_SecretField> {
           onPressed: () => setState(() => _show = !_show),
         ),
       ),
-      onChanged: widget.onChanged,
+      onChanged: (v) {
+        UserActivity.ping();
+        widget.onChanged(v);
+      },
     );
   }
 }

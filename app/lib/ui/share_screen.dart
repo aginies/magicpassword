@@ -6,6 +6,7 @@ import 'package:magicpassword_core/magicpassword_core.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../l10n/app_localizations.dart';
+import '../lock/user_activity.dart';
 import '../platform/camera.dart';
 import '../platform/secure_clipboard.dart';
 import 'widgets/qr_scanner_screen.dart';
@@ -418,6 +419,7 @@ class _ScanOrPasteState extends State<_ScanOrPaste> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   TextField(
+                    onChanged: (_) => UserActivity.ping(),
                     controller: widget.pasteCtrl,
                     decoration: InputDecoration(
                       hintText: widget.pasteHint,

@@ -3,6 +3,7 @@ import 'package:magicpassword_core/magicpassword_core.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/app_localizations.dart';
+import '../lock/user_activity.dart';
 import '../state/group_controller.dart';
 import '../sync/group_client.dart';
 import 'entry_detail_screen.dart';
@@ -392,7 +393,10 @@ class _EmailDialogState extends State<_EmailDialog> {
             autofocus: true,
             keyboardType: TextInputType.emailAddress,
             decoration: InputDecoration(labelText: l10n.groupEmailLabel),
-            onChanged: (_) => setState(() {}),
+            onChanged: (_) {
+              UserActivity.ping();
+              setState(() {});
+            },
             onSubmitted: (_) {
               if (email.isNotEmpty) Navigator.pop(context, email);
             },

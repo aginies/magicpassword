@@ -3,6 +3,7 @@ import 'package:magicpassword_core/magicpassword_core.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/app_localizations.dart';
+import '../lock/user_activity.dart';
 import '../platform/camera.dart';
 import '../platform/secure_clipboard.dart';
 import '../state/group_controller.dart';
@@ -379,7 +380,10 @@ class _VaultScreenState extends State<VaultScreen> {
                               },
                             ),
                         ],
-                        onChanged: (v) => vault.setSearchQuery(v),
+                        onChanged: (v) {
+                          UserActivity.ping();
+                          vault.setSearchQuery(v);
+                        },
                       ),
                     ),
                     const SizedBox(width: 8),
