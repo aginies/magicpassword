@@ -6,6 +6,21 @@ Serveur REST simple (Dart, `shelf`) sur **SQLite** (`sqlite3`). Il ne stocke
 que le coffre **chiffré** (E2E) : ni mot de passe maître, ni contenu en clair,
 ni clé de déchiffrement. Le blob est le coffre déjà encapsulé PQC côté client.
 
+## Mots de passe de compte
+
+Le mot de passe **de compte** (authentification REST) est distinct du mot de
+passe maître du coffre, qui n'est jamais transmis (chiffrement de bout en bout).
+Il est stocké salé (16 o) et haché en **Argon2id** (RFC 9106) : 64 MiB,
+3 itérations, 1 lane, 32 o de sortie ; les calculs sont sérialisés par un
+sémaphore (64 Mo de RAM par calcul).
+
+Les comptes créés avec l'ancienne variante **Argon2d** restent valables : la
+vérification tente Argon2id puis Argon2d, et un hash Argon2d est réhaché en
+Argon2id à la première connexion réussie (tracé dans le journal d'audit :
+« upgraded password hash to Argon2id »). Les hachés de compte ne sont **pas**
+dans le coffre : changer le mot de passe maître ne les touche pas, et
+inversement.
+
 ## Démarrer
 
 ```sh
@@ -21,16 +36,41 @@ Options (lignes de commande, surchargent les variables d'environnement) :
 | `--port N`     | `PORT`       | `8888`                    | port d'écoute |
 | `--stale-days N` | `STALE_DAYS` | `360`                   | purger les comptes inactifs depuis plus de N jours (`0` désactive) |
 | `--registration-token T` | `REGISTRATION_TOKEN` | *(vide)* | si défini, `POST /api/register` exige ce jeton ; sinon inscription ouverte |
+| `--trust-proxy` | `TRUST_PROXY` (`1`/`true`/`yes`/`on`) | désactivé | lit `X-Forwarded-For` pour l'IP cliente (rate limiting) ; **uniquement** derrière un reverse proxy maîtrisé |
 
 `-h` / `--help` affiche l'aide. Si la base ne peut pas être ouverte
 (répertoire absent ou non accessible en écriture), le serveur s'arrête avec
 une erreur lisible plutôt qu'une trace de pile.
 
-Limites anti-abus : body limité à 50 Mo, longueurs de champ plafonnées
-(email 254 / mot de passe 256 caractères), au plus 5 sessions vivantes par
-utilisateur. Pour un serveur exposé sur internet, définir un jeton
-d'inscription et ajouter un rate limiting par IP au reverse proxy TLS sur
-`/api/login` et `/api/register`.
+Limites anti-abus : body limité à 50 Mo sur les endpoints de contrôle, à
+24 Mo sur `PUT /api/vault` et à 12 Mo sur `PUT /api/groups/:id/vault` (le blob
+y voyage en base64), blob du coffre plafonné à 16 Mio et blob de groupe à
+8 Mio une fois décodés ; longueurs de champ plafonnées (email 254 / mot de
+passe 256 caractères) ; au plus 5 sessions vivantes par utilisateur. Pour un
+serveur exposé sur internet, définir un jeton d'inscription et ajouter un rate
+limiting par IP au reverse proxy TLS sur `/api/login` et `/api/register`.
+
+Derrière un proxy, l'IP cliente utilisée pour le rate limiting est celle de la
+connexion TCP tant que `--trust-proxy` (ou `TRUST_PROXY=1`) n'est pas activé. Ne
+pas l'activer sur un serveur joignable directement : `X-Forwarded-For` est écrit
+par le client, qui choisirait alors sa propre clé de rate limit (inscriptions et
+tentatives de login illimitées). Une fois activé, c'est la **dernière** entrée de
+l'en-tête qui est retenue — celle que le proxy ajoute
+(`$proxy_add_x_forwarded_for`), les précédentes étant fournies par le client.
+
+Les jetons de session sont stockés sous forme d'empreinte (`sessions.token_hash`
+= `sha256(jeton)`), jamais en clair : un dump de la base ou une sauvegarde volée
+ne donne aucune session utilisable. Une base existante est migrée
+automatiquement au démarrage (les sessions vivantes restent valides).
+
+Durabilité : la base SQLite tourne en mode WAL avec `synchronous = NORMAL`
+(un fsync par point de contrôle au lieu d'un par transaction) et
+`busy_timeout = 5000`. Un crash du processus ou de la machine ne perd rien ;
+seule une coupure d'alimentation peut emporter les dernières transactions, et
+le client renvoie alors son état complet à la version suivante. Le suivi
+d'activité (`users.last_access_at`, utilisé par la purge des comptes
+orphelins) n'est écrit qu'une fois par heure et par utilisateur, pas à chaque
+requête authentifiée.
 
 > **Production** : le serveur n'écoute que du HTTP en clair. Le placer derrière
 > un reverse proxy **TLS** (Caddy, nginx, …). Le chiffrement du canal est assuré
@@ -57,16 +97,51 @@ Toutes les réponses sont JSON. L'auth utilise `Authorization: Bearer <token>`.
 | POST | `/api/register` | `{email, password}` | `{token}` (409 si email pris) |
 | POST | `/api/login`    | `{email, password}` | `{token}` (401 si mauvais) |
 | GET  | `/api/vault`    | — (auth) | `{blob, version, timestamp, checksum}` (404 si vide) |
-| PUT  | `/api/vault`    | `{blob, version, timestamp, checksum}` (auth) | `{stored:true,…}` ou 409 + coffre courant |
+| PUT  | `/api/vault`    | `{blob, version[, timestamp], checksum}` (auth) | `{stored:true, version, timestamp, checksum}` |
 | DELETE | `/api/account` | — (auth) | 204 |
+| DELETE | `/api/session` | — (auth) | `{revoked:true}` (401 sans jeton valide) |
 
-`blob` est en base64. `timestamp` est en millisecondes.
+`blob` est en base64. `timestamp` est en millisecondes. Les mots de passe font
+au moins 8 caractères à la **création** (inscription, changement) ; le login
+n'est pas borné par le bas, les comptes créés avant la règle restent utilisables.
+
+### Groupes de partage
+
+Un groupe est un second blob KDBX *partagé*, avec sa propre version et un
+`key_version`. Le serveur stocke et arbitre ; la clé du groupe (`K_g`, code
+MPG1) s'échange hors ligne (QR code), le contenu du groupe reste donc
+illisible pour le serveur.
+
+| Méthode | Chemin | Corps | Réponse |
+|---|---|---|---|
+| GET | `/api/groups` | — | `[{id, name, key_version, role}]` |
+| POST | `/api/groups` | `{name}` | `{id}` (201 ; l'appelant devient `owner`) |
+| GET | `/api/groups/{id}` | — | `{id, name, key_version, role, members:[{user_id, email, role}]}` |
+| POST | `/api/groups/{id}/members` | `{email}` | 204 (propriétaire seulement, sinon 403) |
+| DELETE | `/api/groups/{id}/members/{userId}` | — | 204 ; `key_version++` |
+| GET | `/api/groups/{id}/vault` | — | `{blob, version, timestamp, checksum}` (404 si vide) |
+| PUT | `/api/groups/{id}/vault` | `{blob, version[, timestamp], checksum}` | `{stored:true, version, timestamp, checksum}` |
+
+`403` signifie « pas membre de ce groupe » (ou « pas propriétaire » sur la
+gestion des membres) — ce n'est pas un échec d'authentification, lequel est
+`401`. Chaque révocation incrémente `key_version` : le client re-chiffre le
+coffre du groupe avec un nouveau `K_g`, et un membre dont la clé locale est plus
+ancienne doit scanner le nouveau code. Retirer le dernier membre d'un groupe
+supprime le groupe et son blob (cascade).
 
 ## Conflits
 
-« La plus récente gagne » : un `PUT` n'est stocké que si son `timestamp` est
-≥ celui déjà stocké (upsert conditionnel atomique). Sinon le serveur renvoie
-`409` avec le coffre courant, pour que le client le récupère.
+« Le dernier push reçu gagne, ordonné par le serveur » : tout `PUT` est
+stocké, et le serveur assigne lui-même le timestamp (son propre horodatage,
+monotone — `max(now, stocké + 1)`, il ne recule jamais). Le champ `timestamp`
+client est accepté pour la rétrocompatibilité mais **ignoré**.
+
+Pourquoi ne pas faire confiance à l'horloge du client ? Un appareil dont
+l'horloge est en retard sur le timestamp déjà stocké (posé par un autre
+appareil à l'heure juste) se voyait rejeter son push (`409`), et l'app
+supprimait alors le changement en silence — une suppression faite sur un
+téléphone en retard n'atteignait jamais le serveur, alors que la même
+suppression depuis un poste à l'heure juste fonctionnait.
 
 ## Journal d'audit (debug sync)
 
@@ -112,6 +187,30 @@ dart run bin/admin.dart purge --all
 # Utiliser une autre base
 dart run bin/admin.dart list --db /chemin/vers/autre.db
 ```
+
+## Accès direct à la base
+
+Pour l'inspection bas niveau, un wrapper shell autour de `sqlite3` (aucun build
+Dart) : `scripts/db.sh`. Les commandes de lecture n'écrivent jamais et ne créent
+pas de fichier WAL ; les commandes d'écriture demandent confirmation (`--yes`
+pour l'éviter).
+
+```sh
+scripts/db.sh                   # vue d'ensemble : taille, schéma, compteurs
+scripts/db.sh users             # comptes + état du coffre
+scripts/db.sh users --stale 30  # seulement les comptes inactifs depuis 30 j
+scripts/db.sh vaults            # blobs des coffres (taille, version, push)
+scripts/db.sh sessions          # sessions, avec l'état actif/expiré
+scripts/db.sh groups            # groupes de partage + membres
+scripts/db.sh sql "SELECT …"    # requête libre (connexion en lecture seule)
+scripts/db.sh backup            # copie cohérente `.backup`, horodatée
+scripts/db.sh purge-sessions    # supprime les sessions expirées
+scripts/db.sh vacuum            # compacte et tronque le WAL
+```
+
+La base traitée est `--db CHEMIN`, sinon `$DB_PATH`, sinon
+`server/magicpassword_server.db`. Le cycle de vie des comptes (purge par
+e-mail, par ancienneté, totale) reste dans `bin/admin.dart`.
 
 ## Tests
 

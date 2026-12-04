@@ -4,10 +4,14 @@ import 'package:provider/provider.dart';
 import 'l10n/app_localizations.dart';
 import 'l10n/delegates.dart';
 import 'lock/auto_lock.dart';
+import 'platform/secure_clipboard.dart';
+import 'state/group_controller.dart';
 import 'state/settings.dart';
 import 'state/vault_controller.dart';
 import 'ui/about_screen.dart';
+import 'ui/groups_screen.dart';
 import 'ui/settings_screen.dart';
+import 'ui/text_scale.dart';
 import 'ui/theme.dart';
 import 'ui/unlock_screen.dart';
 import 'ui/vault_screen.dart';
@@ -28,8 +32,21 @@ class MagicPasswordApp extends StatelessWidget {
       supportedLocales: AppLocalizations.supportedLocales,
       locale: settings.locale,
       theme: AppTheme.light(),
-      darkTheme: AppTheme.dark(),
+      darkTheme: AppTheme.dark(amoled: settings.amoled),
       themeMode: settings.themeMode,
+      // Taille du texte des réglages (Apparence), appliquée par-dessus celle
+      // du système : elle couvre aussi les dialogues, les menus et le voile
+      // de sync, tous construits sous ce `builder`.
+      builder: (context, child) {
+        final media = MediaQuery.of(context);
+        final textScaler = settings.textScale == 1
+            ? media.textScaler
+            : ScaledTextScaler(media.textScaler, settings.textScale);
+        return MediaQuery(
+          data: media.copyWith(textScaler: textScaler),
+          child: child ?? const SizedBox.shrink(),
+        );
+      },
       // Voile modal pendant les opérations de sync bloquantes (pull,
       // connexion) : couvre l'écran de déverrouillage comme le coffre.
       home: const SyncProgressGate(child: RootShell()),
@@ -95,7 +112,7 @@ class _RootShellState extends State<RootShell> {
   }
 }
 
-/// Coffre déverrouillé : deux onglets (Coffre / Réglages).
+/// Coffre déverrouillé : quatre onglets (Coffre / Groupes / Réglages / À propos).
 class UnlockedShell extends StatefulWidget {
   const UnlockedShell({super.key});
 
@@ -115,7 +132,11 @@ class _UnlockedShellState extends State<UnlockedShell> {
     return _AutoLockTicker(
       timeout: settings.autoLockDuration,
       enabled: !settings.autoLockNever,
-      onLock: vault.lock,
+      onLock: () {
+        vault.lock();
+        context.read<GroupController>().lock();
+        SecureClipboard.clearIfSecretPresent();
+      },
       // Sous-navigateur dédié au coffre déverrouillé : les routes poussées
       // (détail, édition) vivent ici, pas sur le navigateur racine. Au
       // verrouillage, RootShell remplace UnlockedShell par UnlockScreen et ce
@@ -127,20 +148,44 @@ class _UnlockedShellState extends State<UnlockedShell> {
           builder: (_) => Scaffold(
             body: IndexedStack(
               index: _index,
-              children: const [
-                VaultScreen(),
-                SettingsScreen(),
-                AboutScreen(),
+              children: [
+                const VaultScreen(),
+                // Groupes de partage : sa place est dans la barre du bas, à
+                // côté du coffre — on y partage des entrées, c'est un usage de
+                // tous les jours, pas un réglage. L'onglet reste visible même
+                // sans compte de sync : l'écran explique alors quoi configurer
+                // (et l'IndexedStack garde des index stables).
+                GroupsScreen(active: _index == 1),
+                const SettingsScreen(),
+                const AboutScreen(),
               ],
             ),
             bottomNavigationBar: NavigationBar(
               selectedIndex: _index,
               onDestinationSelected: (i) => setState(() => _index = i),
+              // Icônes seules : la barre passait l'essentiel de sa hauteur
+              // sous des libellés (« Coffre », « Réglages », « À propos »).
+              // Ils restent exposés en info-bulle et pour les lecteurs
+              // d'écran (le `label` d'une destination sert de sémantique).
+              labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
+              height: 64,
               destinations: [
                 NavigationDestination(
                   icon: const Icon(Icons.lock_outline),
                   selectedIcon: const Icon(Icons.lock),
                   label: l10n.vault,
+                ),
+                NavigationDestination(
+                  // Même glyphe dans les deux états : le « groups » plein
+                  // (selectedIcon) est illisible à 24 px — la silhouette du
+                  // personnage central se referme en un pavé plein et les
+                  // deux personnages de côté tombent à quelques pixels
+                  // gris : l'onglet ouvert ne montre plus qu'une barre
+                  // verticale. L'outlined reste net, et la pastille
+                  // d'indicateur + la couleur onSecondaryContainer suffisent
+                  // à marquer la sélection.
+                  icon: const Icon(Icons.groups_outlined),
+                  label: l10n.groupsTab,
                 ),
                 NavigationDestination(
                   icon: const Icon(Icons.settings_outlined),

@@ -33,6 +33,38 @@ class VaultMeta {
       );
 }
 
+/// État d'un coffre côté serveur, **sans le blob**.
+///
+/// C'est ce que renvoie `GET /api/vault/meta` : de quoi savoir si le serveur a
+/// quelque chose de plus récent sans télécharger l'enveloppe complète (un blob
+/// de 300 Ko à chaque tick de synchro, pour rien la plupart du temps).
+class VaultMetaInfo {
+  const VaultMetaInfo({
+    required this.version,
+    required this.timestamp,
+    required this.checksum,
+    required this.size,
+  });
+
+  final int version;
+
+  /// Millisecondes depuis l'époque (horloge du serveur, à la réception).
+  final int timestamp;
+
+  /// SHA-256 hex du blob (tel que poussé par le client).
+  final String checksum;
+
+  /// Taille du blob en octets.
+  final int size;
+
+  factory VaultMetaInfo.fromJson(Map<String, dynamic> j) => VaultMetaInfo(
+    version: j['version'] as int,
+    timestamp: j['timestamp'] as int,
+    checksum: j['checksum'] as String,
+    size: j['size'] as int? ?? 0,
+  );
+}
+
 /// Résultat d'un push : soit le blob a été stocké, soit le serveur a une
 /// version plus récente (conflit « la plus récente gagne ») et renvoie le
 /// coffre courant.
@@ -79,6 +111,21 @@ class SyncNetworkException extends SyncException {
   SyncNetworkException(String message) : super(message, null);
 }
 
+/// URL de serveur acceptable : **https obligatoire** — le mot de passe serveur
+/// et le jeton Bearer transitent dans les requêtes ; en http ils seraient
+/// lisibles sur le réseau en clair. `http` n'est toléré que sur localhost (dev/tests).
+bool isAllowedServerUrl(String url) {
+  final trimmed = url.trim();
+  final uri = Uri.tryParse(trimmed);
+  if (uri == null || !uri.hasScheme || uri.host.isEmpty) return false;
+  if (uri.scheme == 'https') return true;
+  if (uri.scheme == 'http') {
+    final host = uri.host.toLowerCase();
+    return host == 'localhost' || host == '127.0.0.1' || host == '::1';
+  }
+  return false;
+}
+
 /// Client HTTP du serveur de synchronisation.
 ///
 /// Ne fait que parler à l'API (register/login/push/pull). L'orchestration
@@ -91,9 +138,15 @@ class SyncClient {
   final String serverUrl;
   final http.Client _http;
 
-  static String _normalize(String url) => url.endsWith('/')
-      ? url.substring(0, url.length - 1)
-      : url;
+  static String _normalize(String url) {
+    final trimmed = url.trim().replaceFirst(RegExp(r'/+$'), '');
+    if (!isAllowedServerUrl(trimmed)) {
+      throw SyncException(
+        'URL de serveur refusée : https:// requis (http:// toléré uniquement sur localhost)',
+      );
+    }
+    return trimmed;
+  }
 
   Uri _uri(String path) => Uri.parse('$serverUrl/$path');
 
@@ -146,6 +199,20 @@ class SyncClient {
     return VaultMeta.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
   }
 
+  /// Récupère l'état du coffre stocké **sans le blob**, ou `null` s'il n'y en a
+  /// pas.
+  ///
+  /// La synchro périodique passe par ici : quelques dizaines d'octets suffisent
+  /// à savoir s'il faut télécharger l'enveloppe (voir [VaultMetaInfo]).
+  Future<VaultMetaInfo?> pullMeta(String token) async {
+    final res = await _get('api/vault/meta', token);
+    if (res.statusCode == 404) return null;
+    _requireOk(res, isAuth: true);
+    return VaultMetaInfo.fromJson(
+      jsonDecode(res.body) as Map<String, dynamic>,
+    );
+  }
+
   /// Pousse le coffre. Renvoie [PushResult] : soit stocké, soit conflit
   /// (le serveur a une version plus récente, renvoyée dans [PushResult.currentBlob]).
   Future<PushResult> push(String token, VaultMeta meta) async {
@@ -166,6 +233,21 @@ class SyncClient {
       timestamp: j['timestamp'] as int,
       checksum: j['checksum'] as String,
     );
+  }
+
+  /// Révoque la session courante côté serveur (`DELETE /api/session`).
+  ///
+  /// À appeler avant d'oublier le jeton : sans cela, « se déconnecter » ne
+  /// supprimait que la copie locale, le jeton restant valable jusqu'à son
+  /// expiration (24 h) pour qui en avait une copie (sauvegarde, autre profil).
+  /// Un 401 est tenu pour « déjà révoqué » (idempotent).
+  Future<void> logout(String token) async {
+    final res = await _http
+        .delete(_uri('api/session'), headers: _authHeaders(token))
+        .timeout(_timeout)
+        .catchNetwork();
+    if (res.statusCode == 401) return;
+    _requireOk(res, isAuth: true);
   }
 
   /// Supprime le compte (et le coffre stocké).

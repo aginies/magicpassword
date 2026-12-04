@@ -1,14 +1,14 @@
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:kdbx/kdbx.dart';
 import 'package:magicpassword_core/magicpassword_core.dart';
 import 'package:test/test.dart';
 
-/// Tests d'intégration du coffre : création, sauvegarde, ouverture,
-/// mot de passe erroné, altération.
+/// Vault integration tests: creation, save, open, wrong password, tampering.
 ///
-/// Le KDF par défaut (128 MiB) est lent en test : on utilise une config
-/// allégée (16 MiB, 2 itérations) — la logique est identique.
+/// The default KDF (128 MiB) is slow in tests: a lighter config is used
+/// (16 MiB, 2 iterations) — the logic is identical.
 final _fastConfig = const VaultConfig(kdfMemoryKiB: 16 * 1024);
 
 void main() {
@@ -35,25 +35,25 @@ void main() {
     vaultBytes = await vault.save();
   });
 
-  test('le fichier commence par le magic MPQ1', () {
+  test('the file starts with the MPQ1 magic', () {
     expect(vaultBytes.sublist(0, 4), [0x4D, 0x50, 0x51, 0x31]);
   });
 
-  test('ouverture avec le bon mot de passe', () async {
+  test('opening with the correct password', () async {
     final vault = await VaultFile.open(vaultBytes, 'correct horse battery staple');
     expect(vault.name, 'Test Vault');
     expect(vault.rootGroup.entries.length, 2);
     expect(firstPassword(vault), 's3cr3t!');
   });
 
-  test('mot de passe erroné → WrongPasswordException', () async {
+  test('wrong password → WrongPasswordException', () async {
     await expectLater(
       VaultFile.open(vaultBytes, 'wrong password'),
       throwsA(isA<WrongPasswordException>()),
     );
   });
 
-  test('fichier altéré (ciphertext) → WrongPasswordException (tag GCM)',
+  test('tampered file (ciphertext) → WrongPasswordException (GCM tag)',
       () async {
     final tampered = Uint8List.fromList(vaultBytes);
     tampered[tampered.length - 1] ^= 0xFF;
@@ -63,16 +63,16 @@ void main() {
     );
   });
 
-  test('fichier altéré (clé publique KEM) → WrongPasswordException', () async {
+  test('tampered file (KEM public key) → WrongPasswordException', () async {
     final tampered = Uint8List.fromList(vaultBytes);
-    tampered[48] ^= 0xFF; // premier octet de la clé publique KEM
+    tampered[48] ^= 0xFF; // first byte of the KEM public key
     await expectLater(
       VaultFile.open(tampered, 'correct horse battery staple'),
       throwsA(isA<WrongPasswordException>()),
     );
   });
 
-  test('magic invalide → UnsupportedVaultException', () async {
+  test('invalid magic → UnsupportedVaultException', () async {
     final bad = Uint8List.fromList(vaultBytes);
     bad[0] = 0x00;
     await expectLater(
@@ -81,12 +81,12 @@ void main() {
     );
   });
 
-  test('cycle complet : ouvrir, modifier, sauvegarder, rouvrir', () async {
+  test('full cycle: open, modify, save, reopen', () async {
     final vault = await VaultFile.open(vaultBytes, 'correct horse battery staple');
     addEntry(vault, 'carol', 'car0l!');
     final bytes2 = await vault.save();
 
-    // La sauvegarde a tourné le MasterSeed : le fichier a changé.
+    // The save rotated the MasterSeed: the file changed.
     expect(bytes2, isNot(vaultBytes));
 
     final vault2 =
@@ -96,7 +96,7 @@ void main() {
     expect(names, {'alice', 'bob', 'carol'});
   });
 
-  test('plusieurs sauvegardes consécutives (clé KDF en cache)', () async {
+  test('several consecutive saves (cached KDF key)', () async {
     final vault = await VaultFile.open(vaultBytes, 'correct horse battery staple');
     final b1 = await vault.save();
     addEntry(vault, 'dave', 'd4ve!');
@@ -107,8 +107,8 @@ void main() {
     expect(b1, isNot(b2));
   });
 
-  test('le KDBX4 interne est spec-compliant (M en octets, Argon2d)', () async {
-    // L'enveloppe stocke la mémoire en KiB (format MagicPassword)…
+  test('the inner KDBX4 is spec-compliant (M in bytes, Argon2d)', () async {
+    // The envelope stores memory in KiB (MagicPassword format)…
     final (header, kemCt, _, _, _) = Envelope.parse(vaultBytes);
     expect(header.kdfMemoryKiB, 16 * 1024);
     expect(header.kdfIterations, 2);
@@ -118,15 +118,15 @@ void main() {
     expect(header.kemPublicKey.length, 1216);
     expect(kemCt.length, HybridKem.ciphertextLen);
 
-    // …mais le header KDBX4 interne, lui, doit stocker M en octets (spec
-    // KDBX4) sinon KeePassXC dérive avec M/1024 octets et rejette la clé.
+    // …but the inner KDBX4 header must store M in bytes (KDBX4 spec),
+    // otherwise KeePassXC derives with M/1024 bytes and rejects the key.
     final vault = await VaultFile.open(vaultBytes, 'correct horse battery staple');
     final inner = await vault.file.save();
     final innerHeader = KdbxHeader.read(ReaderHelper(inner));
     expect(KdfField.memory.read(innerHeader.readKdfParameters), 16 * 1024 * 1024);
   });
 
-  test('verrouillage du coffre (lock/dispose) efface la clé KDF', () async {
+  test('locking the vault (lock/dispose) clears the KDF key', () async {
     final vault = await VaultFile.open(vaultBytes, 'correct horse battery staple');
     expect(vault.isLocked, isFalse);
     expect(vault.cachedKey.transformedKey.any((b) => b != 0), isTrue);
@@ -139,30 +139,99 @@ void main() {
     expect(() => vault.save(), throwsStateError);
   });
 
-  test('paramètres KDF hors bornes dans l enveloppe → CorruptVaultException', () {
-    // Mémoire < 8 MiB
+  test('out-of-range KDF parameters in the envelope → CorruptVaultException', () {
+    // Memory < 8 MiB
     final badMem = Uint8List.fromList(vaultBytes);
     ByteData.sublistView(badMem).setUint32(6, 1024, Endian.big); // 1 MiB < 8 MiB
     expect(() => Envelope.parse(badMem), throwsA(isA<CorruptVaultException>()));
 
-    // Itérations = 0
+    // Iterations = 0
     final badIter = Uint8List.fromList(vaultBytes);
     ByteData.sublistView(badIter).setUint16(10, 0, Endian.big);
     expect(() => Envelope.parse(badIter), throwsA(isA<CorruptVaultException>()));
 
-    // Parallélisme = 0
+    // Parallelism = 0
     final badPar = Uint8List.fromList(vaultBytes);
     badPar[12] = 0;
     expect(() => Envelope.parse(badPar), throwsA(isA<CorruptVaultException>()));
 
-    // Version inconnue
+    // Unknown version
     final badVer = Uint8List.fromList(vaultBytes);
     badVer[13] = 0x99;
     expect(() => Envelope.parse(badVer), throwsA(isA<CorruptVaultException>()));
   });
 
-  test('ciphertext tronqué (< 16 octets de tag) → CorruptVaultException', () {
-    // Tronquer l'enveloppe pour que le ciphertext soit inférieur à 16 octets
+  group('hostile or damaged file (S7)', () {
+    /// Contrat de [VaultFile.open] : une exception typée, jamais un plantage
+    /// (`RangeError`, `FormatException`… ne doivent pas traverser l'isolate).
+    final typed = throwsA(
+      anyOf(
+        isA<CorruptVaultException>(),
+        isA<WrongPasswordException>(),
+        isA<UnsupportedVaultException>(),
+      ),
+    );
+
+    test('truncated at any header boundary → typed exception', () async {
+      // Toutes les frontières de champs de l'enveloppe, plus quelques coupes
+      // dans le KDBX4 chiffré (tag GCM incomplet).
+      const headerLen = 14 + 32 + 2 + 1216 + 2 + 1120 + 2 + 12;
+      final cuts = <int>{
+        0, 1, 3, 4, 5, 6, 10, 12, 13, 14, 20, 45, 46, 47, 48, 100,
+        headerLen - 1, headerLen, headerLen + 1, headerLen + 8,
+        headerLen + 16, vaultBytes.length - 1,
+      };
+      for (final n in cuts) {
+        await expectLater(
+          VaultFile.open(vaultBytes.sublist(0, n), 'correct horse battery staple'),
+          typed,
+          reason: 'coupe à $n octets',
+        );
+      }
+    });
+
+    test('random bytes behind a valid magic and version → typed exception',
+        () async {
+      final random = Random(1234);
+      final forged = Uint8List(4096);
+      forged.setAll(0, Envelope.magic);
+      forged[4] = Envelope.currentVersion;
+      for (var i = 5; i < forged.length; i++) {
+        forged[i] = random.nextInt(256);
+      }
+      await expectLater(VaultFile.open(forged, 'whatever'), typed);
+    });
+
+    test('absurd KDF parameters are refused before any KDF work (S8)', () async {
+      // Le KDF tourne *avant* l'authentification : un fichier forgé ne doit
+      // pas pouvoir réclamer 1 GiB et 100 itérations (déni de service).
+      final cases = <String, void Function(Uint8List)>{
+        'memory 1 GiB': (b) =>
+            ByteData.sublistView(b).setUint32(6, 1024 * 1024, Endian.big),
+        'iterations 100': (b) =>
+            ByteData.sublistView(b).setUint16(10, 100, Endian.big),
+        'parallelism 64': (b) => b[12] = 64,
+      };
+      for (final entry in cases.entries) {
+        final forged = Uint8List.fromList(vaultBytes);
+        entry.value(forged);
+        await expectLater(
+          VaultFile.open(forged, 'correct horse battery staple'),
+          throwsA(
+            isA<CorruptVaultException>().having(
+              (e) => e.message,
+              'message',
+              contains('allowed'),
+            ),
+          ),
+          reason: entry.key,
+        );
+      }
+    });
+  });
+
+  test('truncated ciphertext (< 16-byte tag) → CorruptVaultException', () {
+    // Truncates the envelope so that the ciphertext is shorter than 16 bytes
     final headerOnly = vaultBytes.sublist(
       0,
       14 + 32 + 2 + 1216 + 2 + 1120 + 2 + 12 + 8,
@@ -170,8 +239,8 @@ void main() {
     expect(() => Envelope.parse(headerOnly), throwsA(isA<CorruptVaultException>()));
   });
 
-  group('changement de mot de passe maître', () {
-    test('le coffre s\'ouvre avec le nouveau mot de passe, plus l\'ancien',
+  group('master password change', () {
+    test('the vault opens with the new password, not the old one',
         () async {
       final vault = await VaultFile.open(
         vaultBytes,
@@ -180,19 +249,19 @@ void main() {
       await vault.changePassword('nOUVEAU mot de passe 42');
       final bytes = await vault.save();
 
-      // Le nouveau mot de passe ouvre le coffre…
+      // The new password opens the vault…
       final reopened = await VaultFile.open(bytes, 'nOUVEAU mot de passe 42');
       expect(reopened.name, 'Test Vault');
       expect(reopened.rootGroup.entries.length, 2);
 
-      // …et l\'ancien ne passe plus (vérification KEM).
+      // …and the old one no longer works (KEM check).
       expect(
         () => VaultFile.open(bytes, 'correct horse battery staple'),
         throwsA(isA<WrongPasswordException>()),
       );
     });
 
-    test('le contenu est préservé après le changement', () async {
+    test('the content is preserved after the change', () async {
       final vault = await VaultFile.open(vaultBytes, 'correct horse battery staple');
       await vault.changePassword('nouveau');
       final bytes = await vault.save();
@@ -201,12 +270,12 @@ void main() {
       expect(reopened.rootGroup.entries.length, 2);
     });
 
-    test('sans sauvegarde, le fichier sur disque garde l\'ancien mot de passe',
+    test('without a save, the file on disk keeps the old password',
         () async {
       final vault = await VaultFile.open(vaultBytes, 'correct horse battery staple');
       await vault.changePassword('nouveau');
-      // Pas de save : vaultBytes (disque) est inchangé → l\'ancien mot de passe
-      // ouvre toujours, le nouveau non.
+      // No save: vaultBytes (disk) is unchanged → the old password still
+      // opens the vault, the new one does not.
       expect(
         () => VaultFile.open(vaultBytes, 'nouveau'),
         throwsA(isA<WrongPasswordException>()),
@@ -215,7 +284,19 @@ void main() {
       expect(stillOld.rootGroup.entries.length, 2);
     });
 
-    test('le coffre verrouillé refuse changePassword', () async {
+    test('the KDF salt is renewed on a password change', () async {
+      final vault = await VaultFile.open(vaultBytes, 'correct horse battery staple');
+      final oldSalt = Uint8List.fromList(vault.envelope.outerSalt);
+      await vault.changePassword('nouveau mot de passe');
+      expect(vault.envelope.outerSalt, isNot(equals(oldSalt)));
+
+      final bytes = await vault.save();
+      final reopened = await VaultFile.open(bytes, 'nouveau mot de passe');
+      expect(reopened.envelope.outerSalt, equals(vault.envelope.outerSalt));
+      expect(reopened.envelope.outerSalt, isNot(equals(oldSalt)));
+    });
+
+    test('a locked vault refuses changePassword', () async {
       final vault = await VaultFile.open(vaultBytes, 'correct horse battery staple');
       vault.lock();
       expect(

@@ -49,7 +49,7 @@ enum BiometricAvailability {
 /// Backend de déblocage biométrique, indépendant de la plateforme.
 ///
 /// Deux implémentations :
-/// - [LocalAuthBackend] (`local_auth`) : Android, iOS, macOS, Windows, web.
+/// - [LocalAuthBackend] (`local_auth`) : Android, iOS, macOS, Windows.
 /// - [FprintdBackend] (fprintd via D-Bus) : Linux.
 ///
 /// Le backend est créé par `createBiometricBackend()` (voir

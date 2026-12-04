@@ -1,7 +1,24 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+// Signature de release, lue depuis `android/key.properties` (git-ignoré).
+//
+// Absent → le build release n'est **pas signé** (« unsigned »), il ne retombe
+// plus sur le keystore debug : celui-ci a un mot de passe public (`android`) et
+// un artefact ainsi signé ne garantit aucune mise à jour (n'importe qui peut
+// produire un APK de même identité) — voir `key.properties.example` et
+// `app/README.md#release-signing`.
+val keystorePropertiesFile = rootProject.file("key.properties")
+val hasReleaseSigning = keystorePropertiesFile.exists()
+val keystoreProperties = Properties().apply {
+    if (hasReleaseSigning) {
+        keystorePropertiesFile.inputStream().use { load(it) }
+    }
 }
 
 android {
@@ -29,13 +46,31 @@ android {
         versionName = flutter.versionName
     }
 
-    buildTypes {
-        release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                keyAlias = keystoreProperties.getProperty("keyAlias")
+                keyPassword = keystoreProperties.getProperty("keyPassword")
+                storeFile = keystoreProperties.getProperty("storeFile")?.let { rootProject.file(it) }
+                storePassword = keystoreProperties.getProperty("storePassword")
+            }
         }
     }
+
+    buildTypes {
+        // `debug` / `profile` gardent la clé debug (installation locale).
+        release {
+            signingConfig = if (hasReleaseSigning) signingConfigs.getByName("release") else null
+        }
+    }
+}
+
+if (!hasReleaseSigning) {
+    logger.warn(
+        "MagicPassword : pas de android/key.properties → build release non signé " +
+            "(voir key.properties.example). Utiliser `flutter build apk --debug` pour " +
+            "une installation de test."
+    )
 }
 
 kotlin {

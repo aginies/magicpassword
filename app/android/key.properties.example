@@ -1,0 +1,13 @@
+# Modèle de signature de release — copier en `key.properties` (git-ignoré).
+#
+#   cp key.properties.example key.properties
+#   keytool -genkeypair -v -keystore release.keystore -alias upload \
+#           -keyalg RSA -keysize 4096 -validity 10000
+#
+# `storeFile` est relatif au répertoire `app/android/` (un chemin absolu marche
+# aussi). Ne jamais versionner `key.properties` ni le keystore : sans eux, le
+# build release est **non signé** (plus de repli sur la clé debug).
+storeFile=release.keystore
+storePassword=CHANGEME
+keyAlias=upload
+keyPassword=CHANGEME

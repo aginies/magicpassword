@@ -1,8 +1,8 @@
 /**
- * Test unitaire de la recherche d'entrées (`src/search.ts`), partagée par le
- * popup et par le panneau « Choisir une entrée ».
+ * Unit test of entry search (`src/search.ts`), shared by the popup and by the
+ * "Choose an entry" panel.
  *
- * Usage : npx tsx test/search.test.ts
+ * Usage: npx tsx test/search.test.ts
  */
 
 import type { KdbxEntry } from '../src/kdbx/parser.js';
@@ -20,7 +20,7 @@ function check(name: string, ok: boolean, detail = ''): void {
 const entry = (over: Partial<KdbxEntry>): KdbxEntry => ({
   title: '',
   username: '',
-  password: 'mot-de-passe-SECRET',
+  password: 'super-SECRET-password',
   url: '',
   notes: '',
   tags: '',
@@ -33,51 +33,51 @@ const entry = (over: Partial<KdbxEntry>): KdbxEntry => ({
 
 const vault: KdbxEntry[] = [
   entry({ title: 'GitHub', username: 'alice@example.com', url: 'https://github.com', tags: 'dev' }),
-  entry({ title: 'Café de la Gare', username: 'gerant', url: 'https://cafedelagare.fr', groupPath: 'Loisirs' }),
-  entry({ title: 'Banque', username: 'bob@example.com', url: 'https://banque.fr/login' }),
+  entry({ title: 'Café Central', username: 'manager', url: 'https://cafecentral.fr', groupPath: 'Leisure' }),
+  entry({ title: 'Bank', username: 'bob@example.com', url: 'https://bank.example/login' }),
 ];
 
 const titles = (entries: KdbxEntry[]): string => entries.map((e) => e.title).join(',');
 
-// ── Requête vide ────────────────────────────────────────────────────────────
-console.log('requête vide :');
-check('liste inchangée', titles(filterEntries(vault, '')) === 'GitHub,Café de la Gare,Banque');
-check('espaces seuls = requête vide', titles(filterEntries(vault, '   ')) === 'GitHub,Café de la Gare,Banque');
+// ── Empty query ─────────────────────────────────────────────────────────────
+console.log('empty query:');
+check('list unchanged', titles(filterEntries(vault, '')) === 'GitHub,Café Central,Bank');
+check('spaces only = empty query', titles(filterEntries(vault, '   ')) === 'GitHub,Café Central,Bank');
 
-// ── Champs cherchés ─────────────────────────────────────────────────────────
-console.log('champs cherchés :');
-check('titre', titles(filterEntries(vault, 'github')) === 'GitHub');
-check('identifiant', titles(filterEntries(vault, 'bob@')) === 'Banque');
-check('url', titles(filterEntries(vault, 'cafedelagare')) === 'Café de la Gare');
+// ── Searched fields ─────────────────────────────────────────────────────────
+console.log('searched fields:');
+check('title', titles(filterEntries(vault, 'github')) === 'GitHub');
+check('username', titles(filterEntries(vault, 'bob@')) === 'Bank');
+check('url', titles(filterEntries(vault, 'cafecentral')) === 'Café Central');
 check('tag', titles(filterEntries(vault, 'dev')) === 'GitHub');
-check('chemin de groupe', titles(filterEntries(vault, 'loisirs')) === 'Café de la Gare');
+check('group path', titles(filterEntries(vault, 'leisure')) === 'Café Central');
 
-// ── Insensibilité casse / accents ───────────────────────────────────────────
-console.log('casse et accents :');
-check('casse', titles(filterEntries(vault, 'GITHUB')) === 'GitHub');
-check('accent ignoré dans la requête', titles(filterEntries(vault, 'cafe')) === 'Café de la Gare');
-check('accent ignoré dans les données', titles(filterEntries(vault, 'gare')) === 'Café de la Gare');
+// ── Case / accent insensitivity ─────────────────────────────────────────────
+console.log('case and accents:');
+check('case', titles(filterEntries(vault, 'GITHUB')) === 'GitHub');
+check('accent ignored in the query', titles(filterEntries(vault, 'cafe')) === 'Café Central');
+check('accent ignored in the data', titles(filterEntries(vault, 'central')) === 'Café Central');
 
-// ── Plusieurs termes (ET) ───────────────────────────────────────────────────
-console.log('plusieurs termes :');
-check('deux termes sur deux champs', titles(filterEntries(vault, 'github alice')) === 'GitHub');
+// ── Several terms (AND) ─────────────────────────────────────────────────────
+console.log('several terms:');
+check('two terms on two fields', titles(filterEntries(vault, 'github alice')) === 'GitHub');
 check(
-  'termes sans correspondance commune → vide',
+  'terms with no common match → empty',
   filterEntries(vault, 'github bob').length === 0,
   titles(filterEntries(vault, 'github bob')),
 );
-check('un terme suffit sur deux', titles(filterEntries(vault, 'banque bob')) === 'Banque');
+check('one term is enough out of two', titles(filterEntries(vault, 'bank bob')) === 'Bank');
 
-// ── Le mot de passe n'est jamais cherché ────────────────────────────────────
-console.log('secret hors recherche :');
+// ── The password is never searched ──────────────────────────────────────────
+console.log('secret out of the search:');
 check(
-  'requête sur le mot de passe → aucun résultat',
-  filterEntries(vault, 'mot-de-passe-secret').length === 0,
-  titles(filterEntries(vault, 'mot-de-passe-secret')),
+  'query on the password → no result',
+  filterEntries(vault, 'super-secret-password').length === 0,
+  titles(filterEntries(vault, 'super-secret-password')),
 );
 
 if (failures > 0) {
-  console.error(`\n${failures} échec(s)`);
+  console.error(`\n${failures} failure(s)`);
   process.exit(1);
 }
-console.log('\n✓ recherche d’entrées OK');
+console.log('\n✓ entry search OK');

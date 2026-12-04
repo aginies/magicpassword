@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -7,6 +8,127 @@ import 'package:shelf/shelf.dart';
 import 'auth.dart';
 import 'db.dart';
 
+/// Limiteur de débit (anti-brute-force et anti-déni de service).
+class RateLimiter {
+  RateLimiter({
+    this.maxFailures = 5,
+    this.maxRegistrations = 10,
+    this.window = const Duration(minutes: 1),
+  });
+
+  final int maxFailures;
+  final int maxRegistrations;
+  final Duration window;
+
+  /// Intervalle minimal entre deux purges : le nettoyage est O(nombre de clés),
+  /// or ces méthodes sont appelées à chaque tentative de connexion — c'est-à-dire
+  /// exactement sous la charge qu'un attaquant contrôle.
+  static const Duration pruneInterval = Duration(seconds: 1);
+
+  /// Nombre de clés au-delà duquel une purge est tentée (en dessous, la mémoire
+  /// reste négligeable et le nettoyage ne sert à rien).
+  static const int pruneThreshold = 500;
+
+  /// Nombre maximal de clés suivies par table (borne dure mémoire : un
+  /// attaquant qui tourne les adresses IP ferait sinon grandir la table sans
+  /// fin — 100 000 clés ≈ quelques Mo).
+  static const int maxKeys = 10000;
+
+  final Map<String, List<int>> _failedAttempts = {};
+  final Map<String, List<int>> _registrations = {};
+
+  /// Date (ms) de la dernière purge, pour ne pas la refaire à chaque appel.
+  int _lastPruneMs = 0;
+
+  bool isFailureLimitExceeded(String key) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    _maybePrune(now);
+    final list = _failedAttempts[key];
+    if (list == null) return false;
+    list.removeWhere((ts) => now - ts > window.inMilliseconds);
+    return list.length >= maxFailures;
+  }
+
+  void recordFailure(String key) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final list = _failedAttempts.putIfAbsent(key, () => []);
+    list.add(now);
+  }
+
+  bool isRegistrationLimitExceeded(String ip) {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    _maybePrune(now);
+    final list = _registrations.putIfAbsent(ip, () => []);
+    list.removeWhere((ts) => now - ts > window.inMilliseconds);
+    if (list.length >= maxRegistrations) return true;
+    list.add(now);
+    return false;
+  }
+
+  void reset(String key) {
+    _failedAttempts.remove(key);
+  }
+
+  /// Purge les deux tables, au plus une fois par [pruneInterval].
+  ///
+  /// Seules les entrées **expirées** (aucun horodatage dans la fenêtre
+  /// courante) sont retirées ; quand la table dépasse [maxKeys] malgré cela, les
+  /// clés les plus anciennes (ordre d'insertion de `LinkedHashMap`) sont
+  /// évincées : on préfère oublier une adresse vue il y a longtemps que de
+  /// laisser la mémoire croître sans borne.
+  void _maybePrune(int nowMs) {
+    if (nowMs - _lastPruneMs < pruneInterval.inMilliseconds) return;
+    _lastPruneMs = nowMs;
+    for (final map in [_failedAttempts, _registrations]) {
+      if (map.length > pruneThreshold) {
+        map.removeWhere((_, list) {
+          list.removeWhere((ts) => nowMs - ts > window.inMilliseconds);
+          return list.isEmpty;
+        });
+      }
+      while (map.length > maxKeys) {
+        map.remove(map.keys.first);
+      }
+    }
+  }
+}
+
+/// Sémaphore asynchrone pour borner les calculs Argon2 concurrents (64 Mo par calcul).
+class _AsyncSemaphore {
+  _AsyncSemaphore(this.maxPermits);
+
+  /// Longueur maximale de la file d'attente : au-delà, on répond 429 tout de
+  /// suite plutôt que de laisser des requêtes attendre des minutes (chaque
+  /// calcul Argon2 réserve 64 Mo).
+  static const int maxQueue = 16;
+
+  final int maxPermits;
+  int _currentPermits = 0;
+  final List<Completer<void>> _waiters = [];
+
+  Future<T> run<T>(Future<T> Function() action) async {
+    if (_currentPermits < maxPermits) {
+      _currentPermits++;
+    } else {
+      if (_waiters.length >= maxQueue) {
+        throw _ApiError('server busy, please retry later', 429);
+      }
+      final completer = Completer<void>();
+      _waiters.add(completer);
+      await completer.future;
+    }
+    try {
+      return await action();
+    } finally {
+      if (_waiters.isNotEmpty) {
+        _waiters.removeAt(0).complete();
+      } else {
+        _currentPermits--;
+      }
+    }
+  }
+}
+
 /// Serveur REST de synchronisation (E2E : ne stocke que le coffre chiffré).
 ///
 /// Endpoints :
@@ -14,11 +136,35 @@ import 'db.dart';
 ///   (si [registrationToken] est configuré, `registrationToken` est exigé)
 /// - `POST /api/login`     `{email, password}` → `{token}`
 /// - `GET  /api/vault`     (auth) → `{blob, version, timestamp, checksum}` ou 404
-/// - `PUT  /api/vault`     (auth) `{blob, version, timestamp, checksum}`
-///   → `{stored: true, ...}` ou 409 + le coffre courant (plus récent)
+/// - `GET  /api/vault/meta` (auth) → `{version, timestamp, checksum, size}` ou 404
+///   (même état **sans le blob** : la synchro périodique ne télécharge
+///   l'enveloppe que si le serveur est plus récent)
+/// - `PUT  /api/vault`     (auth) `{blob, version[, timestamp], checksum}`
+///   → `{stored: true, version, timestamp, checksum}`. Le `timestamp` du
+///   client n'est plus utilisé : le serveur l'assigne lui-même (horloge
+///   serveur, monotone) — l'horloge des appareils n'est pas fiable, et un
+///   push « en retard » ne doit pas être rejeté (une suppression faite sur un
+///   téléphone à l'horloge en retard serait perdue).
 /// - `POST /api/password`  (auth) `{currentPassword, newPassword}` → `{changed: true}`
 ///   ou 401 (mot de passe courant erroné) ; déconnecte les autres sessions
 /// - `DELETE /api/account` (auth) → 204
+///
+/// Groupes de partage (un groupe = un coffre KDBX partagé, un blob, une clé
+/// `K_g` transmise hors serveur par QR) :
+/// - `GET    /api/groups`                    → `[{id,name,key_version,role}]`
+/// - `POST   /api/groups`                  `{name}` → `{id}` (le créateur est `owner`)
+/// - `GET    /api/groups/{id}`               → `{id,name,key_version,role,members}`
+/// - `POST   /api/groups/{id}/members`     `{email}` → 204 (owner uniquement)
+/// - `DELETE /api/groups/{id}/members/{uid}` → 204 + `key_version++`,
+/// - `GET    /api/groups/{id}/vault`         → `{blob,version,timestamp,checksum}` ou 404
+/// - `GET    /api/groups/{id}/vault/meta`    → idem **sans le blob** (`size`)
+/// - `PUT    /api/groups/{id}/vault`       `{blob,version[,timestamp],checksum}`
+///   → `{stored: true, version, timestamp, checksum}` (timestamp assigné par
+///   le serveur, comme `/api/vault`)
+///
+/// Le serveur ne voit **jamais** la clé de groupe : il ne stocke que le blob
+/// chiffré et l'état (version/checksum). Un membre non révoqué peut tout lire
+/// et tout écrire dans le groupe — pas de permission par entrée.
 ///
 /// Le blob est le coffre déjà encapsulé PQC côté client ; le serveur ne voit
 /// que du chiffré. En production le canal est TLS.
@@ -27,6 +173,16 @@ import 'db.dart';
 /// (email/mot de passe/checksum), sessions plafonnées par utilisateur
 /// (voir [Db.maxSessionsPerUser]), jeton d'inscription optionnel.
 ///
+/// ## Adresse cliente et proxy
+///
+/// Le rate limiting est indexé par IP. Par défaut l'IP vient de la connexion
+/// TCP ([HttpConnectionInfo.remoteAddress]) et `X-Forwarded-For` est **ignoré** :
+/// l'en-tête est fourni par le client, qui choisirait alors sa propre clé de
+/// rate limit (inscriptions et tentatives de login illimitées). Derrière un
+/// reverse proxy de confiance, passer `trustProxy: true` : l'en-tête est lu et
+/// c'est sa **dernière** entrée qui est retenue (celle que le proxy ajoute ; les
+/// précédentes sont fournies par le client).
+///
 /// ## Journal d'audit (debug sync)
 ///
 /// Chaque opération (register / login / pull / push / delete) écrit une ligne
@@ -34,41 +190,120 @@ import 'db.dart';
 /// **quand**. Aucun secret n'y figure (ni mot de passe, ni jeton, ni blob).
 /// Passer [log] (4e paramètre) pour rediriger ou capturer (tests).
 class SyncServer {
+  /// [auth] (défaut : [Auth]), [sessionTtl] (défaut 24 h), [log] (défaut :
+  /// stdout), [registrationToken] (défaut : inscription ouverte), [rateLimiter]
+  /// (défaut : [RateLimiter]) et [maxConcurrentAuth] (défaut 4) sont les
+  /// réglages habituels. [trustProxy] active la lecture de `X-Forwarded-For`
+  /// (voir la doc de classe) : à ne faire que derrière un proxy de confiance.
   SyncServer(this._db,
       [Auth? auth,
       Duration sessionTtl = const Duration(hours: 24),
       void Function(String line)? log,
-      String registrationToken = ''])
+      String registrationToken = '',
+      RateLimiter? rateLimiter,
+      int maxConcurrentAuth = 4,
+      bool trustProxy = false])
       : _auth = auth ?? Auth(),
         _sessionTtl = sessionTtl,
         _log = log ?? _stdoutLog,
-        _registrationToken = registrationToken;
+        _registrationToken = registrationToken,
+        _rateLimiter = rateLimiter ?? RateLimiter(),
+        _authSemaphore = _AsyncSemaphore(maxConcurrentAuth),
+        _trustProxy = trustProxy;
 
   final Db _db;
   final Auth _auth;
   final Duration _sessionTtl;
   final void Function(String line) _log;
+  final bool _trustProxy;
 
   /// Si non vide, `POST /api/register` exige `registrationToken` égal à cette
   /// valeur (comparaison constante en temps) : l'inscription n'est plus
   /// ouverte à n'importe qui. Vide par défaut = inscription ouverte.
   final String _registrationToken;
+  final RateLimiter _rateLimiter;
+  final _AsyncSemaphore _authSemaphore;
+
+  static final Uint8List _dummySalt = Uint8List(16);
 
   static void _stdoutLog(String line) => stdout.writeln(line);
+
+  /// Vrai pour un caractère qui peut casser une ligne de journal : contrôles
+  /// ASCII (`\n`, `\r`, `\t`, `\x00`…), `DEL` et les séparateurs de ligne
+  /// Unicode (`U+2028`/`U+2029`, interprétés comme des retours à la ligne par
+  /// certains lecteurs).
+  static bool _isLogBreaking(int c) =>
+      c < 0x20 || c == 0x7f || c == 0x2028 || c == 0x2029;
+
+  /// Neutralise les caractères de contrôle d'un champ libre avant de l'écrire
+  /// dans le journal (remplacés par `_`).
+  ///
+  /// `_audit` concatène des valeurs fournies par le client (email, nom de
+  /// groupe). Sans ce filtre, un nom de groupe `x\n2026-… REGISTER a@b ok`
+  /// fabriquait de fausses lignes d'audit — et un email avec `\r` réécrivait
+  /// la ligne précédente dans un terminal.
+  static String _logSafe(String value) {
+    if (!value.codeUnits.any(_isLogBreaking)) return value;
+    return String.fromCharCodes(
+      value.codeUnits.map((c) => _isLogBreaking(c) ? 0x5f : c),
+    );
+  }
 
   /// Ligne d'audit horodatée : `<ISO-8601> <ACTION> <email> <détails>`.
   void _audit(String action, String email, [String detail = '']) {
     final ts = DateTime.now().toIso8601String();
-    _log('$ts $action $email${detail.isEmpty ? '' : ' $detail'}');
+    final safeDetail = detail.isEmpty ? '' : ' ${_logSafe(detail)}';
+    _log('$ts $action ${_logSafe(email)}$safeDetail');
+  }
+
+  /// Extrait l'IP cliente (pour le rate limiting).
+  ///
+  /// `X-Forwarded-For` n'est lu que si le serveur est derrière un proxy de
+  /// confiance ([SyncServer] `trustProxy`, `--trust-proxy`/`TRUST_PROXY=1`) ;
+  /// sinon il est ignoré (un client le forge à volonté pour changer de clé de
+  /// rate limit à chaque requête). Dans ce cas, c'est la **dernière** entrée qui
+  /// est retenue : un proxy de confiance ajoute l'adresse réelle en fin de liste
+  /// (`$proxy_add_x_forwarded_for`), le reste venant du client.
+  String _clientIp(Request request) {
+    if (_trustProxy) {
+      final xff = request.headers['x-forwarded-for'];
+      if (xff != null) {
+        final hops = xff
+            .split(',')
+            .map((s) => s.trim())
+            .where((s) => s.isNotEmpty)
+            .toList();
+        if (hops.isNotEmpty) return hops.last;
+      }
+    }
+    final connectionInfo = request.context['shelf.io.connection_info'];
+    if (connectionInfo is HttpConnectionInfo) {
+      return connectionInfo.remoteAddress.address;
+    }
+    return '127.0.0.1';
   }
 
   /// Email de l'utilisateur authentifié (pour l'audit), `'?'` si inconnu.
   String _emailOf(int userId) => _db.emailForUserId(userId) ?? '?';
 
-  /// Plafond de taille du body (50 Mo). Le blob du coffre est chiffré et de
-  /// taille raisonnable ; au-delà, on refuse (413) pour éviter un déni de
-  /// service par upload massif (`readAsString` seul n'a aucune limite).
+  /// Plafond du body JSON des endpoints de contrôle (login, groupe, mot de
+  /// passe). Au-delà, on refuse (413) pour éviter un déni de service par upload
+  /// massif (`readAsString` seul n'a aucune limite).
   static const int _maxBodyBytes = 50 * 1024 * 1024;
+
+  /// Plafond du blob du coffre personnel, base64 décodé (16 Mio).
+  ///
+  /// Un coffre de 10 000 entrées pèse ≈0,7 Mio (voir `core/tool/bench_vault.dart`) :
+  /// la marge reste de plus de vingt fois. Sans plafond, le seul limiteur était
+  /// le body JSON (50 Mo) et rien n'empêchait un compte de faire stocker
+  /// 37 Mio par version — coût disque et temps de lecture pour tous les pulls.
+  static const int _maxVaultBlobBytes = 16 * 1024 * 1024;
+
+  /// Plafond du body JSON des endpoints de blob : le blob y voyage en base64
+  /// (+33 %) dans une enveloppe JSON. Distinct de [_maxBodyBytes] pour que ces
+  /// deux routes refusent tôt (voir [_body]) au lieu de lire 50 Mo.
+  static const int _maxVaultBodyBytes = 24 * 1024 * 1024;
+  static const int _maxGroupBodyBytes = 12 * 1024 * 1024;
 
   /// Longueurs maximales des champs stockés en base (anti-déni de service :
   /// pas de lignes de plusieurs Mo dans SQLite).
@@ -76,10 +311,27 @@ class SyncServer {
   static const int _maxPasswordLength = 256;
   static const int _maxChecksumLength = 128; // le client envoie un SHA-256 hex (64)
 
+  /// Longueur minimale d'un mot de passe **créé** (inscription, changement).
+  ///
+  /// Volontairement pas appliquée au login : un compte créé avant cette règle
+  /// doit rester utilisable, et un 400 sur un mot de passe trop court y ferait
+  /// de toute façon fuiter le fait qu'aucun compte ne peut l'avoir (le login
+  /// reste sur un 401 générique). Huit caractères est le minimum NIST/OWASP
+  /// courant ; au-delà c'est [StrengthMeter] côté app qui conseille.
+  static const int _minPasswordLength = 8;
+
   /// Refuse un email/mot de passe anormalement long (400).
   void _checkCredentialsLength(String email, String password) {
     if (email.length > _maxEmailLength || password.length > _maxPasswordLength) {
       throw _ApiError('email or password too long', 400);
+    }
+  }
+
+  /// Refuse un mot de passe créé trop court (400).
+  void _checkNewPassword(String password) {
+    if (password.length < _minPasswordLength) {
+      throw _ApiError(
+          'password must be at least $_minPasswordLength characters', 400);
     }
   }
 
@@ -97,14 +349,26 @@ class SyncServer {
       if (request.method == 'GET' && path == 'api/vault') {
         return await _getVault(request);
       }
+      if (request.method == 'GET' && path == 'api/vault/meta') {
+        return await _getVaultMeta(request);
+      }
       if (request.method == 'PUT' && path == 'api/vault') {
         return await _putVault(request);
       }
       if (request.method == 'POST' && path == 'api/password') {
         return await _changePassword(request);
       }
+      if (request.method == 'DELETE' && path == 'api/session') {
+        return await _logout(request);
+      }
       if (request.method == 'DELETE' && path == 'api/account') {
         return await _deleteAccount(request);
+      }
+      final segments = request.url.pathSegments;
+      if (segments.length >= 2 &&
+          segments[0] == 'api' &&
+          segments[1] == 'groups') {
+        return await _groupsRoute(request, segments);
       }
       return _json({'error': 'not found'}, 404);
     } on _ApiError catch (e) {
@@ -116,14 +380,23 @@ class SyncServer {
 
   // --- helpers -----------------------------------------------------------
 
-  Future<Map<String, dynamic>> _body(Request request) async {
-    // Lecture par morceaux avec compteur : on refuse au-delà de [_maxBodyBytes]
-    // (413) au lieu d'accumuler un body arbitrairement grand en mémoire.
+  /// Lit le body JSON, avec un plafond [maxBytes] (défaut [_maxBodyBytes]).
+  ///
+  /// Deux garde-fous : le `Content-Length` annoncé est vérifié **avant** de lire
+  /// le premier octet (un client honnête est refusé sans coût), et la lecture
+  /// par morceaux recompte (un client malin peut mentir ou envoyer en
+  /// `chunked`).
+  Future<Map<String, dynamic>> _body(Request request, {int? maxBytes}) async {
+    final limit = maxBytes ?? _maxBodyBytes;
+    final declared = request.contentLength;
+    if (declared != null && declared > limit) {
+      throw _ApiError('payload too large', 413);
+    }
     final buffer = BytesBuilder();
     var total = 0;
     await for (final chunk in request.read()) {
       total += chunk.length;
-      if (total > _maxBodyBytes) {
+      if (total > limit) {
         throw _ApiError('payload too large', 413);
       }
       buffer.add(chunk);
@@ -137,10 +410,16 @@ class SyncServer {
     return decoded;
   }
 
-  int? _userId(Request request) {
+  /// Jeton du header `Authorization: Bearer <token>`, `null` s'il est absent.
+  String? _bearerToken(Request request) {
     final header = request.headers['authorization'];
     if (header == null || !header.startsWith('Bearer ')) return null;
-    final token = header.substring('Bearer '.length);
+    return header.substring('Bearer '.length);
+  }
+
+  int? _userId(Request request) {
+    final token = _bearerToken(request);
+    if (token == null) return null;
     return _db.userIdForToken(token);
   }
 
@@ -152,7 +431,7 @@ class SyncServer {
     return userId;
   }
 
-  Response _json(Map<String, dynamic> body, [int status = 200]) => Response(
+  Response _json(Object body, [int status = 200]) => Response(
         status,
         body: jsonEncode(body),
         headers: {'content-type': 'application/json'},
@@ -161,6 +440,11 @@ class SyncServer {
   // --- handlers ----------------------------------------------------------
 
   Future<Response> _register(Request request) async {
+    final ip = _clientIp(request);
+    if (_rateLimiter.isRegistrationLimitExceeded(ip)) {
+      _audit('REGISTER', ip, '429 registration rate limit exceeded');
+      throw _ApiError('too many registration attempts, please retry later', 429);
+    }
     final body = await _body(request);
     final email = (body['email'] as String?)?.trim().toLowerCase();
     final password = body['password'] as String?;
@@ -168,6 +452,7 @@ class SyncServer {
       throw _ApiError('email and password required', 400);
     }
     _checkCredentialsLength(email, password);
+    _checkNewPassword(password);
     // Jeton d'inscription (si configuré) : vérifié AVANT la recherche en base,
     // sinon un attaquant sans jeton pourrait deviner quels emails existent
     // (409 vs 403). Même message « manquant » et « erroné » : pas d'oracle.
@@ -183,7 +468,7 @@ class SyncServer {
     }
     final now = DateTime.now().millisecondsSinceEpoch;
     final salt = _auth.randomSalt();
-    final hash = _auth.hashPassword(password, salt);
+    final hash = await _authSemaphore.run(() async => _auth.hashPassword(password, salt));
     final userId = _db.createUser(email, hash, salt, now);
     final token = _auth.randomToken();
     _db.createSession(token, userId, now, now + _sessionTtl.inMilliseconds);
@@ -192,6 +477,11 @@ class SyncServer {
   }
 
   Future<Response> _login(Request request) async {
+    final ip = _clientIp(request);
+    if (_rateLimiter.isFailureLimitExceeded(ip)) {
+      _audit('LOGIN', ip, '429 rate limit exceeded');
+      throw _ApiError('too many attempts, please retry later', 429);
+    }
     final body = await _body(request);
     final email = (body['email'] as String?)?.trim().toLowerCase();
     final password = body['password'] as String?;
@@ -199,14 +489,35 @@ class SyncServer {
       throw _ApiError('email and password required', 400);
     }
     _checkCredentialsLength(email, password);
+    if (_rateLimiter.isFailureLimitExceeded(email)) {
+      _audit('LOGIN', email, '429 rate limit exceeded');
+      throw _ApiError('too many attempts, please retry later', 429);
+    }
     final user = _db.userByEmail(email);
-    if (user == null || !_auth.verifyPassword(password, user.$3, user.$2)) {
+    final (valid, needsUpgrade) = await _authSemaphore.run(() async {
+      if (user != null) {
+        return _auth.verifyPasswordWithUpgradeCheck(password, user.$3, user.$2);
+      } else {
+        _auth.hashPassword(password, _dummySalt);
+        return (false, false);
+      }
+    });
+    if (!valid) {
+      _rateLimiter.recordFailure(ip);
+      _rateLimiter.recordFailure(email);
       _audit('LOGIN', email, '401 invalid credentials');
       throw _ApiError('invalid credentials', 401);
     }
+    _rateLimiter.reset(email);
+    if (needsUpgrade) {
+      final newSalt = _auth.randomSalt();
+      final newHash = await _authSemaphore.run(() async => _auth.hashPassword(password, newSalt));
+      _db.updateUserPassword(user!.$1, newHash, newSalt);
+      _audit('LOGIN', email, 'upgraded password hash to Argon2id');
+    }
     final now = DateTime.now().millisecondsSinceEpoch;
     final token = _auth.randomToken();
-    _db.createSession(token, user.$1, now, now + _sessionTtl.inMilliseconds);
+    _db.createSession(token, user!.$1, now, now + _sessionTtl.inMilliseconds);
     _db.touchUser(user.$1, now);
     _audit('LOGIN', email, 'ok');
     return _json({'token': token});
@@ -232,15 +543,48 @@ class SyncServer {
     });
   }
 
+  /// État du coffre **sans le blob** (`GET /api/vault/meta`).
+  ///
+  /// La synchro périodique appelle ce point d'entrée : quelques dizaines
+  /// d'octets suffisent au client pour savoir s'il doit télécharger
+  /// l'enveloppe (voir `GET /api/vault`). Sans lui, chaque tick rapatriait le
+  /// blob entier — un coffre de 300 Ko toutes les deux minutes, pour un coffre
+  /// qui n'avait pas bougé.
+  Future<Response> _getVaultMeta(Request request) async {
+    final userId = _requireAuth(request);
+    final meta = _db.vaultMeta(userId);
+    if (meta == null) {
+      _audit('META', _emailOf(userId), '404 no vault');
+      return _json({'error': 'no vault'}, 404);
+    }
+    _audit('META', _emailOf(userId),
+        'v=${meta.version} ts=${meta.timestamp} size=${meta.size}B');
+    return _json({
+      'version': meta.version,
+      'timestamp': meta.timestamp,
+      'checksum': meta.checksum,
+      'size': meta.size,
+    });
+  }
+
+  /// `PUT /api/vault` — push du coffre.
+  ///
+  /// `{blob, version[, timestamp], checksum}` →
+  /// `{stored: true, version, timestamp, checksum}`.
+  ///
+  /// Le champ `timestamp` du client n'est plus utilisé (les versions
+  /// anciennes de l'app l'envoient encore) : le serveur assigne lui-même le
+  /// timestamp (horloge serveur, monotone — voir [Db.putVault]). Un appareil
+  /// dont l'horloge est en retard ne se fait donc plus rejeter son push, et
+  /// ses changements (suppressions comprises) atteignent le serveur.
   Future<Response> _putVault(Request request) async {
     final userId = _requireAuth(request);
-    final body = await _body(request);
+    final body = await _body(request, maxBytes: _maxVaultBodyBytes);
     final blobB64 = body['blob'] as String?;
     final version = body['version'] as int?;
-    final timestamp = body['timestamp'] as int?;
     final checksum = body['checksum'] as String?;
-    if (blobB64 == null || version == null || timestamp == null || checksum == null) {
-      throw _ApiError('blob, version, timestamp, checksum required', 400);
+    if (blobB64 == null || version == null || checksum == null) {
+      throw _ApiError('blob, version, checksum required', 400);
     }
     if (checksum.length > _maxChecksumLength) {
       throw _ApiError('checksum too long', 400);
@@ -251,34 +595,29 @@ class SyncServer {
     } on FormatException {
       throw _ApiError('invalid base64 blob', 400);
     }
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final stored = _db.putVault(userId, blob, version, timestamp, checksum, now);
-    if (!stored) {
-      final current = _db.getVault(userId)!;
-      _audit(
-        'PUSH',
-        _emailOf(userId),
-        'v=$version ts=$timestamp REJECTED (server has v=${current.$2} '
-        'ts=${current.$3})',
-      );
-      return _json(
-        {
-          'stored': false,
-          'blob': base64.encode(current.$1),
-          'version': current.$2,
-          'timestamp': current.$3,
-          'checksum': current.$4,
-        },
-        409,
-      );
+    if (blob.lengthInBytes > _maxVaultBlobBytes) {
+      throw _ApiError('vault blob too large', 413);
     }
-    _audit(
-      'PUSH',
-      _emailOf(userId),
-      'v=$version ts=$timestamp size=${blob.lengthInBytes}B stored',
-    );
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final ts = _db.putVault(userId, blob, version, checksum, now);
+    _audit('PUSH', _emailOf(userId), 'v=$version ts=$ts size=${blob.lengthInBytes}B stored');
     return _json(
-        {'stored': true, 'version': version, 'timestamp': timestamp, 'checksum': checksum});
+        {'stored': true, 'version': version, 'timestamp': ts, 'checksum': checksum});
+  }
+
+  /// `DELETE /api/session` : révoque la session courante.
+  ///
+  /// Sans cette route, « se déconnecter » côté client ne faisait qu'oublier le
+  /// jeton local : une copie (sauvegarde de `browser.storage`, disque volé)
+  /// restait valide jusqu'à l'expiration, 24 h. La route exige un jeton valide
+  /// — répondre à un jeton inconnu donnerait un oracle sur sa validité — mais
+  /// supprimer la session est sans effet de bord, donc l'appel est sûr à
+  /// répéter.
+  Future<Response> _logout(Request request) async {
+    final userId = _requireAuth(request);
+    _db.deleteSession(_bearerToken(request)!);
+    _audit('LOGOUT', _emailOf(userId), 'ok');
+    return _json({'revoked': true});
   }
 
   Future<Response> _deleteAccount(Request request) async {
@@ -296,32 +635,288 @@ class SyncServer {
   /// souvent une suspicion de compromission.
   Future<Response> _changePassword(Request request) async {
     final userId = _requireAuth(request);
+    final ip = _clientIp(request);
+    final email = _emailOf(userId);
+    if (_rateLimiter.isFailureLimitExceeded(ip) || _rateLimiter.isFailureLimitExceeded(email)) {
+      _audit('PASSWORD_CHANGE', email, '429 rate limit exceeded');
+      throw _ApiError('too many attempts, please retry later', 429);
+    }
     final body = await _body(request);
     final current = body['currentPassword'] as String?;
     final next = body['newPassword'] as String?;
     if (current == null || next == null) {
       throw _ApiError('currentPassword and newPassword required', 400);
     }
-    if (next.isEmpty) {
-      throw _ApiError('newPassword required', 400);
-    }
     if (next.length > _maxPasswordLength) {
       throw _ApiError('new password too long', 400);
     }
+    _checkNewPassword(next);
     final user = _db.userById(userId);
-    if (user == null || !_auth.verifyPassword(current, user.$3, user.$2)) {
-      _audit('PASSWORD_CHANGE', _emailOf(userId), '401 invalid current password');
+    final bool valid = await _authSemaphore.run(() async {
+      if (user == null) return false;
+      return _auth.verifyPassword(current, user.$3, user.$2);
+    });
+    if (!valid) {
+      _rateLimiter.recordFailure(ip);
+      _rateLimiter.recordFailure(email);
+      _audit('PASSWORD_CHANGE', email, '401 invalid current password');
       throw _ApiError('invalid current password', 401);
     }
+    _rateLimiter.reset(email);
     final salt = _auth.randomSalt();
-    final hash = _auth.hashPassword(next, salt);
+    final hash = await _authSemaphore.run(() async => _auth.hashPassword(next, salt));
     _db.updateUserPassword(userId, hash, salt);
     // Déconnecte les autres appareils (la session courante est préservée).
     final header = request.headers['authorization']!;
     final token = header.substring('Bearer '.length);
     _db.deleteSessionsExcept(userId, token);
-    _audit('PASSWORD_CHANGE', _emailOf(userId), 'ok');
+    _audit('PASSWORD_CHANGE', email, 'ok');
     return _json({'changed': true});
+  }
+
+  // --- groupes de partage ------------------------------------------------
+
+  /// Longueur maximale du nom d'un groupe (affiché dans une liste).
+  static const int _maxGroupNameLength = 64;
+
+  /// Taille maximale du blob d'un groupe (8 Mio) : un groupe partage quelques
+  /// centaines d'entrées, pas une base entière. Plus petit que le plafond du
+  /// coffre personnel pour borner ce qu'un membre peut imposer aux autres.
+  static const int _maxGroupBlobBytes = 8 * 1024 * 1024;
+
+  /// Routage de `api/groups…` (les ids sont des entiers serveur).
+  Future<Response> _groupsRoute(Request request, List<String> segments) async {
+    if (segments.length == 2) {
+      if (request.method == 'GET') return _listGroups(request);
+      if (request.method == 'POST') return _createGroup(request);
+      throw _ApiError('method not allowed', 405);
+    }
+    final groupId = int.tryParse(segments[2]);
+    if (groupId == null) throw _ApiError('invalid group id', 400);
+    if (segments.length == 3) {
+      if (request.method == 'GET') return _getGroup(request, groupId);
+      throw _ApiError('method not allowed', 405);
+    }
+    if (segments.length == 4 && segments[3] == 'vault') {
+      if (request.method == 'GET') return _getGroupVault(request, groupId);
+      if (request.method == 'PUT') return _putGroupVault(request, groupId);
+      throw _ApiError('method not allowed', 405);
+    }
+    if (segments.length == 5 && segments[3] == 'vault' && segments[4] == 'meta') {
+      if (request.method == 'GET') return _getGroupVaultMeta(request, groupId);
+      throw _ApiError('method not allowed', 405);
+    }
+    if (segments.length == 4 && segments[3] == 'members') {
+      if (request.method == 'POST') return _addGroupMember(request, groupId);
+      throw _ApiError('method not allowed', 405);
+    }
+    if (segments.length == 5 && segments[3] == 'members') {
+      if (request.method == 'DELETE') {
+        final targetUserId = int.tryParse(segments[4]);
+        if (targetUserId == null) throw _ApiError('invalid user id', 400);
+        return _removeGroupMember(request, groupId, targetUserId);
+      }
+      throw _ApiError('method not allowed', 405);
+    }
+    throw _ApiError('not found', 404);
+  }
+
+  /// Authentifie et vérifie l'appartenance au groupe [groupId].
+  ///
+  /// Renvoie toujours `404` (group not found) si le groupe n'existe pas OU si
+  /// l'appelant n'en est pas membre : un non-membre ne peut pas distinguer un
+  /// groupe inexistant d'un groupe auquel il n'a pas accès (anti-énumération
+  /// stricte des ids).
+  (int, String) _requireMember(Request request, int groupId) {
+    final userId = _requireAuth(request);
+    final role = _db.memberRole(groupId, userId);
+    if (role == null) {
+      _audit('GROUP_DENIED', _emailOf(userId), 'g=$groupId 404 not a member or not found');
+      throw _ApiError('group not found', 404);
+    }
+    return (userId, role);
+  }
+
+  Future<Response> _listGroups(Request request) async {
+    final userId = _requireAuth(request);
+    final groups = _db.groupsForUser(userId);
+    return _json([
+      for (final g in groups)
+        {
+          'id': g.id,
+          'name': g.name,
+          'key_version': g.keyVersion,
+          'role': g.role,
+        },
+    ]);
+  }
+
+  Future<Response> _createGroup(Request request) async {
+    final userId = _requireAuth(request);
+    final body = await _body(request);
+    final name = (body['name'] as String?)?.trim() ?? '';
+    if (name.isEmpty) throw _ApiError('name required', 400);
+    if (name.length > _maxGroupNameLength) throw _ApiError('name too long', 400);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final id = _db.createGroup(name, userId, now);
+    _audit('GROUP_CREATE', _emailOf(userId), 'g=$id name="$name"');
+    return _json({'id': id}, 201);
+  }
+
+  Future<Response> _getGroup(Request request, int groupId) async {
+    final (userId, role) = _requireMember(request, groupId);
+    final group = _db.groupById(groupId)!;
+    final members = _db.groupMembers(groupId);
+    _audit('GROUP_GET', _emailOf(userId), 'g=$groupId members=${members.length}');
+    return _json({
+      'id': group.id,
+      'name': group.name,
+      'key_version': group.keyVersion,
+      'role': role,
+      'members': [
+        for (final m in members) {'user_id': m.userId, 'email': m.email, 'role': m.role},
+      ],
+    });
+  }
+
+  /// Ajoute [email] au groupe. `owner` uniquement : un simple membre ne peut
+  /// pas faire entrer quelqu'un (il pourrait sinon élargir l'accès à son insu).
+  /// Le nouvel arrivant possède déjà `K_g` (transmise par QR hors serveur).
+  Future<Response> _addGroupMember(Request request, int groupId) async {
+    final (userId, role) = _requireMember(request, groupId);
+    if (role != 'owner') {
+      _audit('GROUP_JOIN', _emailOf(userId), 'g=$groupId 403 not owner');
+      throw _ApiError('only the owner can add members', 403);
+    }
+    final body = await _body(request);
+    final email = (body['email'] as String?)?.trim().toLowerCase();
+    if (email == null || email.isEmpty) throw _ApiError('email required', 400);
+    if (email.length > _maxEmailLength) throw _ApiError('email too long', 400);
+    final target = _db.userByEmail(email);
+    if (target == null) {
+      // Pas d'oracle d'existence de compte pour un simple membre (vérifié plus
+      // haut), mais l'owner a besoin du retour pour corriger une faute de
+      // frappe : 404 explicite, et l'action est journalisée.
+      _audit('GROUP_JOIN', _emailOf(userId), 'g=$groupId 404 unknown email $email');
+      throw _ApiError('unknown email', 404);
+    }
+    final targetId = target.$1;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    if (_db.memberRole(groupId, targetId) != null) {
+      // Idempotent : ré-ajouter un membre existant ne change ni son rôle ni
+      // `key_version` (aucune rotation de clé inutile).
+      _audit('GROUP_JOIN', _emailOf(userId), 'g=$groupId $email already member');
+      return Response(204);
+    }
+    _db.addGroupMember(groupId, targetId, 'member', now);
+    _audit('GROUP_JOIN', _emailOf(userId), 'g=$groupId added $email');
+    return Response(204);
+  }
+
+  /// Retire un membre : `owner` peut retirer n'importe qui, un membre ne peut
+  /// que se retirer lui-même (quitter). Chaque retrait incrémente
+  /// `key_version` : le propriétaire doit ensuite changer la clé du coffre de
+  /// groupe (rotation), sinon le partant garderait une copie exploitable.
+  ///
+  /// Si le dernier `owner` s'en va alors que d'autres membres restent, le
+  /// membre le plus ancien est promu `owner` : un groupe ne reste jamais sans
+  /// propriétaire.
+  Future<Response> _removeGroupMember(
+      Request request, int groupId, int targetUserId) async {
+    final (userId, role) = _requireMember(request, groupId);
+    final self = userId == targetUserId;
+    if (!self && role != 'owner') {
+      _audit('GROUP_REMOVE', _emailOf(userId), 'g=$groupId 403 not owner');
+      throw _ApiError('only the owner can remove other members', 403);
+    }
+    if (_db.memberRole(groupId, targetUserId) == null) {
+      throw _ApiError('not a member of this group', 404);
+    }
+    final now = DateTime.now().millisecondsSinceEpoch;
+    _db.removeGroupMember(groupId, targetUserId, now);
+    // Promotion automatique si le départ laisse le groupe sans owner.
+    final List<({int userId, String email, String role})> remaining =
+        _db.groupById(groupId) == null ? const [] : _db.groupMembers(groupId);
+    if (remaining.isNotEmpty && remaining.every((m) => m.role != 'owner')) {
+      _db.setGroupMemberRole(groupId, remaining.first.userId, 'owner');
+      _audit('GROUP_PROMOTE', _emailOf(remaining.first.userId),
+          'g=$groupId promoted to owner');
+    }
+    _audit(self ? 'GROUP_LEAVE' : 'GROUP_REMOVE', _emailOf(userId),
+        'g=$groupId uid=$targetUserId');
+    return Response(204);
+  }
+
+  Future<Response> _getGroupVault(Request request, int groupId) async {
+    final (userId, _) = _requireMember(request, groupId);
+    final vault = _db.getGroupVault(groupId);
+    if (vault == null) {
+      _audit('GROUP_PULL', _emailOf(userId), 'g=$groupId 404 no blob');
+      return _json({'error': 'no vault'}, 404);
+    }
+    _audit('GROUP_PULL', _emailOf(userId),
+        'g=$groupId v=${vault.$2} ts=${vault.$3} size=${vault.$1.lengthInBytes}B');
+    return _json({
+      'blob': base64.encode(vault.$1),
+      'version': vault.$2,
+      'timestamp': vault.$3,
+      'checksum': vault.$4,
+    });
+  }
+
+  /// État du blob du groupe **sans le blob**
+  /// (`GET /api/groups/{id}/vault/meta`) : « pull d'abord » compare les
+  /// timestamps sans rapatrier l'enveloppe du groupe.
+  Future<Response> _getGroupVaultMeta(Request request, int groupId) async {
+    final (userId, _) = _requireMember(request, groupId);
+    final meta = _db.groupVaultMeta(groupId);
+    if (meta == null) {
+      _audit('GROUP_META', _emailOf(userId), 'g=$groupId 404 no blob');
+      return _json({'error': 'no vault'}, 404);
+    }
+    _audit('GROUP_META', _emailOf(userId),
+        'g=$groupId v=${meta.version} ts=${meta.timestamp} size=${meta.size}B');
+    return _json({
+      'version': meta.version,
+      'timestamp': meta.timestamp,
+      'checksum': meta.checksum,
+      'size': meta.size,
+    });
+  }
+
+  Future<Response> _putGroupVault(Request request, int groupId) async {
+    final (userId, _) = _requireMember(request, groupId);
+    final body = await _body(request, maxBytes: _maxGroupBodyBytes);
+    final blobB64 = body['blob'] as String?;
+    final version = body['version'] as int?;
+    final checksum = body['checksum'] as String?;
+    if (blobB64 == null || version == null || checksum == null) {
+      throw _ApiError('blob, version, checksum required', 400);
+    }
+    if (checksum.length > _maxChecksumLength) {
+      throw _ApiError('checksum too long', 400);
+    }
+    final Uint8List blob;
+    try {
+      blob = base64.decode(blobB64);
+    } on FormatException {
+      throw _ApiError('invalid base64 blob', 400);
+    }
+    if (blob.lengthInBytes > _maxGroupBlobBytes) {
+      throw _ApiError('group blob too large', 413);
+    }
+    // Timestamp assigné par le serveur (même règle que _putVault) : l'horloge
+    // des membres n'est pas fiable.
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final ts = _db.putGroupVault(groupId, blob, version, checksum, now);
+    _audit('GROUP_PUSH', _emailOf(userId),
+        'g=$groupId v=$version ts=$ts size=${blob.lengthInBytes}B stored');
+    return _json({
+      'stored': true,
+      'version': version,
+      'timestamp': ts,
+      'checksum': checksum,
+    });
   }
 }
 

@@ -6,8 +6,11 @@ import '../app_version.dart';
 import '../l10n/app_localizations.dart';
 import '../platform/biometric_backend.dart';
 import '../platform/biometric_factory.dart';
+import '../state/master_password_policy.dart';
 import '../state/settings.dart';
 import '../state/vault_controller.dart';
+import 'vault_error_text.dart';
+import 'widgets/strength_meter.dart';
 
 /// Écran de déblocage : mot de passe maître, ou création du coffre si
 /// aucun fichier n'existe. Biométrie optionnelle (si disponible et activée).
@@ -91,17 +94,43 @@ class _UnlockScreenState extends State<UnlockScreen> {
           // Met à jour le mdp stocké (au cas où il a changé).
           await _storage.write(key: 'master_password', value: password);
         }
+        _showVaultError(vault);
       }
       if (mounted) {
         // Le changement d'état (isUnlocked) fait basculer la racine.
         _passwordCtrl.clear();
         _confirmCtrl.clear();
       }
-    } on Exception catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+    } catch (e) {
+      // `create()` relance : préférer l'erreur typée du contrôleur (traduite)
+      // au `toString()` brut de l'exception. On attrape `Object` et non
+      // `Exception` : les échecs de plateforme (`UnsupportedError`,
+      // `RangeError`…) sont des `Error` — sans cette branche, le bouton
+      // semblait ne rien faire.
+      if (mounted) {
+        final error = vault.error;
+        setState(
+          () => _error = error != null
+              ? vaultErrorText(AppLocalizations.of(context), error)
+              : e.toString(),
+        );
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Affiche (traduite) l'erreur retenue par le contrôleur.
+  ///
+  /// `unlock()` ne lève pas d'exception : il stocke la raison de l'échec
+  /// (`VaultError`) — sans ce report, un mot de passe erroné ne produisait
+  /// aucun message.
+  void _showVaultError(VaultController vault) {
+    if (vault.isUnlocked || !mounted) return;
+    final error = vault.error;
+    if (error == null) return;
+    final l10n = AppLocalizations.of(context);
+    setState(() => _error = vaultErrorText(l10n, error));
   }
 
   Future<void> _biometricUnlock() async {
@@ -146,6 +175,8 @@ class _UnlockScreenState extends State<UnlockScreen> {
       if (vault.isUnlocked && mounted) {
         _hint = null;
         _passwordCtrl.clear();
+      } else {
+        _showVaultError(vault);
       }
     } on Exception catch (e) {
       if (mounted) setState(() => _error = e.toString());
@@ -326,11 +357,28 @@ class _UnlockScreenState extends State<UnlockScreen> {
                           onPressed: () => setState(() => _obscure = !_obscure),
                         ),
                       ),
-                      validator: (v) =>
-                          (v == null || v.isEmpty) ? l10n.required : null,
+                      // Le minimum ne s'applique qu'à la création : un coffre
+                      // créé avant cette règle doit rester ouvrable.
+                      validator: (v) {
+                        if (!_isCreating) {
+                          return (v == null || v.isEmpty) ? l10n.required : null;
+                        }
+                        return switch (checkMasterPassword(v)) {
+                          null => null,
+                          MasterPasswordIssue.empty => l10n.required,
+                          MasterPasswordIssue.tooShort =>
+                            l10n.masterPasswordTooShort,
+                        };
+                      },
+                      onChanged: _isCreating ? (_) => setState(() {}) : null,
                       onFieldSubmitted: _isCreating ? null : (_) => _submit(),
                     ),
                     if (_isCreating) ...[
+                      const SizedBox(height: 8),
+                      StrengthMeterWidget(
+                        password: _passwordCtrl.text,
+                        visible: _passwordCtrl.text.isNotEmpty,
+                      ),
                       const SizedBox(height: 12),
                       TextFormField(
                         controller: _confirmCtrl,

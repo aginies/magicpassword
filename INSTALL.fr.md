@@ -7,10 +7,16 @@ navigateur depuis les sources.
 
 ## Prérequis
 
+Lancez `./build.sh needed` pour vérifier tout cela sur votre machine : le
+script coche ce qui est installé, affiche la commande d'installation de votre
+distribution et n'installe rien. Flutter n'est pas empaqueté — installez-le à
+la main ([installation manuelle](https://docs.flutter.dev/install/manual)).
+
 | Composant | Requis pour |
 |---|---|
 | Flutter (stable) + Dart | app, serveur |
-| `clang`, `cmake`, `ninja`, `pkg-config`, `libgtk-3-dev`, `libsecret-1-dev`, `liblzma-dev` | build Linux uniquement |
+| Build Linux : `clang`, `cmake`, `ninja`, `pkg-config` | build Linux uniquement |
+| En-têtes GTK 3, en-têtes Secret Service, liblzma — **openSUSE** : `gtk3-devel`, `libsecret-devel`, `liblzma5` ; **Debian/Ubuntu** : `libgtk-3-dev`, `libsecret-1-dev`, `liblzma-dev` | build Linux uniquement |
 | JDK 17 + Android SDK (`ANDROID_HOME`) | build Android uniquement |
 | Node 22 + npm | extension uniquement |
 
@@ -34,6 +40,7 @@ PORT=8888 DB_PATH=/var/lib/magicpassword/magicpassword_server.db \
 | `DB_PATH`    | `magicpassword_server.db`   | chemin de la base SQLite |
 | `STALE_DAYS` | `360`                       | purger les comptes inactifs depuis plus de N jours (`0` désactive) |
 | `REGISTRATION_TOKEN` | *(vide)*           | si défini, l'inscription exige ce jeton (ouverte sinon) — recommandé pour un serveur exposé sur internet |
+| `TRUST_PROXY` | *(non défini)*           | `1` fait lire `X-Forwarded-For` au serveur pour son rate limiting par IP. **Uniquement** derrière un reverse proxy maîtrisé : sur un serveur joignable directement, l'en-tête est écrit par le client, qui pourrait donc changer de clé de rate limit à chaque requête |
 
 Les mêmes réglages peuvent être passés en ligne de commande — `--db PATH`,
 `--port N`, `--stale-days N` (voir `--help`) — et ils surchargent les
@@ -80,12 +87,21 @@ contient tous les comptes et tous les coffres chiffrés.
 Dans l'app (*Réglages → compte de sync*), saisir l'URL du serveur
 (`http://<hôte>:8888`, ou l'URL HTTPS derrière le proxy), puis s'enregistrer.
 
-## 2. App (Android, Linux)
+> **Le mot de passe maître qui déverrouille le coffre est celui du coffre
+> stocké sur le serveur.** À la connexion, un coffre déjà présent sur le
+> serveur (plus récent) remplace le coffre local : le mot de passe qui ouvre
+> ensuite l'app est donc le sien — y compris s'il a été changé depuis un autre
+> appareil. Le mot de passe du compte serveur sert uniquement à ouvrir la
+> session, il ne déchiffre rien. Notez le mot de passe maître avant de vous
+> connecter : sans lui, personne ne peut récupérer le coffre, pas même le
+> serveur.
+
+## 2. App (Android, Linux, Windows)
 
 ```sh
 ./build.sh linux    # bundle desktop
 ./build.sh android  # APK + AAB release
-./build.sh          # les deux, plus web
+./build.sh          # les deux
 ```
 
 - **Linux** : `app/build/linux/x64/release/bundle/magicpassword` — un bundle
@@ -94,6 +110,15 @@ Dans l'app (*Réglages → compte de sync*), saisir l'URL du serveur
   - `app/build/app/outputs/flutter-apk/app-release.apk` — installation directe
     (`adb install` ou copie sur le téléphone) ;
   - `app/build/app/outputs/bundle/release/app-release.aab` — pour le store.
+- **Windows** : `magicpassword-<tag>-windows-x64.zip` depuis la Release GitHub.
+  Le décompresser où l'on veut et lancer `magicpassword.exe` ; pas d'installeur,
+  rien à installer avant. Pour le construire soi-même :
+  `flutter build windows --release` dans `app/`, sur une machine Windows avec
+  Visual Studio 2022 et la charge de travail *Développement desktop en C++* —
+  `build.sh` n'a pas de cible `windows`, le job CI `app-windows`
+  (`.github/workflows/dart.yml`) est la référence. Sortie :
+  `app/build/windows/x64/runner/Release/`, garder le `.exe`, les DLL et `data/`
+  ensemble.
 
 > **Déverrouillage biométrique sur Linux** : deux paquets d'exécution sont
 > nécessaires, en plus des dépendances de build ci-dessus : `fprintd` (démon
@@ -105,13 +130,16 @@ Dans l'app (*Réglages → compte de sync*), saisir l'URL du serveur
 ### Où est le fichier du coffre ?
 
 Le coffre est un fichier unique, **`magicpassword.mpvault`**, dans le
-répertoire documents de l'app :
+répertoire de données de l'app — pas dans `~/Documents` :
 
 | Plateforme | Emplacement |
 |---|---|
-| Linux | `~/.local/share/magicpassword/magicpassword.mpvault` |
+| Linux | `~/.local/share/magicpassword/magicpassword.mpvault` (`$XDG_DATA_HOME`) |
 | Android | `/storage/emulated/0/Android/data/com.magicpassword.magicpassword/files/magicpassword.mpvault` |
-| Web | IndexedDB du navigateur (même nom de fichier) |
+
+Un coffre resté dans `~/Documents` (0.9.5 et antérieurs) y est déplacé
+automatiquement au démarrage suivant (l'ancien fichier disparaît, le nouveau
+apparaît ; un fichier déjà présent au nouvel emplacement n'est jamais écrasé).
 
 Sauvegarde : copier ce fichier. Restauration : le remettre en place.
 L'extension navigateur ouvre le même fichier (section 3).
@@ -121,16 +149,22 @@ L'extension navigateur ouvre le même fichier (section 3).
 ```sh
 cd extension
 npm install
-npm run build       # → extension/dist/
+npm run build        # → extension/dist/firefox/
+npm run build:chrome # → extension/dist/chrome/
 ```
+
+Chaque navigateur a son **propre répertoire de sortie**, les deux manifestes
+étant incompatibles (le build Firefox retire la permission Chrome `offscreen`
+et `background.service_worker` ; un build Firefox chargé dans Chrome n'aurait
+même aucun background).
 
 La charger en mode développeur :
 
 - **Chrome / Edge / Brave** : ouvrir `chrome://extensions` → activer le
   **Mode développeur** → **Charger l'extension non empaquetée** → sélectionner
-  `extension/dist/`.
+  `extension/dist/chrome/`.
 - **Firefox ≥ 142** : ouvrir `about:debugging#/runtime/this-firefox` →
-  **Charger un module temporaire…** → sélectionner `dist/manifest.json`
+  **Charger un module temporaire…** → sélectionner `dist/firefox/manifest.json`
   (temporaire jusqu'à la fermeture du navigateur ; pour une installation
   permanente, utiliser le `.xpi` ci-dessous).
 
@@ -139,26 +173,81 @@ Paquets store :
 ```sh
 npm run package:chrome   # → dist-artifacts/magicpassword-<ver>-chrome.zip
 npm run package:firefox  # → dist-artifacts/magicpassword-<ver>-firefox.xpi
+npm run package:source   # → dist-artifacts/magicpassword-<ver>-extension-source.tar.gz
+npm run package          # les trois
 ```
+
+Depuis la racine du dépôt, les mêmes paquets s'obtiennent avec une cible
+chacune :
+
+```sh
+./build.sh extension         # dist/firefox/ + dist/chrome/ + .zip Chrome + .xpi Firefox + archive source
+./build.sh chrome            # .zip Chrome seul
+./build.sh firefox           # .xpi Firefox seul
+./build.sh extension-source  # archive source propre seule
+```
+
+L'archive source est le fichier à remettre à un store qui relit le code
+(addons.mozilla.org, par exemple) : le paquet livré est minifié, donc illisible.
+Elle contient les sources, le lockfile et un `SOURCE.txt` avec la recette de
+reconstruction (`npm ci && npm run build:chrome`) — sans `node_modules/` ni
+`dist/`.
 
 ### Utiliser l'extension
 
-1. Cliquer sur l'icône de la barre d'outils → **« Ouvrir un coffre… »** →
-   choisir son fichier `magicpassword.mpvault` (le coffre de l'app, copié sur
-   cette machine) et saisir le mot de passe maître. Cocher **« Mémoriser ce
-   coffre »** pour un déverrouillage en un clic ensuite.
+Le popup lit le coffre depuis l'une de deux **sources** (⚙️ *Configuration*,
+qui ouvre la page de réglages) :
+
+| Source | D'où vient le coffre |
+|---|---|
+| **Fichier local (.mpvault)** | Une copie du fichier de coffre que vous choisissez — rien ne quitte la machine. |
+| **Serveur en ligne** | Le serveur de sync de la section 1, avec le même compte que l'app. Lecture seule : l'extension ne fait que **tirer**, jamais de push. |
+
+#### Fichier local
+
+1. Cliquer sur l'icône de la barre d'outils → **« 🔓 Ouvrir un coffre… »** :
+   le fichier se choisit dans une fenêtre dédiée (le sélecteur natif refermerait
+   le popup et ferait perdre le fichier), avec le mot de passe maître.
 2. Sur une page de connexion, un **badge** apparaît en bas à droite (uniquement
    si la page contient un champ mot de passe). Le cliquer, choisir une entrée,
    c'est fait — le formulaire est rempli.
-3. En option :
-   - **Remplissage automatique au chargement** (case dans le popup) remplit le
-     formulaire automatiquement si l'entrée correspondante existe et que les
-     deux champs sont vides.
-   - `Ctrl+Shift+L` / `Cmd+Shift+L` remplit avec la dernière entrée utilisée
-     sur ce site.
-   - Le popup liste toutes les entrées (recherche + copie
-     utilisateur/mot de passe).
 
-L'extension ne parle jamais au réseau : le coffre est ouvert localement dans
-le navigateur, les entrées déchiffrées vivent en mémoire (auto-lock 5 min) et
-le mot de passe maître n'est jamais stocké.
+Le fichier n'est **pas** conservé d'une session à l'autre : chaque nouvelle
+session du navigateur le redemande (le mot de passe maître n'est jamais
+stocké).
+
+#### Serveur en ligne (mode sync)
+
+1. Côté app : connecter l'app au serveur et lui faire pousser le coffre une
+   fois (section 1) — l'extension ne crée pas de coffre sur le serveur.
+2. Dans l'extension : ⚙️ **Configuration** → *Source du coffre* : **Serveur en
+   ligne**, puis l'**adresse du serveur** (`https://…` ; `http://` n'est
+   accepté que sur `localhost`) et l'**email** du compte de l'app.
+3. De retour dans le popup, l'onglet *Serveur en ligne* affiche cette adresse
+   et cet email (en lecture seule) : saisir le **mot de passe serveur** et le
+   **mot de passe maître**, puis **🔓 Se connecter**. Le mot de passe serveur
+   n'est demandé qu'à la première connexion de la session : le **jeton de
+   session** est ensuite conservé (TTL 24 h côté serveur, révoqué par un
+   changement de mot de passe, effacé si le serveur ou l'email change) et un
+   déverrouillage ultérieur ne demande plus que le mot de passe maître.
+4. Le coffre est récupéré **en lecture seule** ; les modifications se font dans
+   l'app, l'extension les récupère au pull suivant. Hors ligne, le dernier blob
+   tiré dans la session est réutilisé — le mot de passe maître reste nécessaire
+   pour le déchiffrer, et un jeton refusé (401) redemande toujours le mot de
+   passe serveur.
+
+#### Dans les deux modes
+
+- **Remplissage automatique au chargement** (case dans le popup) remplit le
+  formulaire automatiquement si l'entrée correspondante existe et que les deux
+  champs sont vides.
+- `Ctrl+Shift+L` / `Cmd+Shift+L` remplit avec la dernière entrée utilisée sur
+  ce site.
+- Le popup liste toutes les entrées (recherche + copie utilisateur/mot de
+  passe) ; le presse-papiers est effacé 45 s après la copie.
+
+Le mot de passe maître n'est jamais stocké et les entrées déchiffrées vivent en
+mémoire (auto-lock 5 min). Seule la source **serveur en ligne** parle au
+réseau, et uniquement au serveur configuré (HTTPS obligatoire, `http` toléré
+seulement sur `localhost`) ; en mode **fichier local**, rien ne quitte le
+navigateur.

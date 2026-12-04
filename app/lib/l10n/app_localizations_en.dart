@@ -22,10 +22,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get newEntry => 'New entry';
 
   @override
-  String get searchHint => 'Search…';
+  String get addFromQr => 'Add from a 2FA QR code';
 
   @override
-  String get filterAll => 'All';
+  String get scanOtpQr => 'Scan the 2FA QR code';
+
+  @override
+  String get otpQrInvalid =>
+      'This QR code is not a valid 2FA URI (otpauth://).';
+
+  @override
+  String get searchHint => 'Search…';
 
   @override
   String filterAllCount(int count) {
@@ -41,14 +48,19 @@ class AppLocalizationsEn extends AppLocalizations {
   String get filterFavorites => 'Favorites';
 
   @override
-  String get filterWeak => 'Weak';
-
-  @override
-  String get filterReused => 'Reused';
-
-  @override
   String filterReusedCount(int count) {
     return 'Reused ($count)';
+  }
+
+  @override
+  String reusedGroup(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Password shared by $count entries',
+      one: 'Password shared by 1 entry',
+    );
+    return '$_temp0';
   }
 
   @override
@@ -144,6 +156,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get themeDark => 'Dark';
 
   @override
+  String get themeAmoled => 'AMOLED dark';
+
+  @override
   String get language => 'Language';
 
   @override
@@ -157,6 +172,19 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get languageGerman => 'Deutsch';
+
+  @override
+  String get textSize => 'Text size';
+
+  @override
+  String get textSizeHint =>
+      'Enlarges or shrinks all text in the app, on top of the system setting.';
+
+  @override
+  String get textSizeDecrease => 'Smaller text';
+
+  @override
+  String get textSizeIncrease => 'Larger text';
 
   @override
   String get security => 'Security';
@@ -368,9 +396,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get author => 'Author';
 
   @override
-  String get footer => '100% PQC · offline-first · GPL-3.0';
-
-  @override
   String get typeWeb => 'Web';
 
   @override
@@ -447,6 +472,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get shareScan => 'Scan';
+
+  @override
+  String get torchToggle => 'Torch';
+
+  @override
+  String get close => 'Close';
 
   @override
   String get sharePaste => 'Paste';
@@ -763,6 +794,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get passwordMismatch => 'Passwords do not match';
 
   @override
+  String get masterPasswordTooShort => 'At least 8 characters';
+
+  @override
   String get createVaultBtn => 'Create the vault';
 
   @override
@@ -875,6 +909,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Sync your vault to a server (end-to-end encrypted).';
 
   @override
+  String get syncMasterPasswordNote =>
+      'Two different passwords: the server account password (above) signs you in, the master password unlocks the vault. After syncing, the vault you unlock is the one on the server: its master password applies, including after a change made on another device. Without it the vault cannot be recovered — not even by the server.';
+
+  @override
+  String get syncMasterPasswordNoteTitle => 'Master password and server';
+
+  @override
   String get syncConnected => 'Connected to server';
 
   @override
@@ -908,6 +949,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get syncPulledNewer => 'Vault updated from the server';
 
   @override
+  String get syncPushedLocal => 'Changes sent to the server';
+
+  @override
   String get syncUpToDate => 'Vault already up to date';
 
   @override
@@ -936,15 +980,53 @@ class AppLocalizationsEn extends AppLocalizations {
   String get syncOffline => 'Offline';
 
   @override
-  String get syncSessionExpired =>
-      'Session expired — sign in again from settings.';
+  String get syncSessionExpired => 'Session expired — tap to reconnect.';
 
   @override
   String get syncReconnect => 'Reconnect';
 
   @override
+  String get syncNeedReconnect => 'need to reconnect';
+
+  @override
   String get syncReconnectHint =>
       'Your session has expired. Enter your password to reconnect.';
+
+  @override
+  String get syncBiometric => 'Reconnect with biometrics';
+
+  @override
+  String get syncBiometricHint =>
+      'Renew the session with fingerprint / Face ID instead of typing the account password again.';
+
+  @override
+  String get syncBiometricStore => 'Account password';
+
+  @override
+  String get syncBiometricStoreHint =>
+      'Entered once: it is kept in the device secure keystore and read back after a biometric check.';
+
+  @override
+  String get syncBiometricReconnect => 'Reconnect with biometrics';
+
+  @override
+  String get syncBiometricReason =>
+      'Confirm your identity to reconnect to the server';
+
+  @override
+  String get syncBiometricNoPassword =>
+      'No password stored yet: type it once to store it.';
+
+  @override
+  String get syncBiometricStale =>
+      'The stored password was refused (it changed on another device): type it again.';
+
+  @override
+  String get syncBiometricFailed => 'Biometrics refused.';
+
+  @override
+  String get syncBiometricStoreFailed =>
+      'Could not store the password in the device keystore.';
 
   @override
   String get syncDeleteAccount => 'Delete account';
@@ -974,4 +1056,200 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get passwordChanged => 'Password changed';
+
+  @override
+  String get vaultErrorMissing => 'No vault found.';
+
+  @override
+  String get vaultErrorWrongPassword => 'Incorrect master password.';
+
+  @override
+  String get vaultErrorCorrupt => 'Corrupted vault.';
+
+  @override
+  String get vaultErrorCreateFailed => 'Vault creation failed.';
+
+  @override
+  String get vaultErrorOpenFailed => 'Vault opening failed.';
+
+  @override
+  String get vaultErrorSaveFailed => 'Vault saving failed.';
+
+  @override
+  String get vaultErrorChangePasswordFailed =>
+      'Changing the master password failed.';
+
+  @override
+  String vaultErrorWithDetail(String message, String detail) {
+    return '$message ($detail)';
+  }
+
+  @override
+  String get groupsTitle => 'Shared groups';
+
+  @override
+  String get groupsTab => 'Groups';
+
+  @override
+  String get groupsHint =>
+      'A group is a shared KDBX vault: the key comes as a QR code and never goes through the server.';
+
+  @override
+  String get groupsEmpty => 'No groups yet.';
+
+  @override
+  String get groupCreate => 'Create a group';
+
+  @override
+  String get groupCreateHint =>
+      'The group is created on the sync server; you own it.';
+
+  @override
+  String get groupNameLabel => 'Group name';
+
+  @override
+  String get groupJoin => 'Join a group';
+
+  @override
+  String get groupJoinHint =>
+      'Scan the owner\'s QR code, or paste the share code.';
+
+  @override
+  String get groupJoinHintPaste =>
+      'Paste the share code given by the group owner.';
+
+  @override
+  String get groupScanQr => 'Scan a QR code';
+
+  @override
+  String get groupScanHint =>
+      'Point the camera at the QR code shown on the owner\'s phone.';
+
+  @override
+  String get groupCodeLabel => 'Share code';
+
+  @override
+  String get groupCodeInvalid => 'Unreadable code.';
+
+  @override
+  String get groupJoinAction => 'Join';
+
+  @override
+  String get groupLeave => 'Leave group';
+
+  @override
+  String get groupLeaveConfirm =>
+      'The group stays for the other members; your local copy of the key is forgotten.';
+
+  @override
+  String get groupMembers => 'Members';
+
+  @override
+  String get groupRoleOwner => 'owner';
+
+  @override
+  String get groupRoleMember => 'member';
+
+  @override
+  String get groupAddMember => 'Add a member';
+
+  @override
+  String get groupAddMemberHint =>
+      'The account must already exist on the sync server.';
+
+  @override
+  String get groupEmailLabel => 'Email address';
+
+  @override
+  String get groupRevoke => 'Revoke';
+
+  @override
+  String get groupRevokeConfirm =>
+      'The member is removed and the key rotates: the remaining members must scan the new QR code.';
+
+  @override
+  String get groupShareQr => 'Share QR code';
+
+  @override
+  String get groupShareQrHint =>
+      'Pass it to the members — never to the server.';
+
+  @override
+  String get qrEnlarge => 'Enlarge';
+
+  @override
+  String get groupNoKey => 'No key for this group: scan the owner\'s QR code.';
+
+  @override
+  String get groupEntriesEmpty => 'No entries in this group.';
+
+  @override
+  String get groupUnshare => 'Remove from group';
+
+  @override
+  String groupUnshareMsg(String title) {
+    return '“$title” is removed from the group for every member. Your personal entry is not touched.';
+  }
+
+  @override
+  String get groupUnshared => 'Removed from the group.';
+
+  @override
+  String get groupKeyRotated =>
+      'The group key changed (a member was revoked): scan the new QR code.';
+
+  @override
+  String get groupErrNotConnected =>
+      'Connect the sync server (Settings → Sync) to use groups.';
+
+  @override
+  String get groupErrNotMember =>
+      'Your account is not a member yet: the owner must add it first.';
+
+  @override
+  String get groupErrNetwork => 'Server unreachable.';
+
+  @override
+  String get groupErrServer => 'The server refused the operation.';
+
+  @override
+  String get groupErrWrongKey =>
+      'The key does not decrypt this group: scan the QR code again.';
+
+  @override
+  String get groupConflictReloaded =>
+      'The group was modified elsewhere: the newest version was loaded.';
+
+  @override
+  String get groupNoGroupsForShare => 'Create or join a group first.';
+
+  @override
+  String get shareInGroup => 'Share into a group…';
+
+  @override
+  String get shareInGroupTotpWarning =>
+      'This entry holds a TOTP secret: it is copied as-is into the group.';
+
+  @override
+  String groupSharedIn(String name) {
+    return 'Shared in “$name”.';
+  }
+
+  @override
+  String get groupErrNoBlob =>
+      'The group vault has not been created yet (interrupted creation).';
+
+  @override
+  String get retry => 'Retry';
+
+  @override
+  String get groupJoined => 'Group joined.';
+
+  @override
+  String groupCreated(String name) {
+    return 'Group “$name” created — show its QR code to invite members.';
+  }
+
+  @override
+  String get groupMemberAdded => 'Member added.';
 }

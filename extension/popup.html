@@ -13,6 +13,9 @@
       --accent: #38bdf8;
       --danger: #f87171;
       --ok: #34d399;
+      /* En-tête de la vue verrouillée : orange = mot de passe à ressaisir. */
+      --locked: #f97316;
+      --locked-ink: #1c1917;
     }
     * { box-sizing: border-box; }
     body {
@@ -36,6 +39,14 @@
     header h1 { margin: 0; font-size: 16px; display: flex; align-items: center; gap: 8px; }
     /* Icône réelle de l'extension (même source que le manifeste : icons/). */
     header h1 img { width: 22px; height: 22px; border-radius: 6px; display: block; }
+    /* Coffre verrouillé (il faut ressaisir le mot de passe maître) : l'en-tête
+       passe en orange vif avec un texte sombre — l'état se voit d'un coup
+       d'œil, sans avoir à lire le formulaire. Les boutons de l'en-tête suivent
+       (le seul visible ici est l'engrenage de configuration). */
+    body.locked header { background: var(--locked); }
+    body.locked header h1 { color: var(--locked-ink); }
+    body.locked .gen-icon { background: rgba(28, 25, 23, .16); color: var(--locked-ink); }
+    body.locked .gen-icon:hover { background: rgba(28, 25, 23, .3); }
     .header-actions { display: flex; gap: 8px; }
     .lock-btn {
       background: var(--panel-2); color: var(--text); border: none;
@@ -210,10 +221,14 @@
     [hidden] { display: none !important; }
   </style>
 </head>
-<body>
+<body class="locked">
   <header>
     <h1><img src="icons/icon-32.png" alt="" aria-hidden="true"> MagicPassword</h1>
     <div class="header-actions">
+      <!-- Engrenage visible aussi VERROUILLÉ : sans lui, changer de serveur
+           (ou d'URL/email, auto-lock) obligeait à déverrouiller d'abord. -->
+      <button id="headerConfigBtn" class="gen-icon" data-i18n-title="openConfig"
+        title="Configuration" aria-label="Configuration">⚙️</button>
       <button id="lockBtn" class="lock-btn" data-i18n="lock" hidden>🔒 Verrouiller</button>
     </div>
   </header>

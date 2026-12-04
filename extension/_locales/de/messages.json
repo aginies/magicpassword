@@ -151,6 +151,9 @@
   "emptyVault": {
     "message": "Leerer Tresor."
   },
+  "moreResults": {
+    "message": "Verfeinern Sie die Suche, um die übrigen Einträge zu sehen."
+  },
   "untitledEntry": {
     "message": "(ohne Titel)"
   },

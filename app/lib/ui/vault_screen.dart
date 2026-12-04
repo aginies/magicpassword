@@ -3,12 +3,16 @@ import 'package:magicpassword_core/magicpassword_core.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/app_localizations.dart';
+import '../platform/camera.dart';
+import '../platform/secure_clipboard.dart';
+import '../state/group_controller.dart';
+import '../state/otp_entry.dart';
 import '../state/vault_controller.dart';
 import 'entry_detail_screen.dart';
 import 'entry_edit_screen.dart';
-import 'trash_screen.dart';
 import 'widgets/entry_tile.dart';
 import 'widgets/entry_type_filter.dart';
+import 'widgets/qr_scanner_screen.dart';
 import 'widgets/sync_status.dart';
 
 /// Écran principal du coffre : recherche, filtres, liste.
@@ -52,15 +56,41 @@ class _VaultScreenState extends State<VaultScreen> {
     );
   }
 
-  Future<void> _openEdit({Entry? entry}) async {
+  Future<void> _openEdit({Entry? entry, EntryDraft? draft}) async {
     await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => EntryEditScreen(entry: entry)),
+      MaterialPageRoute<void>(
+        builder: (_) => EntryEditScreen(entry: entry, draft: draft),
+      ),
     );
+  }
+
+  /// Ajout depuis un QR code 2FA (bouton QR, smartphones uniquement) :
+  /// scan → brouillon d'entrée web prérempli (titre, identifiant, URL, OTP) →
+  /// formulaire ouvert pour revoir et enregistrer (le mot de passe n'est pas
+  /// dans le QR).
+  Future<void> _addFromQr() async {
+    final l10n = AppLocalizations.of(context);
+    final raw = await Navigator.of(context).push<String>(
+      MaterialPageRoute<String>(
+        builder: (_) => QrScannerScreen(title: l10n.scanOtpQr),
+      ),
+    );
+    if (raw == null || !mounted) return;
+    final draft = draftFromOtpAuthUri(raw);
+    if (draft == null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(l10n.otpQrInvalid)));
+      return;
+    }
+    await _openEdit(draft: draft);
   }
 
   Future<void> _lock() async {
     final vault = context.read<VaultController>();
     await vault.save();
+    if (mounted) context.read<GroupController>().lock();
+    await SecureClipboard.clearIfSecretPresent();
     vault.lock();
   }
 
@@ -200,6 +230,51 @@ class _VaultScreenState extends State<VaultScreen> {
     );
   }
 
+  /// Tile d'une entrée (partagée par la liste simple et la liste groupée
+  /// « Réutilisés »).
+  Widget _buildEntryTile(Entry e, VaultController vault) {
+    return EntryTile(
+      entry: e,
+      selecting: _selecting,
+      selected: _selected.contains(e),
+      onTap: () => _selecting ? _toggleSelect(e) : _openDetail(e),
+      onLongPress: () => _onLongPress(e),
+      onFavorite: () => vault.toggleFavorite(e),
+    );
+  }
+
+  /// Liste de l'onglet « Réutilisés » : les entrées qui partagent le même mot
+  /// de passe sont rendues côte à côte sous un en-tête (« Mot de passe
+  /// partagé par N entrées »), pour voir d'un coup d'œil quelles entrées
+  /// corriger ensemble. Une entrée isolée (recherche / filtre ne laissant
+  /// qu'un membre du groupe) est rendue sans en-tête : ce n'est plus un
+  /// doublon dans la vue.
+  Widget _buildReusedList(BuildContext context, VaultController vault) {
+    // Lignes aplaties : en-tête de groupe, puis ses entrées. La liste reste
+    // paresseuse (ListView.builder) malgré les en-têtes.
+    final rows = <_ReusedRow>[
+      for (final group in vault.reusedGroups)
+        if (group.length > 1)
+          ...[
+            _ReusedHeaderRow(group.length),
+            for (final e in group) _ReusedEntryRow(e),
+          ]
+        else
+          _ReusedEntryRow(group.first),
+    ];
+
+    return ListView.builder(
+      padding: const EdgeInsets.only(bottom: 88),
+      itemCount: rows.length,
+      itemBuilder: (context, i) {
+        return switch (rows[i]) {
+          _ReusedHeaderRow(:final count) => _ReusedGroupHeader(count: count),
+          _ReusedEntryRow(:final entry) => _buildEntryTile(entry, vault),
+        };
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final vault = context.watch<VaultController>();
@@ -212,18 +287,31 @@ class _VaultScreenState extends State<VaultScreen> {
     return Scaffold(
       appBar: AppBar(
         // Logo de l'app en haut à gauche (même pictogramme que l'écran de
-        // déblocage), avant le nom du coffre.
-        leading: Padding(
-          padding: const EdgeInsets.only(left: 12),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(8),
-            child: Image.asset(
-              'assets/logo.png',
-              width: 32,
-              height: 32,
-              fit: BoxFit.cover,
+        // déblocage), suivi du bouton **Verrouiller** : les deux gestes de
+        // « sortie » sont groupés à gauche, la droite reste aux indicateurs de
+        // sync (qui, eux, se lisent).
+        leadingWidth: 104,
+        leading: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(left: 12),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(8),
+                child: Image.asset(
+                  'assets/logo.png',
+                  width: 32,
+                  height: 32,
+                  fit: BoxFit.cover,
+                ),
+              ),
             ),
-          ),
+            IconButton(
+              icon: const Icon(Icons.lock_outline),
+              tooltip: l10n.lock,
+              onPressed: _lock,
+            ),
+          ],
         ),
         title: isNarrow
             ? null
@@ -231,33 +319,39 @@ class _VaultScreenState extends State<VaultScreen> {
         actions: [
           const SyncNowButton(),
           const SyncStatusIndicator(),
-          // Corbeille : les entrées supprimées (restaurables). Le badge
-          // indique le nombre d'entrées en attente (masqué à zéro).
-          IconButton(
-            icon: Badge(
-              isLabelVisible: vault.trashCount > 0,
-              label: Text('${vault.trashCount}'),
-              child: const Icon(Icons.delete_outline),
-            ),
-            tooltip: l10n.trash,
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(builder: (_) => const TrashScreen()),
-            ),
-          ),
-          IconButton(
-            icon: const Icon(Icons.lock_outline),
-            tooltip: l10n.lock,
-            onPressed: _lock,
-          ),
+          // Plus d'icône Groupes ici : les groupes de partage ont leur onglet
+          // dans la barre du bas (voir `UnlockedShell`). La corbeille, elle,
+          // reste accessible depuis les réglages (Réglages → Corbeille).
           const SizedBox(width: 4),
         ],
       ),
       floatingActionButton: _selecting
           ? null
-          : FloatingActionButton.extended(
-              onPressed: () => _openEdit(),
-              icon: const Icon(Icons.add),
-              label: Text(l10n.newEntry),
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                // Scan d'un QR 2FA → entrée web préremplie. Réservé aux
+                // plateformes à caméra (voir `hasCamera`) : rien sur desktop,
+                // où l'écran caméra n'existe pas.
+                if (hasCamera) ...[
+                  FloatingActionButton.small(
+                    heroTag: 'entry-from-qr',
+                    tooltip: l10n.addFromQr,
+                    onPressed: _addFromQr,
+                    child: const Icon(Icons.qr_code_scanner),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                // Bouton principal : un simple « + » (une icône), plus de
+                // libellé qui mange la moitié de la largeur sur smartphone.
+                FloatingActionButton(
+                  heroTag: 'new-entry',
+                  tooltip: l10n.newEntry,
+                  onPressed: () => _openEdit(),
+                  child: const Icon(Icons.add),
+                ),
+              ],
             ),
       bottomNavigationBar:
           _selecting ? _buildSelectionBar(context, vault) : null,
@@ -303,19 +397,14 @@ class _VaultScreenState extends State<VaultScreen> {
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 12),
                   children: [
-                    // Ordre : « Favoris » d'abord, puis le tag, le reste.
+                    // Ordre : « Favoris », « Tous », « Réutilisés », puis le
+                    // filtre par tag en fin de ligne (il porte un menu
+                    // déroulant, on ne le glisse pas entre deux puces).
                     _FilterChip(
                       label: l10n.filterFavorites,
                       icon: Icons.star,
                       selected: vault.filter == EntryFilter.favorites,
                       onSelected: (_) => vault.setFilter(EntryFilter.favorites),
-                    ),
-                    const SizedBox(width: 8),
-                    _TagFilterDropdown(
-                      value: vault.tagFilter,
-                      tags: vault.allTags,
-                      allLabel: l10n.filterTag,
-                      onChanged: vault.setTagFilter,
                     ),
                     const SizedBox(width: 8),
                     _FilterChip(
@@ -339,6 +428,13 @@ class _VaultScreenState extends State<VaultScreen> {
                       selected: vault.filter == EntryFilter.reused,
                       onSelected: (_) => vault.setFilter(EntryFilter.reused),
                     ),
+                    const SizedBox(width: 8),
+                    _TagFilterDropdown(
+                      value: vault.tagFilter,
+                      tags: vault.allTags,
+                      allLabel: l10n.filterTag,
+                      onChanged: vault.setTagFilter,
+                    ),
                   ],
                 ),
               ),
@@ -351,31 +447,79 @@ class _VaultScreenState extends State<VaultScreen> {
                     ? const Center(child: CircularProgressIndicator())
                     : entries.isEmpty
                         ? _EmptyState(
+                            // Coffre vide : message d'accueil, quel que soit le
+                            // filtre (le défaut « Favoris » ne doit pas faire
+                            // croire à une recherche sans résultat).
                             isSearching:
-                                vault.searchQuery.isNotEmpty ||
-                                vault.typeFilter != null ||
-                                vault.tagFilter.isNotEmpty ||
-                                vault.filter != EntryFilter.all,
+                                vault.allEntries.isNotEmpty &&
+                                (vault.searchQuery.isNotEmpty ||
+                                    vault.typeFilter != null ||
+                                    vault.tagFilter.isNotEmpty ||
+                                    vault.filter != EntryFilter.all),
                           )
-                        : ListView.builder(
-                            padding: const EdgeInsets.only(bottom: 88),
-                            itemCount: entries.length,
-                            itemBuilder: (context, i) {
-                              final e = entries[i];
-                              return EntryTile(
-                                entry: e,
-                                selecting: _selecting,
-                                selected: _selected.contains(e),
-                                onTap: () => _selecting
-                                    ? _toggleSelect(e)
-                                    : _openDetail(e),
-                                onLongPress: () => _onLongPress(e),
-                                onFavorite: () => vault.toggleFavorite(e),
-                              );
-                            },
-                          ),
+                        : vault.filter == EntryFilter.reused
+                            ? _buildReusedList(context, vault)
+                            : ListView.builder(
+                                padding: const EdgeInsets.only(bottom: 88),
+                                itemCount: entries.length,
+                                itemBuilder: (context, i) =>
+                                    _buildEntryTile(entries[i], vault),
+                              ),
               ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Ligne de la liste « Réutilisés » : soit un en-tête de groupe, soit une
+/// entrée. Aplatie en une seule liste pour que [ListView.builder] reste
+/// paresseux.
+sealed class _ReusedRow {
+  const _ReusedRow();
+}
+
+/// En-tête annonçant un groupe d'entrées au même mot de passe.
+class _ReusedHeaderRow extends _ReusedRow {
+  const _ReusedHeaderRow(this.count);
+
+  /// Nombre d'entrées du groupe.
+  final int count;
+}
+
+/// Une entrée du groupe.
+class _ReusedEntryRow extends _ReusedRow {
+  const _ReusedEntryRow(this.entry);
+
+  final Entry entry;
+}
+
+/// En-tête visuel d'un groupe d'entrées qui partagent le même mot de passe.
+class _ReusedGroupHeader extends StatelessWidget {
+  const _ReusedGroupHeader({required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 2),
+      child: Row(
+        children: [
+          Icon(Icons.content_copy_outlined, size: 16, color: scheme.error),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              l10n.reusedGroup(count),
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                color: scheme.error,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ),
         ],
       ),

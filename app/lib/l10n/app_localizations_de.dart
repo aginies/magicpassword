@@ -22,10 +22,17 @@ class AppLocalizationsDe extends AppLocalizations {
   String get newEntry => 'Neuer Eintrag';
 
   @override
-  String get searchHint => 'Suchen…';
+  String get addFromQr => 'Aus 2FA-QR-Code hinzufügen';
 
   @override
-  String get filterAll => 'Alle';
+  String get scanOtpQr => '2FA-QR-Code scannen';
+
+  @override
+  String get otpQrInvalid =>
+      'Dieser QR-Code ist keine gültige 2FA-URI (otpauth://).';
+
+  @override
+  String get searchHint => 'Suchen…';
 
   @override
   String filterAllCount(int count) {
@@ -41,14 +48,19 @@ class AppLocalizationsDe extends AppLocalizations {
   String get filterFavorites => 'Favoriten';
 
   @override
-  String get filterWeak => 'Schwache';
-
-  @override
-  String get filterReused => 'Wiederverwendet';
-
-  @override
   String filterReusedCount(int count) {
     return 'Wiederverwendet ($count)';
+  }
+
+  @override
+  String reusedGroup(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Passwort von $count Einträgen geteilt',
+      one: 'Passwort von 1 Eintrag geteilt',
+    );
+    return '$_temp0';
   }
 
   @override
@@ -146,6 +158,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get themeDark => 'Dunkel';
 
   @override
+  String get themeAmoled => 'AMOLED-Dunkel';
+
+  @override
   String get language => 'Sprache';
 
   @override
@@ -159,6 +174,19 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get languageGerman => 'Deutsch';
+
+  @override
+  String get textSize => 'Textgröße';
+
+  @override
+  String get textSizeHint =>
+      'Vergrößert oder verkleinert den gesamten Text der App, zusätzlich zur Systemeinstellung.';
+
+  @override
+  String get textSizeDecrease => 'Text verkleinern';
+
+  @override
+  String get textSizeIncrease => 'Text vergrößern';
 
   @override
   String get security => 'Sicherheit';
@@ -372,9 +400,6 @@ class AppLocalizationsDe extends AppLocalizations {
   String get author => 'Autor';
 
   @override
-  String get footer => '100 % PQC · offline-first · GPL-3.0';
-
-  @override
   String get typeWeb => 'Web';
 
   @override
@@ -451,6 +476,12 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get shareScan => 'Scannen';
+
+  @override
+  String get torchToggle => 'Lampe';
+
+  @override
+  String get close => 'Schließen';
 
   @override
   String get sharePaste => 'Einfügen';
@@ -768,6 +799,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get passwordMismatch => 'Die Passwörter stimmen nicht überein';
 
   @override
+  String get masterPasswordTooShort => 'Mindestens 8 Zeichen';
+
+  @override
   String get createVaultBtn => 'Tresor erstellen';
 
   @override
@@ -883,6 +917,13 @@ class AppLocalizationsDe extends AppLocalizations {
       'Synchronisieren Sie Ihren Tresor mit einem Server (Ende-zu-Ende verschlüsselt).';
 
   @override
+  String get syncMasterPasswordNote =>
+      'Zwei verschiedene Passwörter: das Passwort des Serverkontos (oben) meldet Sie an, das Master-Passwort entsperrt den Tresor. Nach der Synchronisierung ist der Tresor auf dem Server maßgeblich: es gilt sein Master-Passwort, auch nach einer Änderung auf einem anderen Gerät. Ohne es ist der Tresor nicht wiederherstellbar — auch nicht durch den Server.';
+
+  @override
+  String get syncMasterPasswordNoteTitle => 'Master-Passwort und Server';
+
+  @override
   String get syncConnected => 'Mit Server verbunden';
 
   @override
@@ -916,6 +957,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get syncPulledNewer => 'Tresor vom Server aktualisiert';
 
   @override
+  String get syncPushedLocal => 'Änderungen an den Server gesendet';
+
+  @override
   String get syncUpToDate => 'Tresor ist bereits aktuell';
 
   @override
@@ -945,14 +989,53 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get syncSessionExpired =>
-      'Sitzung abgelaufen — melden Sie sich in den Einstellungen an.';
+      'Sitzung abgelaufen — tippen Sie zum Wiederverbinden.';
 
   @override
   String get syncReconnect => 'Wieder verbinden';
 
   @override
+  String get syncNeedReconnect => 'erneut verbinden';
+
+  @override
   String get syncReconnectHint =>
       'Ihre Sitzung ist abgelaufen. Geben Sie Ihr Passwort ein, um sich wieder zu verbinden.';
+
+  @override
+  String get syncBiometric => 'Mit Biometrie wieder verbinden';
+
+  @override
+  String get syncBiometricHint =>
+      'Sitzung per Fingerabdruck / Face ID erneuern, statt das Kontopasswort erneut einzugeben.';
+
+  @override
+  String get syncBiometricStore => 'Kontopasswort';
+
+  @override
+  String get syncBiometricStoreHint =>
+      'Einmal eingegeben: Es wird im sicheren Schlüsselspeicher des Geräts abgelegt und nach einer biometrischen Prüfung gelesen.';
+
+  @override
+  String get syncBiometricReconnect => 'Mit Biometrie wieder verbinden';
+
+  @override
+  String get syncBiometricReason =>
+      'Identität bestätigen, um sich wieder mit dem Server zu verbinden';
+
+  @override
+  String get syncBiometricNoPassword =>
+      'Kein Passwort gespeichert: Geben Sie es einmal ein, um es zu speichern.';
+
+  @override
+  String get syncBiometricStale =>
+      'Das gespeicherte Passwort wurde abgelehnt (auf einem anderen Gerät geändert): Geben Sie es erneut ein.';
+
+  @override
+  String get syncBiometricFailed => 'Biometrie abgelehnt.';
+
+  @override
+  String get syncBiometricStoreFailed =>
+      'Das Passwort konnte nicht im Schlüsselspeicher des Geräts abgelegt werden.';
 
   @override
   String get syncDeleteAccount => 'Konto löschen';
@@ -982,4 +1065,204 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get passwordChanged => 'Passwort geändert';
+
+  @override
+  String get vaultErrorMissing => 'Kein Tresor gefunden.';
+
+  @override
+  String get vaultErrorWrongPassword => 'Falsches Master-Passwort.';
+
+  @override
+  String get vaultErrorCorrupt => 'Beschädigter Tresor.';
+
+  @override
+  String get vaultErrorCreateFailed =>
+      'Der Tresor konnte nicht erstellt werden.';
+
+  @override
+  String get vaultErrorOpenFailed => 'Der Tresor konnte nicht geöffnet werden.';
+
+  @override
+  String get vaultErrorSaveFailed =>
+      'Der Tresor konnte nicht gespeichert werden.';
+
+  @override
+  String get vaultErrorChangePasswordFailed =>
+      'Das Master-Passwort konnte nicht geändert werden.';
+
+  @override
+  String vaultErrorWithDetail(String message, String detail) {
+    return '$message ($detail)';
+  }
+
+  @override
+  String get groupsTitle => 'Geteilte Gruppen';
+
+  @override
+  String get groupsTab => 'Gruppen';
+
+  @override
+  String get groupsHint =>
+      'Eine Gruppe ist ein geteilter KDBX-Tresor: der Schlüssel kommt per QR-Code und geht nie über den Server.';
+
+  @override
+  String get groupsEmpty => 'Noch keine Gruppen.';
+
+  @override
+  String get groupCreate => 'Gruppe erstellen';
+
+  @override
+  String get groupCreateHint =>
+      'Die Gruppe wird auf dem Sync-Server erstellt; Sie sind Eigentümer.';
+
+  @override
+  String get groupNameLabel => 'Gruppenname';
+
+  @override
+  String get groupJoin => 'Gruppe beitreten';
+
+  @override
+  String get groupJoinHint =>
+      'Scannen Sie den QR-Code des Eigentümers oder fügen Sie den Freigabecode ein.';
+
+  @override
+  String get groupJoinHintPaste =>
+      'Fügen Sie den Freigabecode ein, den der Gruppeneigentümer weitergegeben hat.';
+
+  @override
+  String get groupScanQr => 'QR-Code scannen';
+
+  @override
+  String get groupScanHint =>
+      'Richten Sie die Kamera auf den QR-Code auf dem Telefon des Eigentümers.';
+
+  @override
+  String get groupCodeLabel => 'Freigabecode';
+
+  @override
+  String get groupCodeInvalid => 'Code nicht lesbar.';
+
+  @override
+  String get groupJoinAction => 'Beitreten';
+
+  @override
+  String get groupLeave => 'Gruppe verlassen';
+
+  @override
+  String get groupLeaveConfirm =>
+      'Die Gruppe bleibt für die anderen Mitglieder; Ihre lokale Schlüsselkopie wird vergessen.';
+
+  @override
+  String get groupMembers => 'Mitglieder';
+
+  @override
+  String get groupRoleOwner => 'Eigentümer';
+
+  @override
+  String get groupRoleMember => 'Mitglied';
+
+  @override
+  String get groupAddMember => 'Mitglied hinzufügen';
+
+  @override
+  String get groupAddMemberHint =>
+      'Das Konto muss bereits auf dem Sync-Server existieren.';
+
+  @override
+  String get groupEmailLabel => 'E-Mail-Adresse';
+
+  @override
+  String get groupRevoke => 'Widerrufen';
+
+  @override
+  String get groupRevokeConfirm =>
+      'Das Mitglied wird entfernt und der Schlüssel rotiert: die übrigen Mitglieder müssen den neuen QR-Code scannen.';
+
+  @override
+  String get groupShareQr => 'Freigabe-QR';
+
+  @override
+  String get groupShareQrHint =>
+      'An die Mitglieder weitergeben – niemals an den Server.';
+
+  @override
+  String get qrEnlarge => 'Vergrößern';
+
+  @override
+  String get groupNoKey =>
+      'Kein Schlüssel für diese Gruppe: Scannen Sie den QR-Code des Eigentümers.';
+
+  @override
+  String get groupEntriesEmpty => 'Keine Einträge in dieser Gruppe.';
+
+  @override
+  String get groupUnshare => 'Aus der Gruppe entfernen';
+
+  @override
+  String groupUnshareMsg(String title) {
+    return '„$title“ wird für alle Mitglieder aus der Gruppe entfernt. Der persönliche Eintrag bleibt unberührt.';
+  }
+
+  @override
+  String get groupUnshared => 'Aus der Gruppe entfernt.';
+
+  @override
+  String get groupKeyRotated =>
+      'Der Gruppenschlüssel hat sich geändert (ein Mitglied wurde widerrufen): Scannen Sie den neuen QR-Code.';
+
+  @override
+  String get groupErrNotConnected =>
+      'Verbinden Sie den Sync-Server (Einstellungen → Sync), um Gruppen zu nutzen.';
+
+  @override
+  String get groupErrNotMember =>
+      'Ihr Konto ist noch kein Mitglied: Der Eigentümer muss es zuerst hinzufügen.';
+
+  @override
+  String get groupErrNetwork => 'Server nicht erreichbar.';
+
+  @override
+  String get groupErrServer => 'Der Server hat den Vorgang abgelehnt.';
+
+  @override
+  String get groupErrWrongKey =>
+      'Der Schlüssel entschlüsselt diese Gruppe nicht: Scannen Sie den QR-Code erneut.';
+
+  @override
+  String get groupConflictReloaded =>
+      'Die Gruppe wurde anderswo geändert: die neueste Version wurde geladen.';
+
+  @override
+  String get groupNoGroupsForShare =>
+      'Erstellen Sie zuerst eine Gruppe oder treten Sie einer bei.';
+
+  @override
+  String get shareInGroup => 'In eine Gruppe teilen…';
+
+  @override
+  String get shareInGroupTotpWarning =>
+      'Dieser Eintrag enthält ein TOTP-Secret: es wird unverändert in die Gruppe kopiert.';
+
+  @override
+  String groupSharedIn(String name) {
+    return 'Geteilt in „$name“.';
+  }
+
+  @override
+  String get groupErrNoBlob =>
+      'Der Gruppentresor wurde noch nicht erstellt (Erstellung unterbrochen).';
+
+  @override
+  String get retry => 'Erneut versuchen';
+
+  @override
+  String get groupJoined => 'Gruppe beigetreten.';
+
+  @override
+  String groupCreated(String name) {
+    return 'Gruppe „$name“ erstellt – zeigen Sie den QR-Code, um Mitglieder einzuladen.';
+  }
+
+  @override
+  String get groupMemberAdded => 'Mitglied hinzugefügt.';
 }

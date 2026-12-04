@@ -1,9 +1,9 @@
 import 'package:magicpassword_core/magicpassword_core.dart';
 import 'package:test/test.dart';
 
-/// Tests de la fusion d'un import CSV avec un coffre réel.
+/// Tests of the merge between a CSV import and a real vault.
 ///
-/// KDF allégé (16 MiB, 2 itérations) pour des tests rapides.
+/// Light KDF (16 MiB, 2 iterations) for fast tests.
 
 final _fastConfig = const VaultConfig(kdfMemoryKiB: 16 * 1024);
 
@@ -20,34 +20,34 @@ Entry _add(UnlockedVault vault, String url, String user, String? pass) {
 }
 
 void main() {
-  test('classe ajouts, doublons et conflits', () async {
+  test('classifies additions, duplicates and conflicts', () async {
     final vault = await _createVault();
     _add(vault, 'https://example.com', 'alice', 'same');
     _add(vault, 'https://other.com', 'bob', 'old');
 
     const incoming = <ImportedEntry>[
-      // même hôte/utilisateur/mot de passe (casse et www. différentes)
+      // same host/user/password (different case and www.)
       ImportedEntry(
         title: 'Example',
         url: 'https://www.example.com/login',
         username: 'Alice',
         password: 'same',
       ),
-      // même compte, autre mot de passe
+      // same account, different password
       ImportedEntry(
         title: 'Other',
         url: 'other.com',
         username: 'bob',
         password: 'new',
       ),
-      // inconnu du coffre
+      // unknown to the vault
       ImportedEntry(
         title: 'Fresh',
         url: 'https://fresh.io',
         username: 'carol',
         password: 'pw',
       ),
-      // ni URL ni utilisateur → toujours un ajout
+      // neither URL nor user → always an addition
       ImportedEntry(
         title: 'Sans URL',
         url: '',
@@ -71,7 +71,7 @@ void main() {
     expect(plan.additions.map((i) => i.entry.title), ['Fresh', 'Sans URL']);
   });
 
-  test('une entrée du coffre sans mot de passe est un conflit, pas un ajout',
+  test('a vault entry without a password is a conflict, not an addition',
       () async {
     final vault = await _createVault();
     _add(vault, 'https://example.com', 'alice', null);
@@ -91,7 +91,7 @@ void main() {
     expect(plan.conflicts.single.existing?.password, isNull);
   });
 
-  test('sélection par défaut : ajouts seuls, conflits sur demande', () async {
+  test('default selection: additions only, conflicts on request', () async {
     final vault = await _createVault();
     _add(vault, 'https://example.com', 'alice', 'old');
 
@@ -120,7 +120,7 @@ void main() {
     ]);
   });
 
-  test('import idempotent : réimporter le même fichier ne propose rien',
+  test('idempotent import: re-importing the same file offers nothing',
       () async {
     final vault = await _createVault();
     const entries = <ImportedEntry>[
@@ -138,14 +138,14 @@ void main() {
       ),
     ];
 
-    // 1er import : deux ajouts.
+    // 1st import: two additions.
     final first = planImport(existing: const [], incoming: entries);
     expect(first.addCount, 2);
     for (final item in first.selection()) {
       _add(vault, item.entry.url, item.entry.username, item.entry.password);
     }
 
-    // 2e passage sur le même fichier : tout est doublon.
+    // 2nd pass on the same file: everything is a duplicate.
     final second = planImport(
       existing: vault.rootGroup.allEntries,
       incoming: entries,
@@ -155,7 +155,7 @@ void main() {
     expect(second.selection(), isEmpty);
   });
 
-  test('aller-retour : plan → coffre → export → plan', () async {
+  test('round trip: plan → vault → export → plan', () async {
     final vault = await _createVault();
     const imported = <ImportedEntry>[
       ImportedEntry(
@@ -177,7 +177,7 @@ void main() {
       expect(entry.password, 'S3cr3t, "quoted"');
     }
 
-    // Export depuis le coffre, puis réimport : rien à faire.
+    // Export from the vault, then re-import: nothing left to do.
     final exported = exportPasswordCsv(
       vault.rootGroup.allEntries.map(
         (e) => ImportedEntry(

@@ -109,6 +109,15 @@ class X25519 {
     return _toBytes(x2 * zInv % _p);
   }
 
+  /// Vérifie si [bytes] est entièrement composé de zéros (RFC 7748 §6).
+  static bool isAllZero(Uint8List bytes) {
+    var acc = 0;
+    for (var i = 0; i < bytes.length; i++) {
+      acc |= bytes[i];
+    }
+    return acc == 0;
+  }
+
   /// Point de base (u = 9) : 32 octets little-endian, premier octet = 9.
   static Uint8List basePoint() {
     final b = Uint8List(32);

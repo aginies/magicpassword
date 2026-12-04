@@ -7,20 +7,28 @@ import 'package:provider/provider.dart';
 import '../l10n/app_localizations.dart';
 import '../platform/biometric_backend.dart';
 import '../platform/biometric_factory.dart';
+import '../state/group_controller.dart';
 import '../state/settings.dart';
 import '../state/vault_controller.dart';
-import '../sync/sync_client.dart' show SyncException;
+import '../sync/sync_client.dart' show SyncException, isAllowedServerUrl;
 import '../sync/sync_format.dart';
 import '../sync/sync_service.dart';
 import 'csv_export.dart';
+import 'groups_screen.dart';
 import 'import_screen.dart';
 import 'trash_screen.dart';
+import 'vault_error_text.dart';
 import 'widgets/pqc_info.dart';
+import 'widgets/sync_reconnect_dialog.dart';
 
 /// Écran de réglages : apparence (thème, langue), sécurité (biométrie,
 /// auto-lock), info PQC, données.
 class SettingsScreen extends StatefulWidget {
-  const SettingsScreen({super.key});
+  const SettingsScreen({super.key, this.biometric});
+
+  /// Backend biométrique injectable (tests). `null` = backend de la
+  /// plateforme, créé à l'ouverture de l'écran.
+  final BiometricBackend? biometric;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -41,7 +49,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
-    _biometric = createBiometricBackend();
+    _biometric = widget.biometric ?? createBiometricBackend();
     _checkBiometric();
   }
 
@@ -149,7 +157,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               : const Icon(Icons.sync),
           title: Text(l10n.syncNow),
           enabled: !sync.isBusy,
-          onTap: () => sync.pullNow(),
+          onTap: () => sync.syncNow(),
         ),
         ListTile(
           leading: const Icon(Icons.key_outlined),
@@ -172,12 +180,118 @@ class _SettingsScreenState extends State<SettingsScreen> {
           enabled: !sync.isBusy,
           onTap: () => _showReconnectDialog(context),
         ),
+      // Reconnexion par biométrie : mémorise le mot de passe du compte dans le
+      // keystore pour renouveler la session par empreinte / Face ID. Masquée
+      // quand aucun matériel biométrique n'est utilisable (le réglage ne
+      // servirait à rien).
+      if (sync.isConfigured &&
+          _biometricAvailability != BiometricAvailability.unavailable)
+        SwitchListTile(
+          secondary: const Icon(Icons.fingerprint),
+          title: Text(l10n.syncBiometric),
+          subtitle: Text(l10n.syncBiometricHint),
+          value: sync.biometricReconnect,
+          onChanged: (v) => _setSyncBiometric(context, v),
+        ),
       ListTile(
         leading: const Icon(Icons.link_off),
         title: Text(l10n.syncDisconnect),
-        onTap: () => sync.disconnect(),
+        onTap: () {
+          sync.disconnect();
+          context.read<GroupController>().clear();
+        },
       ),
     ];
+  }
+
+  /// Active / désactive la reconnexion par biométrie au serveur.
+  ///
+  /// À l'activation, le mot de passe du compte n'est pas en mémoire (il n'est
+  /// jamais conservé) : on le demande **une fois** pour l'enregistrer dans le
+  /// keystore, sinon la biométrie n'aurait aucun secret à débloquer. À la
+  /// désactivation (ou en cas d'annulation), rien n'est conservé.
+  Future<void> _setSyncBiometric(BuildContext context, bool value) async {
+    final l10n = AppLocalizations.of(context);
+    final sync = context.read<SyncService>();
+    final messenger = ScaffoldMessenger.of(context);
+    if (!value) {
+      sync.biometricReconnect = false;
+      await sync.forgetStoredPassword();
+      return;
+    }
+    sync.biometricReconnect = true;
+    if (await sync.hasStoredPassword || !context.mounted) return;
+    final password = await _askAccountPassword(context);
+    if (password == null) {
+      // Annulé : sans secret mémorisé, le réglage ne servirait à rien.
+      sync.biometricReconnect = false;
+      return;
+    }
+    try {
+      await sync.rememberPassword(password);
+    } on Exception {
+      // Keystore indisponible (verrouillé, absent) : on ne laisse pas croire
+      // que la biométrie fonctionnera.
+      sync.biometricReconnect = false;
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.syncBiometricStoreFailed)),
+      );
+    }
+  }
+
+  /// Demande le mot de passe du compte de sync (une fois, pour le keystore).
+  Future<String?> _askAccountPassword(BuildContext context) async {
+    final l10n = AppLocalizations.of(context);
+    final ctrl = TextEditingController();
+    var obscure = true;
+    final password = await showDialog<String>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(l10n.syncBiometricStore),
+          content: SizedBox(
+            width: 320,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  l10n.syncBiometricStoreHint,
+                  style: Theme.of(ctx).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: ctrl,
+                  obscureText: obscure,
+                  autofocus: true,
+                  decoration: InputDecoration(
+                    labelText: l10n.syncPassword,
+                    suffixIcon: IconButton(
+                      tooltip: l10n.show,
+                      icon: Icon(
+                        obscure ? Icons.visibility : Icons.visibility_off,
+                      ),
+                      onPressed: () => setDialogState(() => obscure = !obscure),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: Text(l10n.cancel),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, ctrl.text),
+              child: Text(l10n.save),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (password == null || password.isEmpty) return null;
+    return password;
   }
 
   /// Dialogue de changement du mot de passe maître du coffre.
@@ -264,7 +378,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         }
                         ok = true;
                       } on Exception catch (e) {
-                        err = e.toString();
+                        // Erreur typée du coffre → phrase traduite ; sinon
+                        // message brut de l'exception.
+                        final vaultError = vault.error;
+                        err = vaultError != null
+                            ? vaultErrorText(l10n, vaultError)
+                            : e.toString();
                       }
                       if (ok) {
                         if (ctx.mounted) Navigator.pop(ctx);
@@ -307,92 +426,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
-  /// Dialogue de reconnexion : la session a expiré, on demande juste le mot de
-  /// passe (le serveur + email sont déjà connus et conservés).
-  Future<void> _showReconnectDialog(BuildContext context) async {
-    final l10n = AppLocalizations.of(context);
-    final sync = context.read<SyncService>();
-    final pwCtrl = TextEditingController();
-    var busy = false;
-    String? error;
-
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: Text(l10n.syncReconnect),
-          content: SizedBox(
-            width: 320,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  sync.serverUrl ?? '',
-                  style: Theme.of(ctx).textTheme.bodySmall,
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: pwCtrl,
-                  decoration:
-                      InputDecoration(labelText: l10n.syncPassword),
-                  obscureText: true,
-                  enabled: !busy,
-                  autofocus: true,
-                ),
-                if (error != null) ...[
-                  const SizedBox(height: 12),
-                  Text(
-                    error!,
-                    style: TextStyle(
-                      color: Theme.of(ctx).colorScheme.error,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: busy ? null : () => Navigator.pop(ctx),
-              child: Text(l10n.cancel),
-            ),
-            FilledButton(
-              onPressed: busy
-                  ? null
-                  : () async {
-                      final pw = pwCtrl.text;
-                      if (pw.isEmpty) {
-                        setDialogState(() => error = l10n.required);
-                        return;
-                      }
-                      setDialogState(() {
-                        busy = true;
-                        error = null;
-                      });
-                      try {
-                        await sync.reconnect(pw);
-                        if (ctx.mounted) Navigator.pop(ctx);
-                      } on Exception catch (e) {
-                        setDialogState(() {
-                          busy = false;
-                          error =
-                              e is SyncException ? e.message : e.toString();
-                        });
-                      }
-                    },
-              child: busy
-                  ? const SizedBox(
-                      width: 18,
-                      height: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : Text(l10n.syncReconnect),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  /// Dialogue de reconnexion : la session a expiré, on demande juste le mot
+  /// de passe (le serveur + email sont déjà connus et conservés).
+  ///
+  /// Dialogue partagé avec l'indicateur « Hors ligne » de la barre supérieure
+  /// (voir [showSyncReconnectDialog]) : il propose la biométrie quand elle est
+  /// activée et qu'un mot de passe est mémorisé.
+  Future<void> _showReconnectDialog(BuildContext context) =>
+      showSyncReconnectDialog(context, biometric: _biometric);
 
   /// Dialogue de changement du mot de passe **du serveur** (compte de sync),
   /// distinct du mot de passe maître du coffre. Exige le mot de passe courant
@@ -555,6 +596,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     // Suppression réussie : la config est effacée, le UI repasse en « Connecter ».
     if (confirmed == true && context.mounted) {
+      context.read<GroupController>().clear();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(l10n.syncAccountDeleted)),
       );
@@ -641,8 +683,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     final settings = context.watch<Settings>();
     final vault = context.watch<VaultController>();
+    final sync = context.watch<SyncService>();
     final l10n = AppLocalizations.of(context);
-    final scheme = Theme.of(context).colorScheme;
+    // Serveur configuré mais session expirée : l'utilisateur doit se
+    // reconnecter. On le signale dans le titre de la section Sync (rouge).
+    final needsReconnect = sync.isConfigured && !sync.isAuthenticated;
 
     return Scaffold(
       appBar: AppBar(title: Text(l10n.settings)),
@@ -657,23 +702,63 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ListTile(
                 leading: const Icon(Icons.brightness_auto),
                 title: Text(l10n.theme),
-                trailing: DropdownButton<ThemeMode>(
-                  value: settings.themeMode,
+                // Une seule liste : le mode sombre « AMOLED » (surfaces noires)
+                // y figure comme un thème, plus comme une case à part.
+                trailing: DropdownButton<AppThemeMode>(
+                  value: settings.theme,
                   onChanged: (v) {
-                    if (v != null) settings.themeMode = v;
+                    if (v != null) settings.theme = v;
                   },
                   items: [
                     DropdownMenuItem(
-                      value: ThemeMode.system,
+                      value: AppThemeMode.system,
                       child: Text(l10n.themeSystem),
                     ),
                     DropdownMenuItem(
-                      value: ThemeMode.light,
+                      value: AppThemeMode.light,
                       child: Text(l10n.themeLight),
                     ),
                     DropdownMenuItem(
-                      value: ThemeMode.dark,
+                      value: AppThemeMode.dark,
                       child: Text(l10n.themeDark),
+                    ),
+                    DropdownMenuItem(
+                      value: AppThemeMode.amoled,
+                      child: Text(l10n.themeAmoled),
+                    ),
+                  ],
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.format_size),
+                title: Text(l10n.textSize),
+                subtitle: Text(l10n.textSizeHint),
+                // Deux boutons plutôt qu'un curseur : le pas est net et
+                // borné, et chaque tap est une action identifiable (accessibilité).
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: l10n.textSizeDecrease,
+                      icon: const Icon(Icons.remove_circle_outline),
+                      onPressed: settings.canDecreaseTextScale
+                          ? settings.decreaseTextScale
+                          : null,
+                    ),
+                    Container(
+                      constraints: const BoxConstraints(minWidth: 56),
+                      alignment: Alignment.center,
+                      child: Text(
+                        '${settings.textScalePercent} %',
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: l10n.textSizeIncrease,
+                      icon: const Icon(Icons.add_circle_outline),
+                      onPressed: settings.canIncreaseTextScale
+                          ? settings.increaseTextScale
+                          : null,
                     ),
                   ],
                 ),
@@ -722,7 +807,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         BiometricAvailability.unavailable,
                 onChanged: _biometricAvailability !=
                         BiometricAvailability.unavailable
-                    ? (v) => settings.biometricEnabled = v
+                    ? (v) async {
+                        settings.biometricEnabled = v;
+                        if (!v) {
+                          await _storage.delete(key: 'master_password');
+                        } else {
+                          final pw = context.read<VaultController>().masterPassword;
+                          if (pw != null) {
+                            await _storage.write(key: 'master_password', value: pw);
+                          }
+                        }
+                      }
                     : null,
               ),
               ListTile(
@@ -756,15 +851,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _SectionCard(
             title: l10n.sync,
             icon: Icons.cloud_sync_outlined,
+            trailing: needsReconnect
+                ? Text(
+                    l10n.syncNeedReconnect,
+                    style: const TextStyle(
+                      color: Colors.red,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  )
+                : null,
             children: _buildSyncTiles(context),
-          ),
-          const SizedBox(height: 12),
-
-          // PQC (info)
-          _SectionCard(
-            title: l10n.encryptionPqc,
-            icon: Icons.science_outlined,
-            children: const [PqcInfoRows()],
           ),
           const SizedBox(height: 12),
 
@@ -802,16 +899,25 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   MaterialPageRoute<void>(builder: (_) => const TrashScreen()),
                 ),
               ),
+              // Groupes de partage : coffres KDBX partagés (clé par QR).
+              ListTile(
+                leading: const Icon(Icons.groups_outlined),
+                title: Text(l10n.groupsTitle),
+                subtitle: Text(l10n.groupsHint),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const GroupsScreen()),
+                ),
+              ),
             ],
           ),
-          const SizedBox(height: 8),
-          Center(
-            child: Text(
-              l10n.footer,
-              style: Theme.of(
-                context,
-              ).textTheme.labelSmall?.copyWith(color: scheme.onSurfaceVariant),
-            ),
+          const SizedBox(height: 12),
+
+          // PQC (info) — en dernier, après les données.
+          _SectionCard(
+            title: l10n.encryptionPqc,
+            icon: Icons.science_outlined,
+            children: const [PqcInfoRows()],
           ),
           const SizedBox(height: 16),
         ],
@@ -825,11 +931,16 @@ class _SectionCard extends StatelessWidget {
     required this.title,
     required this.icon,
     required this.children,
+    this.trailing,
   });
 
   final String title;
   final IconData icon;
   final List<Widget> children;
+
+  /// Contenu facultatif affiché à droite du titre (ex. avertissement
+  /// « se reconnecter » en rouge).
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -847,12 +958,18 @@ class _SectionCard extends StatelessWidget {
                   color: Theme.of(context).colorScheme.primary,
                 ),
                 const SizedBox(width: 8),
-                Text(
-                  title,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+                Flexible(
+                  child: Text(
+                    title,
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ),
+                if (trailing != null) ...[
+                  const SizedBox(width: 8),
+                  trailing!,
+                ],
               ],
             ),
             const Divider(height: 16),
@@ -965,6 +1082,11 @@ class _ConnectDialogState extends State<_ConnectDialog> {
       setState(() => _serverStatus = _ServerStatus.unknown);
       return;
     }
+    if (!isAllowedServerUrl(trimmed)) {
+      _checkedUrl = trimmed;
+      setState(() => _serverStatus = _ServerStatus.fail);
+      return;
+    }
     if (trimmed == _checkedUrl && _serverStatus != _ServerStatus.checking) {
       return; // URL déjà vérifiée : inutile de relancer.
     }
@@ -1018,6 +1140,9 @@ class _ConnectDialogState extends State<_ConnectDialog> {
     final l10n = AppLocalizations.of(context);
     return AlertDialog(
       title: Text(l10n.syncConnect),
+      // Contenu défilable : avec la note sur le mot de passe maître il dépasse
+      // la hauteur d'une petite fenêtre.
+      scrollable: true,
       content: SizedBox(
         width: 320,
         child: Column(
@@ -1049,6 +1174,8 @@ class _ConnectDialogState extends State<_ConnectDialog> {
               decoration: InputDecoration(labelText: l10n.syncPassword),
               obscureText: true,
             ),
+            const SizedBox(height: 12),
+            _MasterPasswordNote(l10n: l10n),
             CheckboxListTile(
               dense: true,
               contentPadding: EdgeInsets.zero,
@@ -1095,6 +1222,62 @@ class _ConnectDialogState extends State<_ConnectDialog> {
               : Text(l10n.syncConnect),
         ),
       ],
+    );
+  }
+}
+
+/// Note affichée dans le dialogue de connexion au serveur de sync.
+///
+/// Deux mots de passe cohabitent : celui du **compte serveur** (champ
+/// au-dessus, il ne sert qu'à ouvrir la session) et le **mot de passe maître**
+/// (il chiffre le coffre, le serveur ne le voit jamais). À la connexion, un
+/// coffre serveur plus récent remplace le coffre local : c'est donc *son* mot
+/// de passe maître qui déverrouille ensuite l'app — y compris s'il a été
+/// changé depuis un autre appareil. D'où l'insistance : sans lui, rien n'est
+/// récupérable.
+class _MasterPasswordNote extends StatelessWidget {
+  const _MasterPasswordNote({required this.l10n});
+
+  final AppLocalizations l10n;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final text = Theme.of(context).textTheme;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.info_outline, size: 20, color: scheme.primary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  l10n.syncMasterPasswordNoteTitle,
+                  style: text.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  l10n.syncMasterPasswordNote,
+                  style: text.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

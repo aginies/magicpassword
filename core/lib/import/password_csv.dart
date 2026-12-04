@@ -474,9 +474,22 @@ PasswordCsvFormat _detectFormat(List<String> headers) {
 }
 
 /// Lit une cellule (chaîne vide si la ligne est plus courte que l'en-tête).
+/// Si la cellule a été échappée pour neutraliser l'injection de formules
+/// (apostrophe suivie de '=', '+', '-', '@', etc.), l'apostrophe de garde est retirée.
 String _cell(List<String> row, int? index) {
   if (index == null || index >= row.length) return '';
-  return row[index];
+  final val = row[index];
+  if (val.length >= 2 &&
+      val.startsWith("'") &&
+      (val[1] == '=' ||
+          val[1] == '+' ||
+          val[1] == '-' ||
+          val[1] == '@' ||
+          val[1] == '\t' ||
+          val[1] == '\r')) {
+    return val.substring(1);
+  }
+  return val;
 }
 
 /// Colonnes inconnues du parseur, conservées (nom d'origine → valeur).
@@ -903,13 +916,26 @@ String exportPasswordCsv(Iterable<ImportedEntry> entries) {
   return out.toString();
 }
 
-/// Échappe une valeur CSV : guillemets doublés, champ encadré si nécessaire.
+/// Échappe une valeur CSV : neutralise l'injection de formules tableur
+/// (DDE / CSV injection) en préfixant d'une apostrophe les cellules qui
+/// commencent par '=', '+', '-', '@', '\t' ou '\r'.
+/// Double ensuite les guillemets et encadre le champ si nécessaire (RFC 4180).
 String _csvEscape(String value) {
-  if (value.contains('"') ||
-      value.contains(',') ||
-      value.contains('\n') ||
-      value.contains('\r')) {
-    return '"${value.replaceAll('"', '""')}"';
+  var escaped = value;
+  if (escaped.isNotEmpty &&
+      (escaped.startsWith('=') ||
+          escaped.startsWith('+') ||
+          escaped.startsWith('-') ||
+          escaped.startsWith('@') ||
+          escaped.startsWith('\t') ||
+          escaped.startsWith('\r'))) {
+    escaped = "'$escaped";
   }
-  return value;
+  if (escaped.contains('"') ||
+      escaped.contains(',') ||
+      escaped.contains('\n') ||
+      escaped.contains('\r')) {
+    return '"${escaped.replaceAll('"', '""')}"';
+  }
+  return escaped;
 }

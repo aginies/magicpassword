@@ -2,18 +2,18 @@ import 'package:kdbx/kdbx.dart';
 import 'package:magicpassword_core/magicpassword_core.dart';
 import 'package:test/test.dart';
 
-/// Tests des attributs passkey ([Entry.hasPasskey], `KPEX_PASSKEY_*`).
+/// Tests of the passkey attributes ([Entry.hasPasskey], `KPEX_PASSKEY_*`).
 ///
-/// Les attributs suivent la convention KeePassXC : `KPEX_PASSKEY_RELYING_PARTY`,
+/// The attributes follow the KeePassXC convention: `KPEX_PASSKEY_RELYING_PARTY`,
 /// `KPEX_PASSKEY_USERNAME`, `KPEX_PASSKEY_CREDENTIAL_ID`,
-/// `KPEX_PASSKEY_PRIVATE_KEY_PEM`, `KPEX_PASSKEY_USER_HANDLE`. Les trois
-/// secrets (credential ID, clé privée, user handle) sont stockés en
-/// [ProtectedValue], les deux autres en [PlainValue] — comme chez KeePassXC
-/// (voir aussi `core/kdbx/test/kpex_custom_strings_test.dart` pour la
-/// préservation save/merge).
+/// `KPEX_PASSKEY_PRIVATE_KEY_PEM`, `KPEX_PASSKEY_USER_HANDLE`. The three
+/// secrets (credential ID, private key, user handle) are stored as
+/// [ProtectedValue], the other two as [PlainValue] — like KeePassXC does
+/// (see also `core/kdbx/test/kpex_custom_strings_test.dart` for the
+/// save/merge preservation).
 ///
-/// KDF allégé (16 MiB, 2 itérations) pour des tests rapides : la logique
-/// est identique à celle du KDF par défaut.
+/// Light KDF (16 MiB, 2 iterations) for fast tests: the logic is identical to
+/// the default KDF.
 final _fastConfig = const VaultConfig(kdfMemoryKiB: 16 * 1024);
 
 const _pem = '-----BEGIN PRIVATE KEY-----\n'
@@ -21,7 +21,7 @@ const _pem = '-----BEGIN PRIVATE KEY-----\n'
     '-----END PRIVATE KEY-----';
 
 void main() {
-  test('set/get : les cinq attributs', () async {
+  test('set/get: the five attributes', () async {
     final vault = await VaultFile.create('master', config: _fastConfig);
     final entry = vault.rootGroup.createEntry();
     entry.title = 'Example';
@@ -39,24 +39,24 @@ void main() {
     expect(entry.passkeyPrivateKeyPem, _pem);
   });
 
-  test('hasPasskey : credential ID + clé privée requis', () async {
+  test('hasPasskey: credential ID + private key required', () async {
     final vault = await VaultFile.create('master', config: _fastConfig);
     final entry = vault.rootGroup.createEntry();
     entry.title = 'Example';
 
     expect(entry.hasPasskey, isFalse);
     entry.passkeyCredentialId = 'Y3JlZC1pZA';
-    expect(entry.hasPasskey, isFalse, reason: 'clé privée manquante');
+    expect(entry.hasPasskey, isFalse, reason: 'missing private key');
     entry.passkeyPrivateKeyPem = _pem;
     expect(entry.hasPasskey, isTrue);
-    // Attribut partiel seul : pas de passkey.
+    // A single partial attribute: no passkey.
     final partial = vault.rootGroup.createEntry();
     partial.title = 'Partiel';
     partial.passkeyRelyingParty = 'example.com';
     expect(partial.hasPasskey, isFalse);
   });
 
-  test('convention « vide == absent » : poser '' supprime l’attribut',
+  test('"empty == absent" convention: setting "" removes the attribute',
       () async {
     final vault = await VaultFile.create('master', config: _fastConfig);
     final entry = vault.rootGroup.createEntry();
@@ -67,13 +67,12 @@ void main() {
 
     entry.passkeyPrivateKeyPem = '';
     expect(entry.passkeyPrivateKeyPem, isEmpty);
-    expect(entry.hasPasskey, isFalse, reason: 'clé privée supprimée');
-    // Le credential ID reste (les attributs sont indépendants).
+    expect(entry.hasPasskey, isFalse, reason: 'private key removed');
+    // The credential ID stays (the attributes are independent).
     expect(entry.passkeyCredentialId, 'Y3JlZC1pZA');
   });
 
-  test('les clés KPEX_PASSKEY_* ne sont pas des champs personnalisés',
-      () async {
+  test('the KPEX_PASSKEY_* keys are not custom fields', () async {
     final vault = await VaultFile.create('master', config: _fastConfig);
     final entry = vault.rootGroup.createEntry();
     entry.title = 'Example';
@@ -83,13 +82,13 @@ void main() {
     entry.setCustomField('Autre', 'valeur');
 
     expect(entry.customFields, {'Autre': 'valeur'});
-    // Effacer un champ personnalisé ne touche pas les attributs passkey.
+    // Clearing a custom field does not touch the passkey attributes.
     entry.removeCustomField('Autre');
     expect(entry.customFields, isEmpty);
     expect(entry.hasPasskey, isTrue);
   });
 
-  test('aller-retour save + reopen : attributs et protection', () async {
+  test('save + reopen round trip: attributes and protection', () async {
     final vault = await VaultFile.create('master', config: _fastConfig);
     final entry = vault.rootGroup.createEntry();
     entry.title = 'Example';
@@ -111,8 +110,8 @@ void main() {
     expect(re.passkeyUserHandle, 'dXNlci1oYW5kbGU');
     expect(re.passkeyPrivateKeyPem, _pem);
 
-    // Les trois secrets sont en ProtectedValue, les deux autres en
-    // PlainValue (convention KeePassXC).
+    // The three secrets are ProtectedValue, the other two PlainValue
+    // (KeePassXC convention).
     final kdbx = re.kdbxEntry;
     expect(kdbx.getString(KdbxKey('KPEX_PASSKEY_CREDENTIAL_ID')), isA<ProtectedValue>());
     expect(kdbx.getString(KdbxKey('KPEX_PASSKEY_PRIVATE_KEY_PEM')), isA<ProtectedValue>());
@@ -121,7 +120,7 @@ void main() {
     expect(kdbx.getString(KdbxKey('KPEX_PASSKEY_USERNAME')), isA<PlainValue>());
   });
 
-  test('recherche plein texte : le relying party est trouvable', () async {
+  test('full-text search: the relying party is findable', () async {
     final vault = await VaultFile.create('master', config: _fastConfig);
     final entry = vault.rootGroup.createEntry();
     entry.title = 'Compte';
@@ -132,7 +131,7 @@ void main() {
 
     expect(vault.search('example.com'), [entry]);
     expect(vault.search('Y3JlZC1pZA'), [entry]);
-    // Un mot absent de tous les champs : aucun résultat.
+    // A word absent from every field: no result.
     expect(vault.search('introuvable'), isEmpty);
   });
 }

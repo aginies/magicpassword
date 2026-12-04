@@ -7,7 +7,8 @@ repos**, offline-first, dont le format interne est un **KDBX4 standard** (lisibl
 par KeePassXC, KeeWeb, pykeepass…).
 
 Le cœur est un package **Dart pur, zéro C / zéro FFI** : même surface d'attaque
-réduite, et un seul code pour Android, macOS, Linux, Windows, le web et la CLI.
+réduite, et un seul code pour Android, macOS, Linux et Windows (CLI prévue,
+phase 5).
 
 ## État du projet
 
@@ -17,8 +18,65 @@ réduite, et un seul code pour Android, macOS, Linux, Windows, le web et la CLI.
 | 2 (cœur) | Modèle typé, recherche, doublons, mètre de force | ✅ fait |
 | 2 (app) | App Flutter, déverrouillage, auto-verrouillage, thème | ✅ fait |
 | 3 | TOTP, partage QR | ✅ fait |
-| 4 | Synchronisation E2E | ✅ fait |
+| 4 | Synchronisation E2E, **groupes de partage** | ✅ fait |
 | 5 | Autofill, CLI, extension navigateur | 🚧 partiel (extension ✅, autofill ✅, CLI à venir) |
+
+## Fonctionnalités
+
+**App** (`app/`) — Flutter, sur Android, iOS, macOS, Linux et Windows :
+
+- **Déverrouillage** : mot de passe maître, plus la biométrie en option —
+  `local_auth` sur Android/iOS/macOS/Windows, **fprintd via D-Bus** sous Linux.
+  La voie biométrique conserve le mot de passe
+  maître dans `flutter_secure_storage` (keystore de la plateforme / Secret
+  Service) ; elle est optionnelle et révocable dans les réglages.
+- **Liste** : recherche multi-mots insensible à la casse, onglets *Tout /
+  Favoris / Faibles / Réutilisés* (le coffre s'ouvre sur *Favoris*), **filtre
+  par type** (web, carte, identité, compte bancaire, serveur, base de données,
+  clé API, autre) et filtre par tag. L'onglet **Réutilisés** regroupe les
+  entrées au même mot de passe, pour corriger un groupe d'un coup.
+- **Détail / édition** : formulaires par type, générateur de mots de passe +
+  mètre de force en direct, **TOTP** avec décompte, URL cliquables
+  (http/https uniquement), champs personnalisés.
+- **Partage QR** (sans serveur) : scan caméra (`mobile_scanner`) ou repli
+  « coller » en base64 sans caméra.
+- **Sync** : le blob chiffré est poussé **juste après chaque sauvegarde**,
+  et tiré par la minuterie d'auto-sync (1/2/5/10 min, active par défaut), au
+  déverrouillage et au retour au premier plan — la minuterie ne fait que des
+  pulls. Un push échoué (hors ligne, session expirée) est rejoué au tick
+  suivant : aucune modification n'attend la prochaine édition.
+- **Groupes de partage** (onglet *Groupes*, serveur de sync requis) : un groupe
+  est un coffre KDBX partagé, stocké chiffré sur le serveur. Sa clé (32 o) ne
+  transite jamais par le serveur : elle arrive par QR ou par le code de partage
+  `MPG1…` (base32, 69 caractères, CRC — une faute de recopie est rejetée au lieu
+  de produire une mauvaise clé). Création, ajout de membres, révocation (la clé
+  **tourne**, les autres membres re-scannent le nouveau QR), partage d'une entrée
+  vers un groupe (une copie : l'entrée personnelle n'est pas touchée), retrait
+  d'un partage par glissement, sortie du groupe. Une entrée de groupe s'ouvre
+  dans la **même vue détail** que le coffre personnel, avec les actions du
+  groupe.
+- **Réglages** : biométrie, auto-verrouillage (inactivité + arrière-plan),
+  thème (système / clair / sombre / **sombre AMOLED**), langue (FR/EN/DE),
+  compte de sync (connexion, mot de passe serveur, suppression du compte), mot
+  de passe maître, import/export CSV, corbeille, détails PQC.
+- **i18n** : français, anglais, allemand.
+
+**Extension navigateur** (`extension/`) — Chrome et Firefox, MV3, un seul
+bundle :
+
+- **Autofill** des champs mot de passe, masqués en CSS et des connexions en
+  deux étapes ; badge flottant dans un Shadow DOM fermé, panneau avec
+  recherche, correspondance d'URL par site (une entrée `https` ne remplit
+  jamais une page `http`).
+- **TOTP** calculé localement et rempli dans `autocomplete="one-time-code"`.
+- **Jeton de session** en `chrome.storage.session` uniquement : jamais écrit
+  sur disque, jamais le mot de passe serveur (TTL 24 h côté serveur, révoqué
+  à la déconnexion).
+- Les copies de coffre sont mémorisées ; les entrées déchiffrées vivent dans
+  `chrome.storage.session` avec un verrou après 5 min d'inactivité.
+- Pas de groupes de partage : leur clé arrive par QR/code dans l'app Flutter, et
+  l'extension ne travaille que sur le coffre personnel (fichier local ou compte
+  en ligne).
 
 ## Arborescence
 
@@ -26,16 +84,19 @@ réduite, et un seul code pour Android, macOS, Linux, Windows, le web et la CLI.
 magicpassword/
 ├── core/                  # package Dart pur « magicpassword_core »
 │   ├── lib/pqc/           #   primitives : KEM hybride, X25519, HKDF, AES-GCM
-│   ├── lib/vault/         #   enveloppe, coffre, modèle typé, générateur, force
+│   ├── lib/vault/         #   enveloppe, coffre, modèle typé, générateur, force,
+│   │                      #   clé de groupe (`group_key.dart`), TOTP, QR
 │   ├── lib/import/        #   CSV navigateurs : parsing, plan de fusion, export
-│   └── test/              #   140 tests (~3 s)
-├── core/kdbx/             # fork GPL-3.0 de kdbx.dart (voir plus bas) — 271 tests
-├── app/                   # application Flutter (mobile + desktop + web)
-│   ├── lib/ui/            #   écrans : liste, détail, édition, réglages, partage
-│   ├── lib/state/         #   VaultController (source de vérité de l'app)
-│   └── test/              #   tests widget
+│   └── test/              #   tests unitaires (dart test)
+├── core/kdbx/             # fork GPL-3.0 de kdbx.dart (voir plus bas)
+├── app/                   # application Flutter (mobile + desktop)
+│   ├── lib/ui/            #   écrans : liste, détail, édition, réglages, partage, groupes
+│   ├── lib/state/         #   VaultController + GroupController (état de l'app)
+│   ├── lib/sync/          #   clients de sync (coffre, groupes) + push/pull
+│   └── test/              #   tests widget / unitaires (flutter test)
 ├── server/                # serveur de sync REST + SQLite (E2E)
-└── extension/             # extension navigateur (Chrome + Firefox, MV3)
+├── extension/             # extension navigateur (Chrome + Firefox, MV3)
+└── scripts/               # version.sh (show/check/bump), check-i18n.sh
 ```
 
 ## Le coffre : comment ça marche
@@ -116,6 +177,7 @@ lèvent `UnsupportedVaultException`.
 | HKDF-SHA256 | `core/lib/pqc/hkdf.dart` | maison, RFC 5869, vecteurs testés |
 | AES-256-GCM | `pointycastle` | wrapper `core/lib/pqc/aes_gcm.dart` |
 | Argon2d | `pointycastle` | variante imposée par le format KDBX4 |
+| Argon2id | `pointycastle` (serveur) | hash du mot de passe **de compte**, RFC 9106 — hors coffre |
 | KDBX4 | fork de `kdbx.dart` | voir ci-dessous |
 | Mètre de force | `zxcvbn` | voir « Limites connues » |
 
@@ -123,6 +185,22 @@ lèvent `UnsupportedVaultException`.
 l'Argon2d. Utiliser Argon2id ici rendrait le KDBX4 interne illisible ailleurs, ou
 imposerait un second KDF (double coût au déverrouillage). Le choix est commenté
 dans `VaultFile._deriveKdf`.
+
+Cette contrainte ne concerne **que le coffre**. Côté serveur de sync, le mot de
+passe **de compte** — distinct du mot de passe maître, qui ne quitte jamais
+l'appareil — est haché en **Argon2id** (64 MiB, 3 itérations, 1 lane, RFC 9106)
+dans `server/lib/src/auth.dart` ; les comptes créés en Argon2d avant la 0.9.4
+restent valables et sont réhachés en Argon2id à leur première connexion
+réussie. Voir [server/README.fr.md](server/README.fr.md#mots-de-passe-de-compte).
+
+**Le KDF des coffres de groupe est volontairement léger.** Le mot de passe d'un
+coffre de groupe n'est pas une phrase secrète mais `hex(K_g)`, une clé aléatoire
+de 256 bits : Argon2 n'a aucune phrase à ralentir (la force brute est déjà à
+2^256). Ces coffres sont donc créés avec 8 Mio × 1 itération
+(`GroupController.groupVaultConfig`), soit ≈30 ms par ouverture au lieu d'≈1 s,
+sans rien affaiblir. Le coffre personnel garde 128 Mio × 2. Les paramètres sont
+relus dans l'en-tête du blob : les groupes créés avant ce changement (paramètres
+pleins) s'ouvrent toujours.
 
 ## Modèle typé (Phase 2)
 
@@ -225,46 +303,77 @@ Le script racine `build.sh` construit tous les composants, peut déployer l'app
 sur smartphone (adb) et lancer le serveur et l'application :
 
 ```sh
-./build.sh                 # build web + linux + android
-./build.sh all             # tout : app (3 plateformes) + serveur + extension
-./build.sh web             # une seule cible (web | linux | android | server | extension | deploy)
+./build.sh                 # build linux + android
+./build.sh all             # tout : app (2 plateformes) + serveur + extension
+./build.sh linux           # une seule cible (linux | android | server |
+                           #   extension | chrome | firefox | extension-source | deploy)
+./build.sh extension       # extension : dist/firefox/ + dist/chrome/ + .zip Chrome + .xpi Firefox + sources
+./build.sh chrome          # paquet Chrome seul  → dist-artifacts/…-chrome.zip
+./build.sh firefox         # paquet Firefox seul → dist-artifacts/…-firefox.xpi
+./build.sh extension-source  # archive source propre → …-extension-source.tar.gz
 ./build.sh deploy          # APK release + installation sur smartphone (adb)
 ./build.sh run server      # lance le serveur de sync (port 8888)
 ./build.sh run app         # lance l'application Flutter
+./build.sh needed          # vérifie les prérequis, ne construit rien
 ```
+
+`./build.sh needed` coche ce qui est déjà installé (Flutter/Dart, les en-têtes
+CMake + GTK 3 + libsecret, JDK + SDK Android, Node) et affiche la commande
+d'installation pour votre distribution ; Flutter s'installe à la main
+([installation manuelle](https://docs.flutter.dev/install/manual)).
 
 Builds et tests par composant :
 
 ```sh
-cd core      && dart pub get && dart test      # 140 tests, ~3 s
-cd core/kdbx && dart pub get && dart test      # 271 tests, ~12 s
+cd core      && dart pub get && dart test      # package core
+cd core/kdbx && dart pub get && dart test      # fork kdbx
 cd core      && dart analyze                  # 0 diagnostic (core + fork)
 
-cd app       && flutter pub get && flutter test        # tests widget
+cd app       && flutter pub get && flutter test        # tests widget / unitaires
 cd app       && flutter build linux --release          # binaire desktop
 
-cd server    && dart pub get && dart test               # serveur de sync (15 tests)
+cd server    && dart pub get && dart test               # serveur de sync
 cd extension && npm install && npm test && npm run build # extension navigateur
 ```
 
 La CI (`.github/workflows/dart.yml`) lance `dart analyze`/`dart test` sur `core`
-et `core/kdbx`, `flutter analyze`/`flutter test`/`flutter build` (web + linux + android)
-sur `app`, `dart analyze`/`dart test` sur `server`, et `typecheck`/`test`/`build`/
+et `core/kdbx`, `flutter analyze`/`flutter test`/`flutter build` (linux +
+android sur un runner Linux, windows sur un runner Windows) sur `app`,
+`dart analyze`/`dart test` sur `server`, et `typecheck`/`test`/`build`/
 `package` (Chrome + Firefox)/`lint:firefox` sur `extension`, à chaque push.
+
+**Versions.** Le numéro est dupliqué dans l'arbre (un fichier par composant,
+plus les constantes affichées par l'UI et `--version`, plus le lock npm) :
+`scripts/version.sh` est la seule façon de le modifier.
+
+```sh
+scripts/version.sh                       # tableau : app, serveur, cœur, extension
+scripts/version.sh check                 # code 1 si divergence (utilisable en CI)
+scripts/version.sh bump patch            # 0.8.1 → 0.8.2, tous les composants
+scripts/version.sh bump 0.9.0 --only app --commit
+```
+
+Par défaut le nouveau numéro est incrémenté depuis la **plus haute** version
+courante et appliqué partout, ce qui réaligne les composants ;
+`--per-component` incrémente chacun depuis sa propre valeur. Les réécritures
+sont ciblées (la contrainte `dbus: ^0.8.1` de `app/pubspec.yaml` reste intacte)
+et vérifiées fichier par fichier.
 
 **Publications.** Pousser un tag construit tout et le publie en Release GitHub,
 à condition que tous les jobs soient verts :
 
 ```sh
-git tag v0.6.0 && git push origin v0.6.0
+git tag v0.8.2 && git push origin v0.8.2
 ```
 
-La release porte `magicpassword-v0.6.0-web.tar.gz`,
-`magicpassword-v0.6.0-linux-x64.tar.gz`, `magicpassword-v0.6.0.apk`,
-`magicpassword-v0.6.0.aab`, `magicpassword-sync-v0.6.0-linux-x64.tar.gz` (binaire
-serveur autonome + unité systemd durcie), `magicpassword-v0.6.0-chrome.zip`,
-`magicpassword-v0.6.0-firefox.xpi` et `SHA256SUMS` (vérification :
-`sha256sum -c SHA256SUMS`). Un tag contenant un `-` (`v0.6.0-rc1`) est publié en
+La release porte `magicpassword-v0.8.2-linux-x64.tar.gz`,
+`magicpassword-v0.8.2-windows-x64.zip`
+(décompresser, lancer `magicpassword.exe`), `magicpassword-v0.8.2.apk`,
+`magicpassword-v0.8.2.aab`, `magicpassword-sync-v0.8.2-linux-x64.tar.gz` (binaire
+serveur autonome + unité systemd durcie), `magicpassword-v0.8.2-chrome.zip`,
+`magicpassword-v0.8.2-firefox.xpi`, `magicpassword-v0.8.2-extension-source.tar.gz`
+(les sources de l'extension, pour la revue des stores — le paquet livré est
+minifié) et `SHA256SUMS` (vérification : `sha256sum -c SHA256SUMS`). Un tag contenant un `-` (`v0.9.0-rc1`) est publié en
 pré-release.
 
 ## Limites connues
@@ -275,15 +384,15 @@ pré-release.
   branches dépendantes du secret et de l'arithmétique `BigInt`. C'est acceptable
   pour l'usage actuel (clé dérivée localement du mot de passe maître, aucun
   canal hostile), mais **à remplacer par une implémentation validée** si le KEM
-  hybride sert à un échange sur le réseau (partage QR en phase 3, sync en
-  phase 4).
+  hybride sert un jour à un échange **sur le réseau** — le blob de sync et la
+  clé de groupe n'y passent pas : le premier est déjà encapsulé au repos, la
+  seconde est une clé aléatoire transmise hors serveur.
 - **`zxcvbn` 1.0.0** déclare `sdk: '>=2.12.0 <3.0.0'` (jamais mis à jour pour
   Dart 3) et embarque ~774 Ko de listes de fréquences, construites au premier
   `evaluate()` — **~30 ms une fois par isolat** (mesuré sur Dart VM x64), puis
   ~0,2 à 0,8 ms par évaluation. D'où `StrengthMeter.shared` (instance partagée,
   moteur paresseux) et `StrengthMeter.warmUp()` à appeler au démarrage, hors du
-  thread UI. Le poids dans le bundle Flutter (surtout web) reste à mesurer.
-  Sa classe `Feedback` n'étant pas exportée, elle est encapsulée dans
+  thread UI. Sa classe `Feedback` n'étant pas exportée, elle est encapsulée dans
   `StrengthFeedback`. Les textes de suggestion de zxcvbn sont **en anglais**
   (les libellés de niveau, eux, sont en français) — la traduction est à la
   charge de l'app, voir `core/lib/vault/strength.dart`.
@@ -301,6 +410,10 @@ pré-release.
   négligeable. Le mot de passe est effacé au verrouillage et jamais persisté
   par le contrôleur (la copie dans le stockage sécurisé de la biométrie est une
   couche UI distincte, optionnelle).
+- **Jeton de session de sync en clair dans `SharedPreferences`** (app). La
+  conception E2E le rend inutilisable sans le fichier de coffre, mais
+  `flutter_secure_storage` serait préférable ; le mot de passe serveur n'est
+  jamais stocké. L'extension le garde dans `storage.local`, même compromis.
 
 ## Licence
 

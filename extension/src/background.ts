@@ -43,15 +43,23 @@ import { matchesUrl } from './url_match.js';
 import browser from './browser.js';
 import type { Runtime } from 'webextension-polyfill';
 
-// NB : le WASM d'argon2-browser est embarqué en base64 dans le bundle et servi
-// au module via le hook `self.loadArgon2WasmBinary` (`crypto/argon2.ts`) : le
-// service worker ne peut pas compter sur le fetch relatif interne du module.
+// NB : le KDF (Argon2d) est en TypeScript pur (`crypto/argon2.ts`,
+// `@noble/hashes`) — aucun WASM à charger, donc rien à bloquer en CSP et aucune
+// dépendance au `fetch` interne d'un module compilé.
 
 /** Durée d'inactivité avant verrouillage automatique (défaut, en minutes). */
 const DEFAULT_AUTO_LOCK_MIN = 5;
 /** Plafond de l'auto-lock (réglable de 1 à 5 min). */
 const AUTO_LOCK_MIN_MAX = 5;
 const VAULT_KEY = 'vault';
+/**
+ * Timestamp d'activité du coffre, dans une clé **séparée**.
+ *
+ * `touchVault` est appelé à chaque action utilisateur ; réécrire l'objet
+ * `vault` complet (toutes les entrées) à chaque fois coûtait un
+ * structured-clone de plusieurs centaines de Ko. La date seule est un nombre.
+ */
+const VAULT_ACTIVITY_KEY = 'vaultActivity';
 /** Alarme de verrouillage dur (purge même sans aucune requête). */
 const LOCK_ALARM = 'vault-lock';
 /** Alarme d'effacement du presse-papiers après copie d'un secret. */
@@ -83,18 +91,17 @@ const REMEMBERED_KEY = 'rememberedVault';
 /** Jeton serveur (effacé à la fermeture du navigateur). */
 const SYNC_TOKEN_KEY = 'syncToken';
 /**
- * « Rester connecté » : jeton serveur persisté (`storage.local`), pour ne pas
- * redemander le mot de passe serveur à chaque redémarrage du navigateur.
+ * « Rester connecté » n'existe plus : le jeton serveur ne vit que dans
+ * `storage.session` (portée = la session du navigateur).
  *
- * Choix de sécurité : on persiste le JETON, jamais le mot de passe serveur —
- * le jeton expire côté serveur (TTL 24 h), est révocable (un changement de
- * mot de passe déconnecte les sessions) et ne permet pas de changer le mot
- * de passe du compte. Le mot de passe maître reste la seule porte du contenu.
- * Effacé si le serveur/email change (un jeton ne part jamais vers un autre
- * serveur) ou si le serveur le refuse (401).
+ * Avant, il était aussi copié en clair dans `storage.local` pour éviter de
+ * redemander le mot de passe serveur après un redémarrage. C'était un Bearer
+ * de 24 h écrit en clair sur le disque : lisible par toute sauvegarde du
+ * profil, tout autre profil mal isolé, et par un accès lecture au répertoire
+ * du navigateur — pour un simple confort de saisie. Le jeton s'obtient en
+ * quelques secondes avec le mot de passe serveur, redemandé une fois par
+ * session de navigateur (voir `extension/README.md`, « Jeton de session »).
  */
-const PERSISTED_TOKEN_KEY = 'syncTokenPersisted';
-/** Dernier blob chiffré (repli hors-ligne, dans la session uniquement). */
 const LAST_BLOB_KEY = 'lastBlob';
 
 /** Clé `storage.local` de la dernière entrée utilisée (raccourci clavier). */
@@ -192,17 +199,53 @@ async function scheduleVaultLock(): Promise<void> {
   await browser.alarms.create(LOCK_ALARM, { delayInMinutes: ms / 60_000 });
 }
 
+/**
+ * Copie mémoire du coffre déchiffré (`null` = pas lu / verrouillé).
+ *
+ * `storage.session` reste la source de vérité — il survit à la suspension du
+ * service worker (MV3), la mémoire non. Mais chaque lecture y coûte une IPC
+ * **et** un structured-clone de toutes les entrées : sur le chemin chaud
+ * (badge → `GET_ENTRIES` → panneau), c'est le poste le plus lourd d'un gros
+ * coffre. L'objet est donc gardé en mémoire et n'est réécrit qu'aux
+ * transitions ; [storeVault] et [clearVault] sont les seuls écrivains.
+ */
+let vaultCache: StoredVault | null = null;
+
+/** Écrit le coffre (mémoire + `storage.session`). */
+async function storeVault(vault: StoredVault): Promise<void> {
+  vaultCache = vault;
+  await browser.storage.session.set({
+    [VAULT_KEY]: vault,
+    [VAULT_ACTIVITY_KEY]: vault.lastActivity,
+  });
+}
+
+/** Efface le coffre (mémoire + `storage.session`). */
+async function clearVault(): Promise<void> {
+  vaultCache = null;
+  await browser.storage.session.remove([VAULT_KEY, VAULT_ACTIVITY_KEY]);
+}
+
 /** Lit le coffre stocké ; verrouille s'il est périmé (auto-lock). */
 async function getVault(): Promise<StoredVault | null> {
-  const stored = (await browser.storage.session.get(VAULT_KEY)) as Record<
-    string,
-    StoredVault | undefined
-  >;
-  const vault = stored[VAULT_KEY];
+  let vault = vaultCache;
+  if (!vault) {
+    // Chemin froid (service worker réveillé) : la session fait foi.
+    const stored = (await browser.storage.session.get([
+      VAULT_KEY,
+      VAULT_ACTIVITY_KEY,
+    ])) as Record<string, unknown>;
+    vault = (stored[VAULT_KEY] as StoredVault | undefined) ?? null;
+    const activity = stored[VAULT_ACTIVITY_KEY];
+    if (vault && typeof activity === 'number' && activity > vault.lastActivity) {
+      vault.lastActivity = activity;
+    }
+    vaultCache = vault;
+  }
   if (!vault) return null;
   const lockMs = await getLockMs();
   if (Date.now() - vault.lastActivity > lockMs) {
-    await browser.storage.session.remove(VAULT_KEY);
+    await clearVault();
     await browser.alarms.clear(LOCK_ALARM);
     return null;
   }
@@ -219,7 +262,9 @@ async function getVault(): Promise<StoredVault | null> {
  */
 async function touchVault(vault: StoredVault): Promise<void> {
   vault.lastActivity = Date.now();
-  await browser.storage.session.set({ [VAULT_KEY]: vault });
+  vaultCache = vault;
+  // Seule la date est réécrite : inutile de re-sérialiser toutes les entrées.
+  await browser.storage.session.set({ [VAULT_ACTIVITY_KEY]: vault.lastActivity });
   await scheduleVaultLock();
 }
 
@@ -251,14 +296,17 @@ interface ExtensionSettings {
  * Lit les réglages (`storage.local`) avec leurs valeurs par défaut : source
  * `local`, auto-lock 5 min, serveur/email vides.
  */
+let settingsCache: ExtensionSettings | null = null;
+
 async function getSettings(): Promise<ExtensionSettings> {
+  if (settingsCache) return settingsCache;
   const stored = (await browser.storage.local.get([
     VAULT_SOURCE_KEY,
     AUTO_LOCK_KEY,
     SERVER_URL_KEY,
     EMAIL_KEY,
   ])) as Record<string, unknown>;
-  return {
+  settingsCache = {
     vaultSource: stored[VAULT_SOURCE_KEY] === 'online' ? 'online' : 'local',
     autoLockMinutes:
       typeof stored[AUTO_LOCK_KEY] === 'number'
@@ -273,6 +321,7 @@ async function getSettings(): Promise<ExtensionSettings> {
         : '',
     email: typeof stored[EMAIL_KEY] === 'string' ? (stored[EMAIL_KEY] as string) : '',
   };
+  return settingsCache;
 }
 
 /** Écrit les réglages fournis (les autres sont laissés tels quels). */
@@ -286,6 +335,9 @@ async function setSettings(partial: Partial<ExtensionSettings>): Promise<void> {
   if (partial.serverUrl !== undefined) updates[SERVER_URL_KEY] = partial.serverUrl.trim();
   if (partial.email !== undefined) updates[EMAIL_KEY] = partial.email.trim();
   if (Object.keys(updates).length) await browser.storage.local.set(updates);
+  // Le cache mémoire ne doit jamais masquer une écriture : on l'invalide (le
+  // service worker va relire `storage.local`, seule source de vérité).
+  settingsCache = null;
 }
 
 // ─── Synchronisation (serveur en ligne, lecture seule) ─────────────────────
@@ -323,27 +375,19 @@ async function syncUnlock(
 
   const client = new SyncClient(settings.serverUrl);
 
-  // 1) Jeton : re-connexion si mot de passe serveur fourni ; sinon session,
-  // puis jeton persisté « rester connecté » (jamais le mot de passe serveur).
+  // 1) Jeton : re-connexion si mot de passe serveur fourni ; sinon le jeton de
+  //    la session du navigateur (jamais persisté sur disque, voir
+  //    `storage.session` ci-dessus).
   let token: string | undefined;
   if (serverPassword) {
     token = await client.login(settings.email, serverPassword);
     await browser.storage.session.set({ [SYNC_TOKEN_KEY]: token });
-    await browser.storage.local.set({ [PERSISTED_TOKEN_KEY]: token });
   } else {
     const stored = (await browser.storage.session.get(SYNC_TOKEN_KEY)) as Record<
       string,
       string | undefined
     >;
     token = stored[SYNC_TOKEN_KEY];
-    if (!token) {
-      const persisted = (await browser.storage.local.get(PERSISTED_TOKEN_KEY)) as Record<
-        string,
-        string | undefined
-      >;
-      token = persisted[PERSISTED_TOKEN_KEY];
-      if (token) await browser.storage.session.set({ [SYNC_TOKEN_KEY]: token });
-    }
   }
   if (!token) throw new SyncAuthError('connexion requise');
 
@@ -365,10 +409,10 @@ async function syncUnlock(
     });
   } catch (e) {
     if (e instanceof SyncAuthError) {
-      // Jeton refusé (expiré/révoqué) : session + jeton persisté invalides.
-      // La prochaine connexion redemandera le mot de passe serveur.
+      // Jeton refusé (expiré/révoqué) : la session est morte côté serveur, on
+      // l'oublie localement. La prochaine connexion redemandera le mot de passe
+      // serveur.
       await browser.storage.session.remove(SYNC_TOKEN_KEY);
-      await browser.storage.local.remove(PERSISTED_TOKEN_KEY);
       throw e;
     }
     // Seul un échec réseau (serveur injoignable) autorise le repli ; une
@@ -398,13 +442,11 @@ async function syncUnlock(
   const { innerKdbx, kdfKey } = await openEnvelope(bytes, masterPassword);
   const parsed = await parseKdbx(innerKdbx, kdfKey);
   const now = Date.now();
-  await browser.storage.session.set({
-    [VAULT_KEY]: {
-      name: parsed.name,
-      entries: parsed.entries,
-      openedAt: now,
-      lastActivity: now,
-    } satisfies StoredVault,
+  await storeVault({
+    name: parsed.name,
+    entries: parsed.entries,
+    openedAt: now,
+    lastActivity: now,
   });
   await scheduleVaultLock();
   return { name: parsed.name, count: parsed.entries.length };
@@ -437,7 +479,7 @@ browser.runtime.onInstalled.addListener(
  */
 browser.alarms.onAlarm.addListener((alarm: { name: string }): void => {
   if (alarm.name === LOCK_ALARM) {
-    void browser.storage.session.remove(VAULT_KEY);
+    void clearVault();
   } else if (alarm.name === CLIPBOARD_ALARM) {
     void clearClipboard();
   }
@@ -671,13 +713,11 @@ browser.runtime.onMessage.addListener(
             const { innerKdbx, kdfKey } = await openEnvelope(bytes, msg.password);
             const parsed = await parseKdbx(innerKdbx, kdfKey);
             const now = Date.now();
-            await browser.storage.session.set({
-              [VAULT_KEY]: {
-                name: parsed.name,
-                entries: parsed.entries,
-                openedAt: now,
-                lastActivity: now,
-              } satisfies StoredVault,
+            await storeVault({
+              name: parsed.name,
+              entries: parsed.entries,
+              openedAt: now,
+              lastActivity: now,
             });
             await scheduleVaultLock();
             return {
@@ -689,6 +729,16 @@ browser.runtime.onMessage.addListener(
 
           case 'GET_STATE': {
             const vault = await getVault();
+            // Content script : ne renvoie que l'état booléen (ouvert/fermé)
+            // sans le nom du coffre ni le nombre d'entrées (anti-fingerprinting
+            // et protection contre la fuite de métadonnées vers les pages web).
+            if (!fromExtensionPage) {
+              return {
+                open: !!vault,
+                name: '',
+                count: 0,
+              };
+            }
             return {
               open: !!vault,
               name: vault?.name ?? '',
@@ -724,8 +774,14 @@ browser.runtime.onMessage.addListener(
 
           case 'GET_ALL_ENTRIES': {
             // Action explicite de l'utilisateur (panneau : « Afficher toutes
-            // les entrées » ou recherche) : liste complète, et l'activité
-            // reporte le verrouillage.
+            // les entrées » ou recherche) dans la frame principale (frame 0)
+            // ou depuis une page d'extension (popup/fenêtre dédiée).
+            // Les sous-frames (iframes tierces, pub, widgets) sont formellement
+            // exclues pour éviter qu'une iframe compromise/tierce ne puisse
+            // siphonner la totalité du coffre.
+            if (!fromExtensionPage && (sender.frameId ?? 0) !== 0) {
+              return { entries: [], othersCount: 0 };
+            }
             const vault = await getVault();
             if (vault) await touchVault(vault);
             return { entries: vault?.entries ?? [], othersCount: 0 };
@@ -778,11 +834,10 @@ browser.runtime.onMessage.addListener(
           case 'LOCK': {
             if (!fromExtensionPage) return { ok: false, error: 'forbidden' };
             // Verrouillage explicite : le coffre, le jeton de session et le
-            // blob caché partent. Le jeton persisté « rester connecté »
-            // survit : il ne donne aucun accès au contenu (le mot de passe
-            // maître reste requis) et expire côté serveur.
+            // blob caché partent. Le mot de passe maître redevient nécessaire,
+            // et le mot de passe serveur aussi (le jeton n'est pas persisté).
+            await clearVault();
             await browser.storage.session.remove([
-              VAULT_KEY,
               SYNC_TOKEN_KEY,
               LAST_BLOB_KEY,
             ]);
@@ -797,16 +852,12 @@ browser.runtime.onMessage.addListener(
               string,
               string | undefined
             >;
-            const persisted = (await browser.storage.local.get(PERSISTED_TOKEN_KEY)) as Record<
-              string,
-              string | undefined
-            >;
             return {
               vaultSource: settings.vaultSource,
               autoLockMinutes: settings.autoLockMinutes,
               serverUrl: settings.serverUrl,
               email: settings.email,
-              hasToken: !!(stored[SYNC_TOKEN_KEY] || persisted[PERSISTED_TOKEN_KEY]),
+              hasToken: !!stored[SYNC_TOKEN_KEY],
             };
           }
 
@@ -820,13 +871,28 @@ browser.runtime.onMessage.addListener(
               email: msg.email,
             });
             // Serveur/email changé : les jetons de l'ancien compte ne doivent
-            // JAMAIS partir vers un autre serveur — on les efface.
+            // JAMAIS partir vers un autre serveur — on révoque la session
+            // côté serveur puis on les efface.
             const accountChanged =
               (msg.serverUrl !== undefined && msg.serverUrl.trim() !== before.serverUrl) ||
               (msg.email !== undefined && msg.email.trim() !== before.email);
             if (accountChanged) {
+              const stored = (await browser.storage.session.get(SYNC_TOKEN_KEY)) as Record<
+                string,
+                string | undefined
+              >;
+              const oldToken = stored[SYNC_TOKEN_KEY];
+              // Déconnexion : la session meurt côté serveur, pas seulement
+              // localement — une copie du jeton resterait sinon valide 24 h.
+              if (oldToken && before.serverUrl) {
+                try {
+                  await new SyncClient(before.serverUrl).logout(oldToken);
+                } catch {
+                  // Serveur injoignable : la session expirera d'elle-même.
+                  // Bloquer la déconnexion locale serait pire que le délai.
+                }
+              }
               await browser.storage.session.remove(SYNC_TOKEN_KEY);
-              await browser.storage.local.remove(PERSISTED_TOKEN_KEY);
             }
             return { ok: true };
           }

@@ -7,10 +7,16 @@ from source.
 
 ## Prerequisites
 
+Run `./build.sh needed` to check all of this on your machine: it ticks off
+what is installed, prints the install command for your distribution, and
+installs nothing. Flutter itself is not packaged — install it by hand
+([manual install](https://docs.flutter.dev/install/manual)).
+
 | Component | Needed for |
 |---|---|
 | Flutter (stable) + Dart | app, server |
-| `clang`, `cmake`, `ninja`, `pkg-config`, `libgtk-3-dev`, `libsecret-1-dev`, `liblzma-dev` | Linux build only |
+| Linux build: `clang`, `cmake`, `ninja`, `pkg-config` | Linux build only |
+| GTK 3 headers, Secret Service headers, liblzma — **openSUSE**: `gtk3-devel`, `libsecret-devel`, `liblzma5`; **Debian/Ubuntu**: `libgtk-3-dev`, `libsecret-1-dev`, `liblzma-dev` | Linux build only |
 | JDK 17 + Android SDK (`ANDROID_HOME`) | Android build only |
 | Node 22 + npm | extension only |
 
@@ -34,6 +40,7 @@ PORT=8888 DB_PATH=/var/lib/magicpassword/magicpassword_server.db \
 | `DB_PATH`    | `magicpassword_server.db`   | path to the SQLite database |
 | `STALE_DAYS` | `360`                       | purge accounts inactive for more than N days (`0` disables) |
 | `REGISTRATION_TOKEN` | *(empty)*           | if set, registration requires this token (open otherwise) — recommended for internet-facing servers |
+| `TRUST_PROXY` | *(unset)*                | `1` makes the server read `X-Forwarded-For` for its per-IP rate limiting. **Only** behind a reverse proxy you control: on a directly reachable server the header is client-written, so anyone could pick a fresh rate-limit key per request |
 
 The same settings can be passed on the command line — `--db PATH`, `--port N`,
 `--stale-days N` (see `--help`) — and take precedence over environment
@@ -78,12 +85,20 @@ holds every account and every encrypted vault.
 In the app (*Settings → sync account*), enter the server URL
 (`http://<host>:8888`, or the HTTPS URL behind the proxy), then register.
 
-## 2. App (Android, Linux)
+> **The master password that unlocks the vault is the one of the vault stored
+> on the server.** On connecting, a vault already present on the server (with
+> a newer timestamp) replaces the local one, so the password that opens the app
+> afterwards is that vault's — including a change made from another device.
+> The server account password only signs you in; it never decrypts the vault.
+> Write the master password down before connecting: without it, nobody can
+> recover the vault, not even the server.
+
+## 2. App (Android, Linux, Windows)
 
 ```sh
 ./build.sh linux    # desktop bundle
 ./build.sh android  # release APK + AAB
-./build.sh          # both, plus web
+./build.sh          # both
 ```
 
 - **Linux**: `app/build/linux/x64/release/bundle/magicpassword` — a
@@ -92,6 +107,14 @@ In the app (*Settings → sync account*), enter the server URL
   - `app/build/app/outputs/flutter-apk/app-release.apk` — direct install
     (`adb install` or copy to the phone);
   - `app/build/app/outputs/bundle/release/app-release.aab` — for the store.
+- **Windows**: `magicpassword-<tag>-windows-x64.zip` from the GitHub Release.
+  Unzip it anywhere and run `magicpassword.exe`; no installer, and nothing to
+  install first. To build it yourself, run `flutter build windows --release` in
+  `app/` on a Windows machine with Visual Studio 2022 and the *Desktop
+  development with C++* workload — `build.sh` has no `windows` target, the CI
+  job `app-windows` (`.github/workflows/dart.yml`) is the reference build.
+  Output: `app/build/windows/x64/runner/Release/`, keep the `.exe`, the DLLs
+  and `data/` together.
 
 > **Biometric unlock on Linux** needs two runtime packages, beyond the build
 > deps above: `fprintd` (fingerprint daemon + `fprintd-enroll`) and a Secret
@@ -100,14 +123,17 @@ In the app (*Settings → sync account*), enter the server URL
 
 ### Where is the vault file?
 
-The vault is a single file, **`magicpassword.mpvault`**, in the app's
-documents directory:
+The vault is a single file, **`magicpassword.mpvault`**, in the app's data
+directory — not in `~/Documents`:
 
 | Platform | Location |
 |---|---|
-| Linux | `~/.local/share/magicpassword/magicpassword.mpvault` |
+| Linux | `~/.local/share/magicpassword/magicpassword.mpvault` (`$XDG_DATA_HOME`) |
 | Android | `/storage/emulated/0/Android/data/com.magicpassword.magicpassword/files/magicpassword.mpvault` |
-| Web | browser IndexedDB (same file name) |
+
+A vault left in `~/Documents` by 0.9.5 or earlier is moved there automatically
+on the next start (the old file is gone afterwards, the new one appears — an
+existing file at the new location is never overwritten).
 
 Back it up by copying that file; restore by putting it back. The browser
 extension opens the same file (section 3).
@@ -117,39 +143,94 @@ extension opens the same file (section 3).
 ```sh
 cd extension
 npm install
-npm run build       # → extension/dist/
+npm run build        # → extension/dist/firefox/
+npm run build:chrome # → extension/dist/chrome/
 ```
+
+Each browser gets its **own output directory**, because the two manifests are
+incompatible (the Firefox build drops the Chrome-only `offscreen` permission
+and `background.service_worker`, and a Firefox build loaded in Chrome would
+have no background at all).
 
 Load it in developer mode:
 
 - **Chrome / Edge / Brave**: open `chrome://extensions` → enable
-  **Developer mode** → **Load unpacked** → select `extension/dist/`.
+  **Developer mode** → **Load unpacked** → select `extension/dist/chrome/`.
 - **Firefox ≥ 142**: open `about:debugging#/runtime/this-firefox` →
-  **Load Temporary Add-on…** → select `dist/manifest.json` (temporary until
-  the browser closes; for a permanent install, use the `.xpi` below).
+  **Load Temporary Add-on…** → select `dist/firefox/manifest.json` (temporary
+  until the browser closes; for a permanent install, use the `.xpi` below).
 
 Store packages:
 
 ```sh
 npm run package:chrome   # → dist-artifacts/magicpassword-<ver>-chrome.zip
 npm run package:firefox  # → dist-artifacts/magicpassword-<ver>-firefox.xpi
+npm run package:source   # → dist-artifacts/magicpassword-<ver>-extension-source.tar.gz
+npm run package          # all three
 ```
+
+From the repository root the same three packages are one target each:
+
+```sh
+./build.sh extension         # dist/firefox/ + dist/chrome/ + Chrome .zip + Firefox .xpi + source tarball
+./build.sh chrome            # Chrome .zip only
+./build.sh firefox           # Firefox .xpi only
+./build.sh extension-source  # clean source tarball only
+```
+
+The source tarball is the archive to hand to a store that reviews code
+(addons.mozilla.org, for one): the shipped bundle is minified, so it cannot be
+read. It carries the sources, the lockfile and a `SOURCE.txt` with the rebuild
+recipe (`npm ci && npm run build:chrome`) — no `node_modules/`, no `dist/`.
 
 ### Using the extension
 
-1. Click the toolbar icon → **“Open a vault…”** → pick your
-   `magicpassword.mpvault` file (the app's vault, copied to this machine) and
-   type the master password. Tick **“Remember this vault”** for one-click
-   unlocking afterwards.
+The popup reads the vault from one of two **sources** (⚙️ *Settings*, which
+opens the configuration page):
+
+| Source | Where the vault comes from |
+|---|---|
+| **Local file (.mpvault)** | A copy of the vault file you pick yourself — nothing leaves the machine. |
+| **Online server** | The sync server of section 1, with the same account as the app. Read-only: the extension only **pulls**, it never pushes. |
+
+#### Local file
+
+1. Click the toolbar icon → **“🔓 Open a vault…”**: the file is chosen in a
+   dedicated window (the native picker would close the popup and lose the
+   file), together with the master password.
 2. On a login page, a **badge** appears bottom-right (only when the page has a
    password field). Click it, pick an entry, done — the form is filled.
-3. Optional:
-   - **Autofill on page load** (checkbox in the popup) fills the form
-     automatically when the matching entry exists and both fields are empty.
-   - `Ctrl+Shift+L` / `Cmd+Shift+L` fills with the last entry used on that
-     site.
-   - The popup lists all entries (search + copy username/password).
 
-The extension never talks to the network: the vault is opened locally in the
-browser, decrypted entries live in memory (5 min auto-lock) and the master
-password is never stored.
+The file is **not** kept between sessions: each new browser session asks for it
+again (the master password is never stored).
+
+#### Online server (sync mode)
+
+1. On the app side, connect the app to the server and let it push the vault
+   once (section 1) — the extension does not create a vault on the server.
+2. In the extension: ⚙️ **Settings** → *Vault source*: **Online server**, then
+   the **server address** (`https://…`; plain `http://` is accepted only for
+   `localhost`) and the **email** of the app account.
+3. Back in the popup, the *Online server* tab shows that address and email
+   (read-only): type the **server password** and the **master password**, then
+   **🔓 Connect**. The server password is asked only on the first connection of
+   the session: the **session token** is then kept (24 h TTL server-side,
+   revoked by a password change, wiped if the server or email changes) and a
+   later unlock only needs the master password.
+4. The vault is fetched **read-only**; edit it in the app, the extension picks
+   up the next pull. Offline, the last blob fetched in the session is reused —
+   the master password is still required to decrypt it, and a rejected token
+   (401) always asks for the server password again.
+
+#### Both modes
+
+- **Autofill on page load** (checkbox in the popup) fills the form
+  automatically when the matching entry exists and both fields are empty.
+- `Ctrl+Shift+L` / `Cmd+Shift+L` fills with the last entry used on that site.
+- The popup lists all entries (search + copy username/password); copied
+  secrets are cleared from the clipboard after 45 s.
+
+The master password is never stored, decrypted entries live in memory (5 min
+auto-lock). Only the **online** source talks to the network, and only to the
+configured server (HTTPS enforced, `http` only on `localhost`); in **local
+file** mode nothing ever leaves the browser.

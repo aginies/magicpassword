@@ -1,19 +1,18 @@
 /**
- * Test de la CSP du manifeste : l'ouverture du coffre passe par Argon2 en
- * WebAssembly, et MV3 bloque `WebAssembly.instantiate()` tant que la CSP des
- * pages d'extension n'autorise pas `'wasm-unsafe-eval'`.
+ * Manifest CSP test: the MV3 policy must stay as narrow as possible.
  *
- * Symptôme sans cette directive :
- *   CompileError: WebAssembly.instantiate(): Compiling or instantiating
- *   WebAssembly module violates the following Content Security policy
- *   directive ... "script-src 'self'"
+ * The vault KDF (Argon2d) used to run through WebAssembly, which forced
+ * `'wasm-unsafe-eval'` into the extension pages CSP. It is now pure TypeScript
+ * (`@noble/hashes`, see `src/crypto/argon2.ts`), so the policy no longer needs
+ * to allow WebAssembly compilation at all: any extension page that starts
+ * compiling WASM is a regression, not a feature.
  *
- * On vérifie donc que `content_security_policy.extension_pages` (clé MV3) est
- * présent, autorise `'self'` + `'wasm-unsafe-eval'`, reste dans le jeu de
- * valeurs accepté par les navigateurs (`'none'`, `'self'`, `'wasm-unsafe-eval'`
- * uniquement en MV3) et n'oublie pas `object-src`.
+ * This test therefore checks that `content_security_policy.extension_pages`
+ * (the MV3 key) is present, allows only `'self'`, refuses `'wasm-unsafe-eval'`
+ * (and `'unsafe-eval'`, which would get the manifest rejected anyway) and does
+ * not forget `object-src`.
  *
- * Usage : npx tsx test/manifest_csp.test.ts
+ * Usage: npx tsx test/manifest_csp.test.ts
  */
 
 import { readFileSync } from 'node:fs';
@@ -34,17 +33,17 @@ function fail(msg: string): void {
   failures++;
 }
 
-/** Récupère la politique MV3, quelle que soit la forme écrite dans le manifeste. */
+/** Returns the MV3 policy, whatever form is written in the manifest. */
 function extensionPagesCsp(manifest: Manifest): string | undefined {
   const csp = manifest.content_security_policy;
   if (csp === undefined) return undefined;
-  if (typeof csp === 'string') return csp; // forme MV2 : tolérée mais pas MV3
+  if (typeof csp === 'string') return csp; // MV2 form: tolerated but not MV3
   return csp.extension_pages;
 }
 
 /**
- * Extrait les sources d'une directive CSP (`script-src 'self' 'wasm-…'`).
- * Renvoie `null` si la directive est absente.
+ * Extracts the sources of a CSP directive (`script-src 'self'`).
+ * Returns `null` when the directive is missing.
  */
 function directiveSources(csp: string, directive: string): string[] | null {
   for (const part of csp.split(';')) {
@@ -62,60 +61,53 @@ function main(): void {
   ) as Manifest;
 
   if (manifest.manifest_version !== 3) {
-    fail(`manifest_version attendu 3, obtenu ${manifest.manifest_version}`);
+    fail(`manifest_version expected 3, got ${manifest.manifest_version}`);
   } else {
     ok('manifest_version = 3');
   }
 
   const csp = extensionPagesCsp(manifest);
   if (!csp) {
-    fail(
-      "content_security_policy.extension_pages absent → WebAssembly.instantiate() sera bloqué (Argon2 KO)",
-    );
-    console.error(`\n${failures} échec(s)`);
+    fail('content_security_policy.extension_pages missing (MV3 key)');
+    console.error(`\n${failures} failure(s)`);
     process.exit(1);
   }
-  ok('content_security_policy.extension_pages présent');
+  ok('content_security_policy.extension_pages present');
 
-  // `script-src` (ou `default-src` en repli) doit autoriser 'self' + 'wasm-unsafe-eval'.
   const scriptSrc = directiveSources(csp, 'script-src');
   if (!scriptSrc) {
-    fail("directive script-src absente de la CSP");
+    fail('script-src directive missing from the CSP');
   } else {
-    for (const needed of ["'self'", "'wasm-unsafe-eval'"]) {
-      if (scriptSrc.some((s) => s.toLowerCase() === needed)) {
-        ok(`script-src autorise ${needed}`);
-      } else {
-        fail(`script-src n'autorise pas ${needed} (CSP : ${csp})`);
-      }
+    if (scriptSrc.some((s) => s.toLowerCase() === "'self'")) {
+      ok("script-src allows 'self'");
+    } else {
+      fail(`script-src does not allow 'self' (CSP: ${csp})`);
     }
 
-    // MV3 : seuls 'none', 'self' et 'wasm-unsafe-eval' sont acceptés pour les
-    // sources de script ; 'unsafe-eval' ferait rejeter le manifeste.
-    const allowed = new Set(["'none'", "'self'", "'wasm-unsafe-eval'"]);
-    const rejected = scriptSrc.filter(
-      (s) => s.startsWith("'") && !allowed.has(s.toLowerCase()),
-    );
-    if (rejected.length > 0) {
-      fail(`sources interdites en MV3 dans script-src : ${rejected.join(' ')}`);
+    // Everything that widens the policy back up. `'wasm-unsafe-eval'` in
+    // particular: nothing compiles WebAssembly any more.
+    const forbidden = ["'wasm-unsafe-eval'", "'unsafe-eval'", "'unsafe-inline'"];
+    const found = scriptSrc.filter((s) => forbidden.includes(s.toLowerCase()));
+    if (found.length === 0) {
+      ok('script-src allows no eval: no wasm-unsafe-eval, no unsafe-eval');
     } else {
-      ok("script-src n'utilise que des sources autorisées en MV3");
+      fail(`script-src must not allow ${found.join(' ')} (CSP: ${csp})`);
     }
   }
 
-  // Chrome exige `object-src` ; sans lui la CSP est ignorée (avertissement).
+  // Chrome requires `object-src`; without it the CSP is ignored (warning).
   const objectSrc = directiveSources(csp, 'object-src');
   if (!objectSrc) {
-    fail("directive object-src absente (requise par Chrome en MV3)");
+    fail('object-src directive missing (required by Chrome in MV3)');
   } else {
     ok(`object-src = ${objectSrc.join(' ')}`);
   }
 
   if (failures > 0) {
-    console.error(`\n${failures} échec(s)`);
+    console.error(`\n${failures} failure(s)`);
     process.exit(1);
   }
-  console.log('  → CSP compatible Argon2/WASM');
+  console.log('  → CSP minimal: no WebAssembly compilation allowed');
 }
 
 main();

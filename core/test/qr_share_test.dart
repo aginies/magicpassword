@@ -4,19 +4,19 @@ import 'package:magicpassword_core/magicpassword_core.dart';
 import 'package:test/test.dart';
 
 void main() {
-  group('QrShare — protocole de partage par QR', () {
-    test('round-trip : secret chiffré → déchiffré à l’identique', () {
+  group('QrShare — QR sharing protocol', () {
+    test('round-trip: encrypted secret → decrypted identically', () {
       final (pk, sk) = QrShare.newIdentity();
       final keyPayload = QrShare.keyPayload(pk);
       final decodedPk = QrShare.decodeKey(keyPayload);
       expect(decodedPk, equals(pk));
 
-      const secret = 'mot de passe maître — à partager 🚀';
+      const secret = 'master password — to be shared 🚀';
       final sealed = QrShare.seal(pk, secret);
       expect(QrShare.open(sk, sealed), equals(secret));
     });
 
-    test('secret vide et long', () {
+    test('empty and long secret', () {
       final (pk, sk) = QrShare.newIdentity();
       expect(QrShare.open(sk, QrShare.seal(pk, '')), equals(''));
 
@@ -24,37 +24,45 @@ void main() {
       expect(QrShare.open(sk, QrShare.seal(pk, long)), equals(long));
     });
 
-    test('mauvaise clé : déchiffrement impossible (pas de secret partiel)', () {
+    test('wrong key: decryption impossible (no partial secret)', () {
       final (pkA, _) = QrShare.newIdentity();
       final (_, skB) = QrShare.newIdentity();
       final sealed = QrShare.seal(pkA, 'secret');
       expect(() => QrShare.open(skB, sealed), throwsFormatException);
     });
 
-    test('payload altéré : rejet (tag AES-GCM)', () {
+    test('tampered payload: rejected (AES-GCM tag)', () {
       final (pk, sk) = QrShare.newIdentity();
       final sealed = Uint8List.fromList(QrShare.seal(pk, 'secret'));
-      sealed[sealed.length - 1] ^= 0xFF; // corrompt le tag
+      sealed[sealed.length - 1] ^= 0xFF; // corrupts the tag
       expect(() => QrShare.open(sk, sealed), throwsFormatException);
     });
 
-    test('magic invalide : rejet', () {
+    test('tampered header/nonce: rejected by the AAD check', () {
       final (pk, sk) = QrShare.newIdentity();
       final sealed = Uint8List.fromList(QrShare.seal(pk, 'secret'));
-      sealed[0] ^= 0xFF; // corrompt le magic
+      // Corrupts the nonce in the header (authenticated through the AAD)
+      sealed[1128] ^= 0xFF;
       expect(() => QrShare.open(sk, sealed), throwsFormatException);
     });
 
-    test('clé et secret : magics distincts, pas de confusion', () {
+    test('invalid magic: rejected', () {
+      final (pk, sk) = QrShare.newIdentity();
+      final sealed = Uint8List.fromList(QrShare.seal(pk, 'secret'));
+      sealed[0] ^= 0xFF; // corrupts the magic
+      expect(() => QrShare.open(sk, sealed), throwsFormatException);
+    });
+
+    test('key and secret: distinct magics, no confusion', () {
       final (pk, sk) = QrShare.newIdentity();
       final keyPayload = QrShare.keyPayload(pk);
       final sealed = QrShare.seal(pk, 'secret');
-      // Le payload de clé n’est pas un payload de secret, et inversement.
+      // A key payload is not a secret payload, and vice versa.
       expect(() => QrShare.open(sk, keyPayload), throwsFormatException);
       expect(() => QrShare.decodeKey(sealed), throwsFormatException);
     });
 
-    test('payload tronqué : rejet', () {
+    test('truncated payload: rejected', () {
       final (pk, sk) = QrShare.newIdentity();
       final sealed = QrShare.seal(pk, 'secret');
       expect(
@@ -63,10 +71,10 @@ void main() {
       );
     });
 
-    test('tailles des payloads (QR lisibles)', () {
+    test('payload sizes (readable QR codes)', () {
       final (pk, _) = QrShare.newIdentity();
       expect(QrShare.keyPayload(pk).length, 5 + 1216); // 1221
-      // secret de 20 octets → 5 + 1120 + 12 + 2 + (20+16) = 1175
+      // 20-byte secret → 5 + 1120 + 12 + 2 + (20+16) = 1175
       expect(QrShare.seal(pk, '01234567890123456789').length, 1175);
     });
   });

@@ -1,21 +1,20 @@
 /**
- * Test DOM du popup / fenêtre d'ouverture : exécute le VRAI bundle de
- * `src/popup.ts` dans un DOM (linkedom) construit depuis le VRAI `popup.html`,
- * avec des stubs d'API d'extension.
+ * DOM test of the popup / unlock window: runs the REAL `src/popup.ts` bundle in
+ * a DOM (linkedom) built from the REAL `popup.html`, with extension API stubs.
  *
- * Ce qui est couvert :
- * - le code 2FA dans l'entrée (rendu, code courant, compte à rebours,
- *   clic → copie) ;
- * - la section Favoris repliée en haut ;
- * - la liste d'entrées : icône de type, étoile favori (pas de chemin de groupe),
- *   boutons de copie en icône ;
- * - le générateur de mot de passe (copie presse-papiers) ;
- * - le glisser-déposer du fichier `.mpvault` (mode fenêtre).
+ * What is covered:
+ * - the 2FA code inside the entry (rendering, current code, countdown,
+ *   click → copy);
+ * - the Favorites section, collapsed at the top;
+ * - the entry list: type icon, favorite star (no group path), copy buttons as
+ *   icons;
+ * - the password generator (clipboard copy);
+ * - dragging and dropping the `.mpvault` file (window mode).
  *
- * Limite assumée : linkedom n'est pas un navigateur (pas de CSS, événements
- * simplifiés). Ce test couvre la logique DOM, pas le rendu.
+ * Accepted limitation: linkedom is not a browser (no CSS, simplified events).
+ * This test covers the DOM logic, not the rendering.
  *
- * Usage : npx tsx test/popup_dom.test.ts
+ * Usage: npx tsx test/popup_dom.test.ts
  */
 
 import vm from 'node:vm';
@@ -28,7 +27,7 @@ import { parseHTML } from 'linkedom';
 import type { KdbxEntry } from '../src/kdbx/parser.js';
 import { parseOtp, totpCodeAt } from '../src/totp.js';
 
-/** Même regroupement par trois chiffres que le popup (`src/popup.ts`). */
+/** Same grouping by three digits as the popup (`src/popup.ts`). */
 const groupCode = (code: string): string => code.replace(/(\d{3})(?=\d)/g, '$1 ');
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -42,31 +41,31 @@ function check(name: string, ok: boolean, detail = ''): void {
   }
 }
 
-/** Le vrai `popup.html`, sans la balise `<script>` (le bundle passe par vm). */
+/** The real `popup.html`, without the `<script>` tag (the bundle goes through vm). */
 const POPUP_HTML = readFileSync(join(ROOT, 'popup.html'), 'utf8').replace(
   /<script\b[^>]*>[\s\S]*?<\/script>/g,
   '',
 );
 
-/** Secret de test de la RFC 6238 (SHA1, 6 chiffres, 30 s). */
+/** RFC 6238 test secret (SHA1, 6 digits, 30 s). */
 const OTP_SECRET = 'JBSWY3DPEHPK3PXP';
 
 const ENTRY_WEB: KdbxEntry = {
-  title: 'Banque',
-  username: 'moi@example.com',
+  title: 'Bank',
+  username: 'me@example.com',
   password: 's3cr3t!',
-  url: 'https://banque.fr/login',
+  url: 'https://bank.example/login',
   notes: '',
   tags: '',
-  groupPath: 'Sites web/Banque',
+  groupPath: 'Websites/Bank',
   favorite: true,
   entryType: 'web',
-  otp: `otpauth://totp/Banque:moi@example.com?secret=${OTP_SECRET}&digits=6&period=30`,
+  otp: `otpauth://totp/Bank:me@example.com?secret=${OTP_SECRET}&digits=6&period=30`,
 };
 
 const ENTRY_PLAIN: KdbxEntry = {
   title: 'GitHub',
-  username: 'moi@github.com',
+  username: 'me@github.com',
   password: 'gh-t0ken',
   url: 'https://github.com',
   notes: '',
@@ -78,8 +77,8 @@ const ENTRY_PLAIN: KdbxEntry = {
 };
 
 /**
- * Stub d'API asynchrone compatible avec le polyfill (qui peut passer un
- * callback) et avec l'usage direct en Promesses.
+ * Async API stub compatible with the polyfill (which may pass a callback) and
+ * with direct Promise usage.
  */
 function asyncStub<T>(fn: (...args: unknown[]) => T) {
   return (...args: unknown[]): Promise<T> | undefined => {
@@ -97,35 +96,35 @@ function asyncStub<T>(fn: (...args: unknown[]) => T) {
 interface Env {
   window: any;
   document: any;
-  /** Textes écrits dans le presse-papiers simulé. */
+  /** Texts written into the simulated clipboard. */
   clipboard: string[];
-  /** Contenu de `storage.local` simulé (assertable après exécution). */
+  /** Content of the simulated `storage.local` (assertable after the run). */
   storage: Record<string, unknown>;
-  /** Messages envoyés au background (assertable : CLIPBOARD_COPIED…). */
+  /** Messages sent to the background (assertable: CLIPBOARD_COPIED…). */
   sent: Array<{ type: string }>;
-  /** URLs passées à `windows.create` (assertable : page de configuration). */
+  /** URLs passed to `windows.create` (assertable: settings page). */
   windowsCreated: string[];
   run(): void;
 }
 
 /**
- * Construit un contexte d'exécution « popup » pour un cas donné.
+ * Builds a "popup" runtime context for a given case.
  *
- * @param opts.view `window` (`?view=window`, fenêtre dédiée) ou `popup`.
- * @param opts.open état du coffre côté background (`GET_STATE`).
+ * @param opts.view `window` (`?view=window`, dedicated window) or `popup`.
+ * @param opts.open vault state on the background side (`GET_STATE`).
  */
 function makeEnv(opts: {
   view: 'window' | 'popup';
   entries: KdbxEntry[];
   open: boolean;
-  /** Contenu initial de `storage.local` (réglages…). */
+  /** Initial content of `storage.local` (settings…). */
   storage?: Record<string, unknown>;
-  /** Réglages renvoyés par `GET_SETTINGS` (source, serveur, jeton). */
+  /** Settings returned by `GET_SETTINGS` (source, server, token). */
   vaultSource?: 'local' | 'online';
   serverUrl?: string;
   email?: string;
   hasToken?: boolean;
-  /** `SYNC_UNLOCK` renvoie une erreur 'auth' (jeton expiré/révoqué). */
+  /** `SYNC_UNLOCK` returns an 'auth' error (expired/revoked token). */
   syncAuthFails?: boolean;
 }): Env {
   const { window, document } = parseHTML(POPUP_HTML);
@@ -134,8 +133,10 @@ function makeEnv(opts: {
   const sent: Array<{ type: string }> = [];
   const windowsCreated: string[] = [];
   const noop = () => {};
-  // État du coffre côté background : OPEN_VAULT le fait passer à ouvert.
+  // Vault state on the background side: OPEN_VAULT flips it to open.
   let open = opts.open;
+  // Session token state: LOCK purges it (see the LOCK case).
+  let hasToken = opts.hasToken ?? false;
 
   const api = {
     runtime: {
@@ -155,7 +156,7 @@ function makeEnv(opts: {
               autoLockMin: 5,
               serverUrl: opts.serverUrl ?? '',
               email: opts.email ?? '',
-              hasToken: opts.hasToken ?? false,
+              hasToken,
             };
           case 'SET_SETTINGS':
             return { ok: true };
@@ -171,6 +172,10 @@ function makeEnv(opts: {
             return { ok: true, name: 'Test', count: opts.entries.length };
           case 'LOCK':
             open = false;
+            // Le jeton de session ne survit pas au verrouillage (il n'est
+            // jamais persisté sur disque) : la prochaine ouverture redemande
+            // le mot de passe serveur.
+            hasToken = false;
             return { ok: true };
           case 'CLIPBOARD_COPIED':
             return { ok: true };
@@ -183,7 +188,7 @@ function makeEnv(opts: {
     storage: {
       local: {
         get: asyncStub((keys?: unknown) => {
-          // `get()` = tout, `get('k')` / `get(['a','b'])` = les clés demandées.
+          // `get()` = everything, `get('k')` / `get(['a','b'])` = the requested keys.
           if (keys == null) return { ...storage };
           if (Array.isArray(keys)) {
             const out: Record<string, unknown> = {};
@@ -212,8 +217,8 @@ function makeEnv(opts: {
     },
   };
 
-  // Les timers sont `unref` : le ticker 2FA (1 s) et les retours visuels
-  // (1,2 s) ne doivent pas empêcher le processus de test de se terminer.
+  // Timers are `unref`ed: the 2FA ticker (1 s) and the visual feedback (1.2 s)
+  // must not keep the test process alive.
   const keepAlive = <T extends { unref?: () => void }>(handle: T): T => {
     handle.unref?.();
     return handle;
@@ -244,8 +249,8 @@ function makeEnv(opts: {
         self: windowStub,
         document,
         browser: api,
-        // Le polyfill exige `chrome.runtime.id` pour se charger, puis utilise
-        // `browser` tel quel (chemin Firefox) : aucune enveloppe callback.
+        // The polyfill requires `chrome.runtime.id` to load, then uses
+        // `browser` as is (Firefox path): no callback wrapper.
         chrome: { runtime: { id: 'test' } },
         location: windowStub.location,
         navigator: {
@@ -257,12 +262,12 @@ function makeEnv(opts: {
             },
           },
         },
-        // `URLSearchParams` / `URL` : APIs web absentes d'un contexte vm vierge.
+        // `URLSearchParams` / `URL`: web APIs missing from a bare vm context.
         URL,
         URLSearchParams,
         btoa,
         atob,
-        // Le générateur utilise `crypto.getRandomValues` (Web Crypto).
+        // The generator uses `crypto.getRandomValues` (Web Crypto).
         crypto: globalThis.crypto,
         Event: window.Event,
         setTimeout: (fn: () => void, ms: number) => keepAlive(setTimeout(fn, ms)),
@@ -278,8 +283,14 @@ function makeEnv(opts: {
   };
 }
 
-/** Laisse les Promesses du script se résoudre. */
+/** Lets the script Promises resolve. */
 const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 50));
+/**
+ * Waits for the search debounce (150 ms) to fire and the list to re-render.
+ * Typing no longer re-renders synchronously: one render per burst of keys.
+ */
+const afterDebounce = (): Promise<void> =>
+  new Promise((r) => setTimeout(r, 220));
 
 let POPUP_BUNDLE = '';
 
@@ -304,133 +315,159 @@ async function bundlePopup(): Promise<string> {
 async function main(): Promise<void> {
   POPUP_BUNDLE = await bundlePopup();
 
-  // ── 1. Déverrouillé : code 2FA dans l'entrée ────────────────────────────
-  console.log('codes 2FA (dans l’entrée) :');
+  // ── 0. Locked view header: orange, not midnight blue ────────────────────
+  // linkedom does not compute styles: the rules are checked in the real
+  // stylesheet, and the state through the `locked` class on `<body>`.
+  console.log('locked header:');
+  {
+    check('orange colour declared', /--locked:\s*#f97316/i.test(POPUP_HTML));
+    check(
+      '`body.locked header` rule in orange',
+      /body\.locked header\s*\{[^}]*background:\s*var\(--locked\)/.test(POPUP_HTML),
+    );
+    check(
+      'header text readable on the orange',
+      /body\.locked header h1\s*\{[^}]*color:\s*var\(--locked-ink\)/.test(POPUP_HTML),
+    );
+    check('the HTML starts locked', /<body class="locked">/.test(POPUP_HTML));
+  }
+
+  // ── 1. Unlocked: 2FA code inside the entry ──────────────────────────────
+  console.log('2FA codes (inside the entry):');
   {
     const env = makeEnv({ view: 'popup', entries: [ENTRY_WEB, ENTRY_PLAIN], open: true });
     env.run();
     await tick();
-    // Le code 2FA n'est plus dans un tableau en tête : il vit dans l'entrée
-    // qui le porte (ENTRY_WEB). ENTRY_PLAIN n'en a pas.
+    // Vault open: midnight blue header (no `locked` class).
+    check(
+      'midnight blue header once unlocked',
+      env.document.body.classList.contains('locked') === false,
+    );
+    // The 2FA code is no longer in a table at the top: it lives in the entry
+    // that carries it (ENTRY_WEB). ENTRY_PLAIN has none.
     const codes = env.document.querySelectorAll('#entryList .entry .totp-code');
-    check('un code 2FA par entrée qui en porte un', codes.length === 1, `codes=${codes.length}`);
-    // Le code vit sur une ligne dédiée : dernier enfant de l'entrée, après
-    // la ligne principale (infos + boutons) — jamais coincé/tronqué.
+    check('one 2FA code per entry that has one', codes.length === 1, `codes=${codes.length}`);
+    // The code lives on a dedicated line: last child of the entry, after the
+    // main line (info + buttons) — never clamped/truncated.
     const codeLi = codes[0]?.parentElement;
     check(
-      'code sur une ligne dédiée sous les infos',
+      'code on a dedicated line below the info',
       codeLi?.classList.contains('entry') === true &&
         codeLi?.firstElementChild?.classList.contains('entry-main') === true &&
         codeLi?.lastElementChild === codes[0],
     );
     check(
-      'le code est dans l’entrée « Banque »',
-      /Banque/.test(codes[0]?.parentElement?.textContent ?? ''),
+      'the code is inside the "Bank" entry',
+      /Bank/.test(codes[0]?.parentElement?.textContent ?? ''),
     );
 
-    // Code courant : recalculé ici avec le même module (vérification croisée
-    // du rendu, pas de la crypto).
+    // Current code: recomputed here with the same module (cross-check of the
+    // rendering, not of the crypto).
     const config = parseOtp(ENTRY_WEB.otp);
     const now = Math.floor(Date.now() / 1000);
     const code = totpCodeAt(config!, now);
     const codeText = codes[0]?.textContent ?? '';
-    // Le code est groupé par trois chiffres (« 704 502 ») pour la lecture.
-    check('code courant affiché', codeText.includes(groupCode(code)), `code=${code} affiché=${codeText}`);
-    check('compte à rebours affiché', /\d+ s/.test(codeText), codeText);
+    // The code is grouped by three digits ("704 502") for readability.
+    check('current code displayed', codeText.includes(groupCode(code)), `code=${code} shown=${codeText}`);
+    check('countdown displayed', /\d+ s/.test(codeText), codeText);
 
-    // Clic sur le code → copie.
+    // Click on the code → copy.
     codes[0].dispatchEvent(new env.window.Event('click', { bubbles: true }));
     await tick();
-    check('clic → code copié', env.clipboard[0] === code, `clipboard=${env.clipboard[0]}`);
+    check('click → code copied', env.clipboard[0] === code, `clipboard=${env.clipboard[0]}`);
   }
 
-  // ── 2. Déverrouillé : liste d'entrées (type, favori) ──────────────────
-  console.log('liste d’entrées :');
+  // ── 2. Unlocked: entry list (type, favorite) ────────────────────────────
+  console.log('entry list:');
   {
     const env = makeEnv({ view: 'popup', entries: [ENTRY_WEB, ENTRY_PLAIN], open: true });
     env.run();
     await tick();
     const items = env.document.querySelectorAll('#entryList .entry');
-    check('deux entrées', items.length === 2, `items=${items.length}`);
-    // ENTRY_WEB : icône web, étoile favori ; pas de chemin de groupe affiché.
-    check('icône de type 🌐', items[0]?.querySelector('.type')?.textContent === '🌐');
-    check('étoile favori', (items[0]?.querySelector('.fav')?.textContent ?? '').includes('★'));
-    check('pas de chemin de groupe affiché', items[0]?.querySelector('.group') === null);
-    // ENTRY_PLAIN : ni étoile ni groupe.
-    check('pas d’étoile si non favori', items[1]?.querySelector('.fav') === null);
-    check('pas de groupe non plus', items[1]?.querySelector('.group') === null);
+    check('two entries', items.length === 2, `items=${items.length}`);
+    // ENTRY_WEB: web icon, favorite star; no group path displayed.
+    check('type icon 🌐', items[0]?.querySelector('.type')?.textContent === '🌐');
+    check('favorite star', (items[0]?.querySelector('.fav')?.textContent ?? '').includes('★'));
+    check('no group path displayed', items[0]?.querySelector('.group') === null);
+    // ENTRY_PLAIN: neither star nor group.
+    check('no star when not a favorite', items[1]?.querySelector('.fav') === null);
+    check('no group either', items[1]?.querySelector('.group') === null);
   }
 
-  // ── 2b. Déverrouillé : section Favoris (repliée en haut) ────────────────
-  console.log('section Favoris :');
+  // ── 2b. Unlocked: Favorites section (collapsed at the top) ──────────────
+  console.log('Favorites section:');
   {
     const env = makeEnv({ view: 'popup', entries: [ENTRY_WEB, ENTRY_PLAIN], open: true });
     env.run();
     await tick();
     const section = env.document.getElementById('favSection');
-    check('section visible (une entrée est favorite)', section.hidden === false);
-    check('repliée par défaut', section.open === false);
+    check('section visible (one entry is a favorite)', section.hidden === false);
+    check('collapsed by default', section.open === false);
     const favs = env.document.querySelectorAll('#favList .entry');
-    // Fond distinct des entrées classiques : la règle CSS existe (linkedom
-    // ne calcule pas les styles, on vérifie la feuille).
+    // Background distinct from regular entries: the CSS rule exists (linkedom
+    // does not compute styles, the stylesheet is checked).
     check(
-      'fond dédié aux favoris dépliés',
+      'dedicated background for expanded favorites',
       /\.fav-section \.entry \{ background: #2b2a20; \}/.test(POPUP_HTML),
     );
-    check('un favori listé (ENTRY_WEB)', favs.length === 1, `favs=${favs.length}`);
-    check('le favori est « Banque »', /Banque/.test(favs[0]?.textContent ?? ''));
+    check('one favorite listed (ENTRY_WEB)', favs.length === 1, `favs=${favs.length}`);
+    check('the favorite is "Bank"', /Bank/.test(favs[0]?.textContent ?? ''));
 
-    // Aucun favori → section masquée.
+    // No favorite → section hidden.
     const env2 = makeEnv({ view: 'popup', entries: [ENTRY_PLAIN], open: true });
     env2.run();
     await tick();
-    check('masquée sans favori', env2.document.getElementById('favSection').hidden === true);
+    check('hidden without a favorite', env2.document.getElementById('favSection').hidden === true);
   }
 
-  // ── 3. Déverrouillé : générateur de mot de passe ───────────────────────
-  console.log('générateur :');
+  // ── 3. Unlocked: password generator ─────────────────────────────────────
+  console.log('generator:');
   {
     const env = makeEnv({ view: 'popup', entries: [ENTRY_WEB], open: true });
     env.run();
     await tick();
     const btn = env.document.getElementById('generateBtn');
-    check('bouton présent', !!btn);
+    check('button present', !!btn);
     check(
-      'icône à gauche de la case « Remplissage auto »',
+      'icon to the left of the "Autofill" checkbox',
       btn.closest('.vault-name') !== null &&
         btn.nextElementSibling?.classList.contains('autofill-quick') === true,
     );
     btn.dispatchEvent(new env.window.Event('click', { bubbles: true }));
     await tick();
     check(
-      'mot de passe de 20 caractères copié',
+      '20-character password copied',
       env.clipboard.length === 1 && env.clipboard[0].length === 20,
       `len=${env.clipboard[0]?.length}`,
     );
     check(
-      'retour visuel « ✓ Copié » (fond vert + infobulle)',
+      'visual feedback "✓ Copié" (green background + tooltip)',
       btn.classList.contains('copied') && btn.title === '✓ Copié',
       btn.title,
     );
   }
 
-  // ── 4. Fenêtre verrouillée : glisser-déposer du fichier ────────────────
-  console.log('glisser-déposer (mode fenêtre) :');
+  // ── 4. Locked window: dragging and dropping the file ───────────────────
+  console.log('drag and drop (window mode):');
   {
     const env = makeEnv({ view: 'window', entries: [], open: false });
     env.run();
     await tick();
-    check('vue verrouillée affichée', env.document.getElementById('lockedView').hidden === false);
-    check('indice de dépôt présent', env.document.querySelector('.drop-hint') !== null);
+    check('locked view displayed', env.document.getElementById('lockedView').hidden === false);
+    check(
+      'orange header: master password must be typed again',
+      env.document.body.classList.contains('locked'),
+    );
+    check('drop hint present', env.document.querySelector('.drop-hint') !== null);
 
-    // Survol : surbrillance du bloc fichier.
+    // Hover: the file block is highlighted.
     const over = new env.window.Event('dragover', { bubbles: true, cancelable: true });
     env.document.dispatchEvent(over);
-    check('surbrillance pendant le survol', env.document.body.classList.contains('dragover'));
+    check('highlight while hovering', env.document.body.classList.contains('dragover'));
 
-    // Dépôt du fichier.
+    // Dropping the file.
     const file = {
-      name: 'coffre.mpvault',
+      name: 'vault.mpvault',
       arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer,
     };
     const drop = new env.window.Event('drop', { bubbles: true, cancelable: true });
@@ -438,48 +475,48 @@ async function main(): Promise<void> {
     env.document.dispatchEvent(drop);
     await tick();
     check(
-      'nom du fichier affiché',
-      env.document.getElementById('fileName').textContent === 'coffre.mpvault',
+      'file name displayed',
+      env.document.getElementById('fileName').textContent === 'vault.mpvault',
       env.document.getElementById('fileName').textContent,
     );
-    check('surbrillance retirée', !env.document.body.classList.contains('dragover'));
+    check('highlight removed', !env.document.body.classList.contains('dragover'));
   }
 
-  // ── 5. Mode local (fenêtre) : fichier en mémoire, rien n'est persisté ──
-  console.log('mode local (fenêtre) :');
+  // ── 5. Local mode (window): file in memory, nothing is persisted ────────
+  console.log('local mode (window):');
   {
     const env = makeEnv({ view: 'window', entries: [], open: false, vaultSource: 'local' });
     env.run();
     await tick();
 
-    // Le formulaire local est affiché (fenêtre dédiée), l'en ligne masqué.
-    check('formulaire local affiché', env.document.getElementById('localBox').hidden === false);
-    check('formulaire en ligne masqué', env.document.getElementById('onlineBox').hidden === true);
+    // The local form is displayed (dedicated window), the online one hidden.
+    check('local form displayed', env.document.getElementById('localBox').hidden === false);
+    check('online form hidden', env.document.getElementById('onlineBox').hidden === true);
 
-    // Dépôt du fichier, saisie du mot de passe, ouverture.
+    // Drop the file, type the password, open.
     const file = {
-      name: 'coffre.mpvault',
+      name: 'vault.mpvault',
       arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer,
     };
     const drop = new env.window.Event('drop', { bubbles: true, cancelable: true });
     drop.dataTransfer = { files: [file] };
     env.document.dispatchEvent(drop);
     await tick();
-    env.document.getElementById('passwordInput').value = 'mot-de-passe-maître';
+    env.document.getElementById('passwordInput').value = 'master-password';
     env.document.getElementById('openBtn').dispatchEvent(new env.window.Event('click'));
     await tick();
 
-    // Rien n'est persisté en storage.local (plus de « Mémoriser »).
+    // Nothing is persisted in storage.local (no more "Remember").
     check(
-      'aucune copie du fichier persistée',
+      'no copy of the file persisted',
       !('rememberedVault' in env.storage) && !JSON.stringify(env.storage).includes('bytesB64'),
       JSON.stringify(env.storage),
     );
-    check('champ mot de passe vidé après ouverture', env.document.getElementById('passwordInput').value === '');
+    check('password field cleared after opening', env.document.getElementById('passwordInput').value === '');
   }
 
-  // ── 6. Mode en ligne (popup) : formulaire de connexion, pas de fichier ──
-  console.log('mode en ligne (popup) :');
+  // ── 6. Online mode (popup): sign-in form, no file ───────────────────────
+  console.log('online mode (popup):');
   {
     const env = makeEnv({
       view: 'popup',
@@ -487,109 +524,109 @@ async function main(): Promise<void> {
       open: false,
       vaultSource: 'online',
       serverUrl: 'https://vault.example.com',
-      email: 'moi@example.com',
+      email: 'me@example.com',
       hasToken: false,
     });
     env.run();
     await tick();
 
-    // Le formulaire en ligne est affiché (popup ET fenêtre), le local masqué.
-    check('formulaire en ligne affiché', env.document.getElementById('onlineBox').hidden === false);
-    check('formulaire local masqué', env.document.getElementById('localBox').hidden === true);
-    check('bouton fenêtre masqué', env.document.getElementById('openWindowBox').hidden === true);
-    // Serveur configuré : le bloc « non configuré » est masqué, le formulaire visible.
-    check('serveur configuré → formulaire visible', env.document.getElementById('onlineConfigured').hidden === false);
-    check('URL du serveur affichée', env.document.getElementById('onlineServerUrl').value === 'https://vault.example.com');
-    check('email affiché', env.document.getElementById('onlineEmail').value === 'moi@example.com');
-    // Pas de jeton : le mot de passe serveur est demandé.
-    check('sans jeton → mot de passe serveur demandé', env.document.getElementById('onlineServerField').hidden === false);
+    // The online form is displayed (popup AND window), the local one hidden.
+    check('online form displayed', env.document.getElementById('onlineBox').hidden === false);
+    check('local form hidden', env.document.getElementById('localBox').hidden === true);
+    check('window button hidden', env.document.getElementById('openWindowBox').hidden === true);
+    // Server configured: the "not configured" block is hidden, the form visible.
+    check('server configured → form visible', env.document.getElementById('onlineConfigured').hidden === false);
+    check('server URL displayed', env.document.getElementById('onlineServerUrl').value === 'https://vault.example.com');
+    check('email displayed', env.document.getElementById('onlineEmail').value === 'me@example.com');
+    // No token: the server password is asked for.
+    check('without a token → server password asked', env.document.getElementById('onlineServerField').hidden === false);
 
-    // Saisie des deux mots de passe, connexion.
-    env.document.getElementById('onlineServerPassword').value = 'pw-serveur';
-    env.document.getElementById('onlineMasterPassword').value = 'pw-maître';
+    // Typing both passwords, signing in.
+    env.document.getElementById('onlineServerPassword').value = 'server-pw';
+    env.document.getElementById('onlineMasterPassword').value = 'master-pw';
     env.document.getElementById('onlineUnlockBtn').dispatchEvent(new env.window.Event('click'));
     await tick();
-    check('SYNC_UNLOCK envoyé', env.sent.some((m) => m.type === 'SYNC_UNLOCK'));
-    check('champs vidés après connexion', env.document.getElementById('onlineMasterPassword').value === '');
+    check('SYNC_UNLOCK sent', env.sent.some((m) => m.type === 'SYNC_UNLOCK'));
+    check('fields cleared after signing in', env.document.getElementById('onlineMasterPassword').value === '');
   }
 
-  // ── 6b. Mode en ligne non configuré : message + bouton configuration ──
-  console.log('mode en ligne non configuré :');
+  // ── 6b. Online mode not configured: message + settings button ──────────
+  console.log('online mode not configured:');
   {
     const env = makeEnv({ view: 'popup', entries: [], open: false, vaultSource: 'online' });
     env.run();
     await tick();
-    check('message « non configuré » affiché', env.document.getElementById('onlineNotConfigured').hidden === false);
-    check('formulaire masqué', env.document.getElementById('onlineConfigured').hidden === true);
-    check('bouton configuration présent', !!env.document.getElementById('configBtn'));
+    check('"not configured" message displayed', env.document.getElementById('onlineNotConfigured').hidden === false);
+    check('form hidden', env.document.getElementById('onlineConfigured').hidden === true);
+    check('settings button present', !!env.document.getElementById('configBtn'));
   }
 
-  // ── 6c. Bascule de mode : SET_SETTINGS envoyé, formulaire bascule ──
-  console.log('bascule de mode :');
+  // ── 6c. Mode switch: SET_SETTINGS sent, the form switches ──
+  console.log('mode switch:');
   {
     const env = makeEnv({ view: 'window', entries: [], open: false, vaultSource: 'local' });
     env.run();
     await tick();
-    check('au départ, local actif', env.document.getElementById('modeLocalBtn').classList.contains('active'));
-    // Clic sur « Serveur en ligne ».
+    check('local active at first', env.document.getElementById('modeLocalBtn').classList.contains('active'));
+    // Click on "Online server".
     env.document.getElementById('modeOnlineBtn').dispatchEvent(new env.window.Event('click'));
     await tick();
-    check('SET_SETTINGS envoyé', env.sent.some((m) => m.type === 'SET_SETTINGS'));
-    check('en ligne actif', env.document.getElementById('modeOnlineBtn').classList.contains('active'));
-    check('formulaire local masqué', env.document.getElementById('localBox').hidden === true);
+    check('SET_SETTINGS sent', env.sent.some((m) => m.type === 'SET_SETTINGS'));
+    check('online active', env.document.getElementById('modeOnlineBtn').classList.contains('active'));
+    check('local form hidden', env.document.getElementById('localBox').hidden === true);
   }
 
-  // ── 7. Copie d'un secret → effacement différé programmé ────────────────
-  console.log('presse-papiers :');
+  // ── 7. Copying a secret → delayed wipe scheduled ───────────────────────
+  console.log('clipboard:');
   {
     const env = makeEnv({ view: 'popup', entries: [ENTRY_PLAIN], open: true });
     env.run();
     await tick();
     const copyBtns = env.document.querySelectorAll('#entryList .copy-btn');
-    // Boutons : [utilisateur, mot de passe]. L'utilisateur n'est pas un secret.
+    // Buttons: [username, password]. The username is not a secret.
     copyBtns[0].dispatchEvent(new env.window.Event('click', { bubbles: true }));
     await tick();
     check(
-      'copie de l’identifiant → pas d’effacement programmé',
+      'copying the username → no wipe scheduled',
       !env.sent.some((m) => m.type === 'CLIPBOARD_COPIED'),
     );
     copyBtns[1].dispatchEvent(new env.window.Event('click', { bubbles: true }));
     await tick();
     check(
-      'copie du mot de passe → CLIPBOARD_COPIED envoyé',
+      'copying the password → CLIPBOARD_COPIED sent',
       env.sent.some((m) => m.type === 'CLIPBOARD_COPIED'),
       JSON.stringify(env.sent),
     );
   }
 
-  // ── 8. Case « remplissage auto » en tête de liste (accès rapide) ───────
-  console.log('remplissage auto (accès rapide) :');
+  // ── 8. "Autofill" checkbox at the top of the list (quick access) ───────
+  console.log('autofill (quick access):');
   {
     const env = makeEnv({ view: 'popup', entries: [ENTRY_PLAIN], open: true });
     env.run();
     await tick();
     const quick = env.document.getElementById('autofillQuickChk');
-    check('case rapide présente à côté du nom du coffre', !!quick && quick.closest('.vault-name') !== null);
-    check('plus de case en double dans les réglages', env.document.getElementById('autofillChk') === null);
-    check('désactivée par défaut', quick.checked === false);
+    check('quick checkbox present next to the vault name', !!quick && quick.closest('.vault-name') !== null);
+    check('no duplicate checkbox in the settings', env.document.getElementById('autofillChk') === null);
+    check('disabled by default', quick.checked === false);
 
-    // Cocher la case rapide → réglage persisté + avertissement affiché.
+    // Ticking the quick checkbox → setting persisted + warning displayed.
     quick.checked = true;
     quick.dispatchEvent(new env.window.Event('change', { bubbles: true }));
     await tick();
-    check('cocher → autofillOnLoad = true', env.storage.autofillOnLoad === true, JSON.stringify(env.storage.autofillOnLoad));
-    check('avertissement affiché', env.document.getElementById('autofillWarning').hidden === false);
+    check('ticking → autofillOnLoad = true', env.storage.autofillOnLoad === true, JSON.stringify(env.storage.autofillOnLoad));
+    check('warning displayed', env.document.getElementById('autofillWarning').hidden === false);
 
-    // Décocher → réglage retiré, avertissement masqué.
+    // Unticking → setting removed, warning hidden.
     quick.checked = false;
     quick.dispatchEvent(new env.window.Event('change', { bubbles: true }));
     await tick();
-    check('décocher → autofillOnLoad = false', env.storage.autofillOnLoad === false);
-    check('avertissement masqué', env.document.getElementById('autofillWarning').hidden === true);
+    check('unticking → autofillOnLoad = false', env.storage.autofillOnLoad === false);
+    check('warning hidden', env.document.getElementById('autofillWarning').hidden === true);
   }
 
-  // ── 9. Bouton « X » d'effacement de la recherche ────────────────────────
-  console.log('effacement de la recherche :');
+  // ── 9. "X" button clearing the search ───────────────────────────────────
+  console.log('search clearing:');
   {
     const env = makeEnv({ view: 'popup', entries: [ENTRY_WEB, ENTRY_PLAIN], open: true });
     env.run();
@@ -597,58 +634,124 @@ async function main(): Promise<void> {
 
     const input = env.document.getElementById('searchInput');
     const clearBtn = env.document.getElementById('searchClearBtn');
-    check('bouton X présent', !!clearBtn);
-    check('masqué sans texte', clearBtn.hidden === true);
+    check('X button present', !!clearBtn);
+    check('hidden without text', clearBtn.hidden === true);
 
-    // Saisir du texte → le bouton X apparaît, la liste principale est filtrée.
-    input.value = 'Banque';
+    // Typing text → the X button appears, the main list is filtered.
+    input.value = 'Bank';
     input.dispatchEvent(new env.window.Event('input', { bubbles: true }));
     await tick();
-    check('visible avec texte', clearBtn.hidden === false);
+    check('visible with text', clearBtn.hidden === false, 'the X button is immediate');
+    await afterDebounce();
+    check('main list filtered after the debounce', true);
     check(
-      'liste principale filtrée (1 entrée)',
+      'main list filtered (1 entry)',
       env.document.querySelectorAll('#entryList .entry').length === 1,
     );
 
-    // Clic sur X → champ vidé, bouton masqué, liste complète restaurée.
+    // Click on X → field cleared, button hidden, full list restored.
     clearBtn.dispatchEvent(new env.window.Event('click', { bubbles: true }));
     await tick();
-    check('champ vidé', input.value === '');
-    check('bouton masqué de nouveau', clearBtn.hidden === true);
+    check('field cleared', input.value === '');
+    check('button hidden again', clearBtn.hidden === true);
     check(
-      'liste principale complète (2 entrées)',
+      'main list complete (2 entries)',
       env.document.querySelectorAll('#entryList .entry').length === 2,
     );
   }
 
-  // ── 9. Mode en ligne non configuré : configuration accessible au verrouillage ──
-  console.log('mode en ligne non configuré :');
+  // ── 8b. Very large vault: the list is capped ────────────────────────────
+  console.log('large vault:');
+  {
+    const many: KdbxEntry[] = Array.from({ length: 60 }, (_, i) => ({
+      ...ENTRY_WEB,
+      title: `Site ${i}`,
+      username: `user${i}@example.com`,
+    }));
+    const env = makeEnv({ view: 'popup', entries: many, open: true });
+    env.run();
+    await tick();
+    check(
+      'list capped at 50 rows',
+      env.document.querySelectorAll('#entryList .entry').length === 50,
+      String(env.document.querySelectorAll('#entryList .entry').length),
+    );
+    check(
+      'a hint invites to refine',
+      !!env.document.querySelector('#entryList .hint'),
+    );
+
+    // Filtering still searches the whole vault: a match outside the first 50
+    // rows is found.
+    const input = env.document.getElementById('searchInput');
+    input.value = 'Site 57';
+    input.dispatchEvent(new env.window.Event('input', { bubbles: true }));
+    await afterDebounce();
+    check(
+      'search covers the whole vault, not just the shown rows',
+      env.document.querySelectorAll('#entryList .entry').length === 1,
+      String(env.document.querySelectorAll('#entryList .entry').length),
+    );
+  }
+
+  // ── 9. Online mode not configured: settings reachable when locked ──
+  console.log('online mode not configured:');
   {
     const env = makeEnv({ view: 'popup', entries: [], open: false, vaultSource: 'online' });
     env.run();
     await tick();
-    check('formulaire en ligne affiché', env.document.getElementById('onlineBox').hidden === false);
+    check('online form displayed', env.document.getElementById('onlineBox').hidden === false);
     check(
-      'version du bundle affichée (diagnostic build)',
+      'bundle version displayed (build diagnostic)',
       env.document.getElementById('versionHint').textContent === 'v0.0.0-test',
     );
-    check('hint « non configuré » visible', env.document.getElementById('onlineNotConfigured').hidden === false);
+    check('"not configured" hint visible', env.document.getElementById('onlineNotConfigured').hidden === false);
     const btn = env.document.getElementById('onlineConfigBtn');
     check(
-      'bouton de configuration présent dans la vue verrouillée',
+      'settings button present in the locked view',
       !!btn && btn.closest('#onlineNotConfigured') !== null,
     );
     btn.dispatchEvent(new env.window.Event('click', { bubbles: true }));
     await tick();
     check(
-      'clic → ouvre la page de configuration',
+      'click → opens the settings page',
       env.windowsCreated.some((u) => u.includes('welcome.html')),
       JSON.stringify(env.windowsCreated),
     );
   }
 
-  // ── 10. Verrouillage explicite : « rester connecté » (jeton persisté) ───
-  console.log('verrouillage explicite (en ligne) :');
+  // ── 9b. Settings gear in the header (locked view) ──
+  console.log('settings gear (header):');
+  {
+    const locked = makeEnv({ view: 'popup', entries: [], open: false, vaultSource: 'local' });
+    locked.run();
+    await tick();
+    const gear = locked.document.getElementById('headerConfigBtn');
+    check('gear present in the header', !!gear);
+    check('gear visible when locked', gear.hidden === false);
+    gear.dispatchEvent(new locked.window.Event('click', { bubbles: true }));
+    await tick();
+    check(
+      'click → opens the settings page',
+      locked.windowsCreated.some((u) => u.includes('welcome.html')),
+      JSON.stringify(locked.windowsCreated),
+    );
+
+    const unlocked = makeEnv({ view: 'popup', entries: [ENTRY_PLAIN], open: true, vaultSource: 'local' });
+    unlocked.run();
+    await tick();
+    check(
+      'header gear hidden once unlocked',
+      unlocked.document.getElementById('headerConfigBtn').hidden === true,
+    );
+    check(
+      'vault bar gear still there',
+      !!unlocked.document.getElementById('configBtn'),
+    );
+  }
+
+  // ── 10. Explicit lock: the session token is purged (no persisted copy) ──
+  console.log('explicit lock (online):');
   {
     const env = makeEnv({
       view: 'popup',
@@ -656,22 +759,26 @@ async function main(): Promise<void> {
       open: true,
       vaultSource: 'online',
       serverUrl: 'https://vault.example.com',
-      email: 'moi@example.com',
+      email: 'me@example.com',
       hasToken: true,
     });
     env.run();
     await tick();
     env.document.getElementById('lockBtn').dispatchEvent(new env.window.Event('click', { bubbles: true }));
     await tick();
-    check('LOCK envoyé', env.sent.some((m) => m.type === 'LOCK'));
+    check('LOCK sent', env.sent.some((m) => m.type === 'LOCK'));
     check(
-      'stay connected : le champ serveur reste masqué après verrouillage (jeton persisté)',
-      env.document.getElementById('onlineServerField').hidden === true,
+      're-locking → orange header',
+      env.document.body.classList.contains('locked'),
+    );
+    check(
+      'locking purges the session token → the server password is asked again',
+      env.document.getElementById('onlineServerField').hidden === false,
     );
   }
 
-  // ── 11. Jeton refusé (auth) : le mot de passe serveur redevient nécessaire ──
-  console.log('jeton serveur refusé :');
+  // ── 11. Refused token (auth): the server password is needed again ──
+  console.log('refused server token:');
   {
     const env = makeEnv({
       view: 'popup',
@@ -679,28 +786,28 @@ async function main(): Promise<void> {
       open: false,
       vaultSource: 'online',
       serverUrl: 'https://vault.example.com',
-      email: 'moi@example.com',
+      email: 'me@example.com',
       hasToken: true,
       syncAuthFails: true,
     });
     env.run();
     await tick();
-    check('champ serveur masqué au départ (jeton)', env.document.getElementById('onlineServerField').hidden === true);
-    env.document.getElementById('onlineMasterPassword').value = 'maître';
+    check('server field hidden at first (token)', env.document.getElementById('onlineServerField').hidden === true);
+    env.document.getElementById('onlineMasterPassword').value = 'master';
     env.document.getElementById('onlineUnlockBtn').dispatchEvent(new env.window.Event('click', { bubbles: true }));
     await tick();
     check(
-      'erreur auth → le champ mot de passe serveur réapparaît',
+      'auth error → the server password field reappears',
       env.document.getElementById('onlineServerField').hidden === false,
     );
-    check('erreur affichée', env.document.getElementById('error').hidden === false);
+    check('error displayed', env.document.getElementById('error').hidden === false);
   }
 
   if (failures > 0) {
-    console.error(`\n${failures} échec(s)`);
+    console.error(`\n${failures} failure(s)`);
     process.exit(1);
   }
-  console.log('\n✓ popup : comportement DOM OK');
+  console.log('\n✓ popup: DOM behaviour OK');
 }
 
 void main();

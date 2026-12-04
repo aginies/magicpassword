@@ -60,21 +60,27 @@ class QrShare {
   static Uint8List seal(Uint8List recipientPk, String secret) {
     final (ct, ss) = HybridKem.encapsulate(recipientPk);
     final nonce = _randomNonce();
-    final sealed = AesGcm.encrypt(
-      ss,
-      nonce,
-      Uint8List.fromList(utf8.encode(secret)),
-    );
-    if (sealed.length > 0xFFFF) {
+    final plaintext = Uint8List.fromList(utf8.encode(secret));
+    final expectedSealedLen = plaintext.length + AesGcm.tagLength;
+    if (expectedSealedLen > 0xFFFF) {
       throw ArgumentError('secret trop long pour le payload QR');
     }
-    final out = BytesBuilder()
+    final prefix = BytesBuilder()
       ..add(_magicSeal)
       ..addByte(_version)
       ..add(ct)
       ..add(nonce)
-      ..addByte((sealed.length >> 8) & 0xFF)
-      ..addByte(sealed.length & 0xFF)
+      ..addByte((expectedSealedLen >> 8) & 0xFF)
+      ..addByte(expectedSealedLen & 0xFF);
+    final aad = prefix.toBytes();
+    final sealed = AesGcm.encrypt(
+      ss,
+      nonce,
+      plaintext,
+      aad: aad,
+    );
+    final out = BytesBuilder()
+      ..add(aad)
       ..add(sealed);
     return out.toBytes();
   }
@@ -106,10 +112,11 @@ class QrShare {
       sealedOff,
       sealedOff + sealedLen,
     );
+    final aad = Uint8List.sublistView(payload, 0, sealedOff);
 
-    final ss = HybridKem.decapsulate(sk, ct);
     try {
-      return utf8.decode(AesGcm.decrypt(ss, nonce, sealed));
+      final ss = HybridKem.decapsulate(sk, ct);
+      return utf8.decode(AesGcm.decrypt(ss, nonce, sealed, aad: aad));
     } on Exception {
       throw FormatException(
         'déchiffrement échoué (mauvaise clé ou payload altéré)',

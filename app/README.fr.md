@@ -11,40 +11,85 @@ Dart pur [`../core`](../core) ; cette app est une couche Flutter fine au-dessus
 ## Fonctionnalités
 
 - **Déverrouillage** : mot de passe maître + biométrie — `local_auth` sur
-  Android/iOS/macOS/Windows/web, **fprintd** via D-Bus sur Linux. Pour le
-  chemin biométrique, le mot de passe maître est mis en cache dans
-  `flutter_secure_storage` (keystore de la plateforme / Secret Service) ;
-  création du coffre au premier lancement.
+  Android/iOS/macOS/Windows, **fprintd** via D-Bus sur Linux. Pour le chemin
+  biométrique, le mot de passe maître est mis en
+  cache dans `flutter_secure_storage` (keystore de la plateforme / Secret
+  Service) ; création du coffre au premier lancement.
 - **Liste** : recherche plein texte, onglets *Tous / Favoris / Faibles /
-  Réutilisés*, favoris épinglés, tri alphabétique, **URL cliquables** (ouvrent
+  Réutilisés* (le coffre s'ouvre sur *Favoris* ; les favoris ne sont pas
+  épinglés dans la liste), **URL cliquables** (ouvrent
   le navigateur, http/https uniquement), et un **filtre par type**
   à droite du champ de recherche (web, carte, identité, compte bancaire,
   serveur, base de données, clé API, autre — « tous les types » par défaut).
+  L'onglet **Réutilisés** regroupe les entrées au même mot de passe, pour
+  corriger un groupe d'un coup.
 - **Détail / édition** : types d'entrée (serveur, carte bancaire, identité,
   web, clé API), générateur de mots de passe + mètre de force en direct,
   **codes TOTP** (2FA, compte à rebours en direct), URL ouverte dans le
   navigateur, champs passeport / CNI.
+- **Ajout depuis un QR code 2FA** (smartphone uniquement) : le **bouton QR**
+  au-dessus du « + » scanne le QR `otpauth://` affiché par un site quand on
+  active la double authentification, et préremplit une entrée **web** —
+  titre = émetteur, identifiant = compte, URL seulement quand elle est évidente
+  (émetteur déjà un domaine, sinon compte e-mail sur un domaine d'entreprise —
+  jamais une boîte publique type `gmail.com`), plus l'URI OTP. Le QR ne
+  contient jamais le mot de passe : le formulaire s'ouvre pour vérification, on
+  saisit le mot de passe et on enregistre. Masqué là où `mobile_scanner`
+  n'existe pas (Linux, Windows), voir `lib/platform/camera.dart`.
 - **Partage de secret par QR** (sans serveur) : `mobile_scanner` (caméra) +
-  `qr_flutter`, repli « Coller » (base64) sur web / sans caméra.
+  `qr_flutter`, repli « Coller » (base64) sans caméra.
+- **Groupes de partage** (plats, v2) : un groupe est un coffre KDBX partagé
+  via le même serveur de sync — un blob chiffré, une version, « le plus récent
+  gagne ». La clé du groupe (`K_g`) est générée par le propriétaire et se
+  transmet par **QR code / code MPG1** : elle ne passe jamais par le serveur,
+  qui ne peut donc pas lire le groupe. Le coffre s'ouvre avec `hex(K_g)`
+  (aucun mot de passe maître à partager) ; « Partager dans un groupe… » dans le
+  menu d'une entrée **copie** l'entrée (titre, utilisateur, mot de passe, URL,
+  notes, tags, TOTP, passkey, champs perso) et tague l'entrée personnelle
+  `partagé:<groupe>`. Les membres s'ajoutent par e-mail (propriétaire
+  uniquement) ; **révoquer** un membre fait tourner la clé : le coffre du
+  groupe est re-chiffré avec le nouveau `K_g` et les membres restants scannent
+  le nouveau QR. Une clé locale plus ancienne que `key_version` côté serveur
+  refuse d'ouvrir le coffre et propose de rescanner. Gestion : **onglet
+  Groupes de la barre du bas** (à côté du coffre ; la même liste reste
+  accessible par **Réglages → Groupes de partage**). L'onglet indique quoi
+  configurer quand aucun compte de sync n'est connecté. Une entrée se retire
+  d'un groupe en la **glissant vers la gauche** dans le coffre du groupe (ou
+  depuis sa feuille de détail) : la copie partagée est supprimée pour tous les
+  membres, les entrées personnelles ne sont pas touchées.
 - **Synchronisation E2E** : le blob chiffré (enveloppe MPQ1) est poussé/tiré
   vers le [`../server`](../server) — le serveur ne voit jamais le contenu
-  (« le plus récent gagne », offline-first). Le coffre local est téléversé
-  dès que le serveur n'a rien de plus récent (à la connexion et à l’ouverture).
-  La topbar affiche le dernier sync
-  (date + heure) et un **bouton de synchronisation**. La synchro automatique
+  (« le plus récent gagne », offline-first). Chaque sauvegarde locale pousse
+  le blob **immédiatement** ; le coffre est aussi téléversé à la connexion
+  quand le serveur n'a rien de plus récent. La barre du haut porte le logo et
+  le **bouton Verrouiller** à gauche (les deux gestes de sortie côte à côte),
+  et l'état du sync à droite : dernier sync (date + heure) et **bouton de
+  synchronisation**. La synchro automatique
   (on/off + intervalle 1/2/5/10 min, réglable dans les Réglages) tire à
-  l’ouverture, à intervalle régulier et au retour au premier plan — mais
-  uniquement si le coffre est **déverrouillé** : pas de sync sur l’écran de
+  l’ouverture, à intervalle régulier et au retour au premier plan — la
+  minuterie ne fait que des pulls, jamais de push, mais un push échoué y est
+  rejoué : aucune modification n'attend la prochaine édition. La synchro ne
+  tourne que si le coffre est **déverrouillé** : pas de sync sur l’écran de
   déblocage (saisie du mot de passe maître). Un voile modal bloque l'UI
   pendant un pull / une connexion bloquants (un coffre déverrouillé est
-  rechargé après un pull — jamais de données périmées).
+  rechargé après un pull — jamais de données périmées). Quand la session
+  expire, l'**indicateur « hors ligne »** de la barre supérieure est
+  cliquable et ouvre le dialogue de reconnexion ; **Réglages → « Reconnexion
+  par biométrie »** garde le mot de passe du *compte* dans le trousseau de
+  l'appareil (jamais dans SharedPreferences) et le débloque par empreinte /
+  Face ID : sur téléphone, il n'est saisi qu'une fois. Ce mot de passe est
+  celui du compte de sync — il ne déchiffre rien, le mot de passe maître n'est
+  toujours jamais stocké.
 - **Import / export CSV** : importe les exports de mots de passe des navigateurs
   (Chrome/Edge/Brave, Firefox, Safari, Bitwarden, KeePass) avec un plan de
   fusion ligne à ligne (ajout / doublon / conflit) ; exporte au format CSV de
   Chrome, réimportable par les navigateurs (avertissement « en clair » inclus).
 - **Réglages** : biométrie, auto-verrouillage (inactivité + arrière-plan),
-  thème clair/sombre, langue (EN / FR / DE), compte de sync, changement du
-  mot de passe maître, import/export. Le verrouillage referme aussi tout
+  thème (système / clair / sombre / **sombre AMOLED**), **taille du texte**
+  (80–150 %, appliquée par-dessus l'échelle du système — dialogues et menus
+  compris), langue (EN / FR / DE), compte de sync, changement du mot de passe
+  maître, import/export, corbeille.
+  Le verrouillage referme aussi tout
   dialogue / feuille modale ouvert (ils vivent sur le navigateur racine,
   au-dessus de l'écran de déverrouillage).
 - **i18n** : français (gabarit), anglais, allemand.
@@ -61,10 +106,13 @@ app/
 │   ├── lock/auto_lock.dart    # minuterie d'inactivité + arrière-plan
 │   ├── state/
 │   │   ├── vault_controller.dart  # source de vérité : coffre, CRUD, filtre
+│   │   ├── group_controller.dart  # groupes : K_g, coffre de groupe, rotation
 │   │   └── settings.dart          # biométrie, auto-lock, thème, langue
 │   ├── sync/
 │   │   ├── sync_client.dart       # client REST du serveur de sync
+│   │   ├── group_client.dart      # client REST des routes de groupes
 │   │   ├── sync_service.dart      # orchestration push/pull (blob E2E)
+│   │   ├── sync_credentials.dart  # mot de passe du compte dans le trousseau
 │   │   └── sync_format.dart       # formatage des timestamps (i18n)
 │   └── ui/
 │       ├── unlock_screen.dart     # déverrouillage / création
@@ -72,11 +120,16 @@ app/
 │       ├── entry_detail_screen.dart   # détail (TOTP, partage, copie)
 │       ├── entry_edit_screen.dart     # création / édition + générateur
 │       ├── share_screen.dart          # partage QR (envoyer / recevoir)
+│       ├── groups_screen.dart         # groupes : liste, création, adhésion
+│       ├── group_detail_screen.dart   # coffre du groupe, membres, révocation
+│       ├── share_in_group.dart        # « Partager dans un groupe… » (copie + tag)
+│       ├── widgets/qr_scanner_screen.dart  # écran caméra (2FA + partage)
 │       ├── import_screen.dart         # import CSV navigateur (plan + sélection)
 │       ├── csv_import.dart            # sélecteur de fichier + décodage CSV
 │       ├── csv_export.dart            # écriture du CSV (Enregistrer sous…)
 │       ├── settings_screen.dart       # réglages
 │       ├── about_screen.dart          # à propos
+│       ├── mono_font.dart             # sonde chasse fixe ('monospace' = vide sous Linux)
 │       ├── theme.dart                 # thèmes clair / sombre
 │       └── widgets/                   # EntryTile, bouton filtre par type, …
 └── test/                          # tests widget / unit (coffre, sync, import…)
@@ -88,15 +141,47 @@ app/
 flutter pub get
 flutter analyze          # 0 diagnostic
 flutter test             # tests widget / unit
-flutter build web --release
 flutter build linux --release
 ```
 
-Le build multi-plateformes (web / linux / android) et le déploiement sur
+Le build multi-plateformes (linux / android) et le déploiement sur
 smartphone (`deploy` : APK release + `adb install`) sont centralisés dans
 [`../build.sh`](../build.sh). La CI (`.github/workflows/dart.yml`)
-lance `flutter analyze` + `flutter test` + `flutter build` (web + linux + android) à
+lance `flutter analyze` + `flutter test` + `flutter build` (linux + android) à
 chaque push.
+
+## Signature de release
+
+Les builds release ne sont signés **que** si `android/key.properties` existe
+(fichier git-ignoré ; modèle dans
+[`android/key.properties.example`](android/key.properties.example)) :
+
+```sh
+cd android
+keytool -genkeypair -v -keystore release.keystore -alias upload \
+        -keyalg RSA -keysize 4096 -validity 10000
+cp key.properties.example key.properties   # puis renseigner les deux mots de passe
+```
+
+Sans ce fichier, `flutter build apk --release` produit un artefact **non signé**
+(`app-release-unsigned.apk`) et `build.sh android` échoue avec un message
+explicite. La clé debug n'est jamais utilisée pour un build release : son mot de
+passe est public (`android`), donc un APK signé avec elle ne prouve rien sur son
+auteur — n'importe qui peut en produire un de même identité — et il casse la
+chaîne de mise à jour.
+
+En CI, le keystore est matérialisé depuis les secrets du dépôt
+`ANDROID_KEYSTORE_BASE64` (base64 du fichier keystore),
+`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` et `ANDROID_KEY_PASSWORD`. Sur
+un tag, l'absence de keystore fait échouer le job : ce qui est publié doit être
+signé.
+
+> **Si une release a déjà circulé signée avec la clé debug**, sa chaîne de mise
+> à jour est rompue (Android n'accepte qu'une mise à jour signée avec la même
+> clé). Les utilisateurs doivent alors désinstaller/réinstaller, et l'identité du
+> certificat change — noter l'empreinte obtenue avec
+> `keytool -list -v -keystore release.keystore` et conserver le keystore et ses
+> mots de passe : les perdre, c'est perdre la possibilité de mettre l'app à jour.
 
 ## Déverrouillage biométrique sur Linux (fprintd)
 

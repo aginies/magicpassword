@@ -1281,6 +1281,12 @@ class KdbxFormat {
     while (true) {
       final blockHash = reader.readBytes(32);
       final blockLength = reader.readUint32();
+      // Fork MagicPassword : un bloc ne peut pas dépasser le tampon restant.
+      // Une longueur forgée faisait lever un `RangeError` à `readBytes` — hors
+      // du contrat d'erreurs du format : on la traite comme une corruption.
+      if (blockLength > reader.lengthInBytes - reader.pos) {
+        throw KdbxCorruptedFileException('Invalid block length.');
+      }
       final blockBytes = reader.readBytes(blockLength);
       final calculatedHash = _hmacHashForBlock(hmacKey, blockIndex, blockBytes);
       //      _logger

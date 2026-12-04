@@ -83,13 +83,27 @@ String base32Encode(Uint8List input) {
   return out.toString();
 }
 
+/// [counter] encodé sur 8 octets, gros-boutiste (RFC 4226 §5.3).
+///
+/// Écrit en deux mots de 32 bits plutôt qu'avec `ByteData.setUint64` :
+/// l'accesseur 64 bits n'existe pas sur toutes les cibles (dart2js ne
+/// l'implémente pas). Le compteur réel (< 2^32 en pratique, et exact jusqu'à
+/// 2^53) se recompose sans perte.
+Uint8List _uint64BigEndian(int counter) {
+  const two32 = 0x100000000;
+  final low = counter % two32;
+  final high = ((counter - low) ~/ two32) % two32;
+  final bytes = ByteData(8)
+    ..setUint32(0, high, Endian.big)
+    ..setUint32(4, low, Endian.big);
+  return bytes.buffer.asUint8List();
+}
+
 /// Troncature dynamique (RFC 4226 §5.4) du HMAC de [counter] avec [key].
 ///
 /// Renvoie l'entier tronqué (31 bits), **avant** le `mod 10^digits`.
 int _hotpRaw(Uint8List key, int counter, OtpAlgorithm algorithm) {
-  final counterBytes = (ByteData(
-    8,
-  )..setUint64(0, counter, Endian.big)).buffer.asUint8List();
+  final counterBytes = _uint64BigEndian(counter);
   final hmac = switch (algorithm) {
     OtpAlgorithm.sha1 => Hmac(sha1, key),
     OtpAlgorithm.sha256 => Hmac(sha256, key),
@@ -119,6 +133,25 @@ String totpCode(
     mod *= 10;
   }
   return (raw % mod).toString().padLeft(digits, '0');
+}
+
+/// Décode un composant encodé en pourcent, **en [FormatException] toujours**.
+///
+/// `Uri.decodeComponent` lève `ArgumentError` (et non `FormatException`) sur un
+/// `%` mal formé ou tronqué. Sans cette conversion, un QR contenant un `%`
+/// isolé faisait remonter une erreur non prévue : le scan ne renvoyait pas
+/// « QR invalide », le validateur du formulaire plantait au lieu d'afficher son
+/// message et l'écran de détail tombait en erreur. Contrat public de
+/// [OtpAuth.parse] : « lève [FormatException] si l'URI est invalide ».
+String _percentDecode(String value) {
+  try {
+    return Uri.decodeComponent(value);
+  } on FormatException catch (e) {
+    // Déjà une FormatException (UTF-8 tronqué, octet invalide).
+    throw FormatException('Encodage pourcent invalide : ${e.message}');
+  } on ArgumentError {
+    throw FormatException('Encodage pourcent invalide : $value');
+  }
 }
 
 /// Chaîne d'authentification TOTP au format `otpauth://` (RFC 6238,
@@ -190,8 +223,8 @@ class OtpAuth {
     for (final pair in query.split('&').where((p) => p.isNotEmpty)) {
       final eq = pair.indexOf('=');
       if (eq < 0) continue;
-      final k = Uri.decodeComponent(pair.substring(0, eq)).toLowerCase();
-      params[k] = Uri.decodeComponent(pair.substring(eq + 1));
+      final k = _percentDecode(pair.substring(0, eq)).toLowerCase();
+      params[k] = _percentDecode(pair.substring(eq + 1));
     }
 
     final secretB32 = params['secret'];
@@ -210,10 +243,10 @@ class OtpAuth {
     var account = label;
     final colon = label.indexOf(':');
     if (colon >= 0) {
-      issuer = Uri.decodeComponent(label.substring(0, colon));
-      account = Uri.decodeComponent(label.substring(colon + 1));
+      issuer = _percentDecode(label.substring(0, colon));
+      account = _percentDecode(label.substring(colon + 1));
     } else {
-      account = Uri.decodeComponent(label);
+      account = _percentDecode(label);
     }
     // L'issuer peut aussi venir du paramètre `issuer=` (priorité au label).
     if (issuer.isEmpty) {
@@ -256,6 +289,4 @@ class OtpAuth {
     return period - (unix % period);
   }
 
-  /// Secondes restantes avant le prochain code (maintenant).
-  int remainingSeconds() => remainingSecondsAt(DateTime.now());
 }

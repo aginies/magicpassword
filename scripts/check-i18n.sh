@@ -5,10 +5,12 @@
 # en anglais et sa traduction française est `X.fr.md` (même dossier).
 #
 # Exceptions (pas de paire, pas de vérification) :
-#   - plan/*.md        : notes de roadmap datées, français uniquement ;
 #   - LICENSE          : jamais traduit ;
 #   - core/kdbx/README.md : README amont du fork (déjà en anglais) ;
-#   - */CHANGELOG.md   : historique du fork amont, non traduit.
+#   - */CHANGELOG.md   : historique du fork amont, non traduit
+#                        (core/kdbx/CHANGELOG.md est versionné).
+#
+# `plan/` n'apparaît pas : notes internes, git-ignorées (voir .gitignore).
 #
 # Vérifie pour chaque paire :
 #   1. `X.fr.md` existe si `X.md` est une page traduite (et inversement) ;
@@ -24,7 +26,7 @@ err() { printf 'ERREUR: %s\n' "$*" >&2; errors=$((errors + 1)); }
 # Pages non traduites : un motif par ligne.
 is_exempt() {
   case "$1" in
-    plan/*|LICENSE|core/kdbx/README.md|*/CHANGELOG.md) return 0 ;;
+    LICENSE|core/kdbx/README.md|*/CHANGELOG.md) return 0 ;;
     *) return 1 ;;
   esac
 }

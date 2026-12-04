@@ -49,6 +49,7 @@ export async function deriveKdf(
     mem: params.kdfMemoryKiB,
     hashLen: 32,
     parallelism: params.kdfParallelism,
+    version: params.kdfVersion,
   });
 }
 

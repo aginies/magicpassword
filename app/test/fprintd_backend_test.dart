@@ -5,23 +5,22 @@ import 'package:magicpassword/platform/fprintd/fprintd_client.dart';
 
 import 'fakes/fake_fprintd_client.dart';
 
-/// Tests de la machine à états de [FprintdBackend], avec un faux
-/// [FprintdClient] (pas de D-Bus, pas de lecteur).
+/// Tests of the [FprintdBackend] state machine, with a fake [FprintdClient]
+/// (no D-Bus, no reader).
 ///
-/// Scénarios couverts (cf. plan fprintd §6.2) : disponibilité, succès,
-/// non-correspondance, indice non terminal, erreurs de claim (occupé /
-/// refusé), annulation, timeout, et la séquence d'appels (claim →
-/// verifyStart → … → verifyStop → release → close).
+/// Scenarios covered (see fprintd plan §6.2): availability, success, mismatch,
+/// non-terminal hint, claim errors (busy / denied), cancellation, timeout, and
+/// the call sequence (claim → verifyStart → … → verifyStop → release → close).
 void main() {
   group('availability', () {
-    test('aucun lecteur → unavailable', () async {
+    test('no reader → unavailable', () async {
       final fake = FakeFprintdClient()..defaultDevice = null;
       final backend = FprintdBackend(clientFactory: () => fake);
 
       expect(await backend.availability(), BiometricAvailability.unavailable);
     });
 
-    test('aucune empreinte (NoEnrolledPrints) → notEnrolled', () async {
+    test('no enrolled print (NoEnrolledPrints) → notEnrolled', () async {
       final fake = FakeFprintdClient()
         ..listEnrolledFingersError = const FprintdException(
           FprintdError.noEnrolledPrints,
@@ -32,14 +31,14 @@ void main() {
       expect(await backend.availability(), BiometricAvailability.notEnrolled);
     });
 
-    test('liste vide (cas défensif) → notEnrolled', () async {
+    test('empty list (defensive case) → notEnrolled', () async {
       final fake = FakeFprintdClient()..enrolledFingers = const [];
       final backend = FprintdBackend(clientFactory: () => fake);
 
       expect(await backend.availability(), BiometricAvailability.notEnrolled);
     });
 
-    test('empreintes présentes → ready', () async {
+    test('enrolled fingers → ready', () async {
       final fake = FakeFprintdClient()..enrolledFingers = const ['left-thumb'];
       final backend = FprintdBackend(clientFactory: () => fake);
 
@@ -48,7 +47,7 @@ void main() {
   });
 
   group('authenticate', () {
-    test('succès : verify-match → success + séquence d\'appels', () async {
+    test('success: verify-match → success + call sequence', () async {
       final fake = FakeFprintdClient()
         ..scriptedStatuses = const [('verify-match', true)];
       final backend = FprintdBackend(clientFactory: () => fake);
@@ -56,24 +55,21 @@ void main() {
       final result = await backend.authenticate();
 
       expect(result, BiometricResult.success);
-      expect(
-        fake.calls,
-        [
-          'getDefaultDevice',
-          'verifyStatusStream',
-          'claim',
-          'verifyStart',
-          'verifyStop',
-          'release',
-          'close',
-        ],
-      );
+      expect(fake.calls, [
+        'getDefaultDevice',
+        'verifyStatusStream',
+        'claim',
+        'verifyStart',
+        'verifyStop',
+        'release',
+        'close',
+      ]);
     });
 
-    test('statut terminal émis pendant VerifyStart (doigt déjà posé) → success', () async {
-      // Capteur « press » avec le doigt déjà sur le lecteur : fprintd peut
-      // envoyer `verify-match` avant que `VerifyStart` ait rendu la main. Un
-      // backend qui n'écoute qu'après perdrait le statut (→ timeout).
+    test('terminal status emitted during VerifyStart (finger already on) → success', () async {
+      // "Press" sensor with the finger already on the reader: fprintd may send
+      // `verify-match` before `VerifyStart` returned. A backend that only
+      // starts listening afterwards would lose the status (→ timeout).
       final fake = FakeFprintdClient()
         ..emitStatusesDuringVerifyStart = true
         ..scriptedStatuses = const [('verify-match', true)];
@@ -86,7 +82,7 @@ void main() {
       expect(fake.calls, containsAll(['claim', 'verifyStart', 'verifyStop']));
     });
 
-    test('non-correspondance : verify-no-match → noMatch', () async {
+    test('mismatch: verify-no-match → noMatch', () async {
       final fake = FakeFprintdClient()
         ..scriptedStatuses = const [('verify-no-match', true)];
       final backend = FprintdBackend(clientFactory: () => fake);
@@ -94,7 +90,7 @@ void main() {
       expect(await backend.authenticate(), BiometricResult.noMatch);
     });
 
-    test('indice non terminal puis succès : onHint appelé', () async {
+    test('non-terminal hint then success: onHint is called', () async {
       final fake = FakeFprintdClient()
         ..scriptedStatuses = const [
           ('verify-retry-scan', false),
@@ -103,15 +99,13 @@ void main() {
       final backend = FprintdBackend(clientFactory: () => fake);
 
       final hints = <String>[];
-      final result = await backend.authenticate(
-        onHint: hints.add,
-      );
+      final result = await backend.authenticate(onHint: hints.add);
 
       expect(result, BiometricResult.success);
       expect(hints, ['verify-retry-scan']);
     });
 
-    test('aucun lecteur pendant authenticate (NoSuchDevice) → noReader', () async {
+    test('no reader during authenticate (NoSuchDevice) → noReader', () async {
       final fake = FakeFprintdClient()
         ..getDefaultDeviceError = const FprintdException(
           FprintdError.noDevice,
@@ -122,7 +116,7 @@ void main() {
       expect(await backend.authenticate(), BiometricResult.noReader);
     });
 
-    test('fprintd arrêté (ServiceUnknown) → noReader', () async {
+    test('fprintd stopped (ServiceUnknown) → noReader', () async {
       final fake = FakeFprintdClient()
         ..getDefaultDeviceError = const FprintdException(
           FprintdError.serviceUnavailable,
@@ -155,21 +149,21 @@ void main() {
       expect(await backend.authenticate(), BiometricResult.denied);
     });
 
-    test('annulation : cancel() → cancelled + cleanup', () async {
-      final fake = FakeFprintdClient(); // aucun statut terminal
+    test('cancellation: cancel() → cancelled + cleanup', () async {
+      final fake = FakeFprintdClient(); // no terminal status
       final backend = FprintdBackend(clientFactory: () => fake);
 
       final future = backend.authenticate();
-      await fake.verifyStarted.future; // le backend attend un statut
+      await fake.verifyStarted.future; // the backend now waits for a status
       backend.cancel();
 
       expect(await future, BiometricResult.cancelled);
-      // Le cleanup a eu lieu (verifyStop, release, close).
+      // The cleanup ran (verifyStop, release, close).
       expect(fake.calls, containsAll(['verifyStop', 'release', 'close']));
     });
 
-    test('timeout : aucun statut dans le délai → cancelled', () async {
-      final fake = FakeFprintdClient(); // aucun statut terminal
+    test('timeout: no status within the delay → cancelled', () async {
+      final fake = FakeFprintdClient(); // no terminal status
       final backend = FprintdBackend(
         clientFactory: () => fake,
         timeout: const Duration(milliseconds: 50),

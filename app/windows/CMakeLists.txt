@@ -57,6 +57,17 @@ add_subdirectory("runner")
 # them to the application.
 include(flutter/generated_plugins.cmake)
 
+# Plugins still compile with `/await`, which pulls in `<experimental/coroutine>`.
+# MSVC 14.52 (Visual Studio 18) turned that header into a hard error (STL1011),
+# which broke the build of local_auth_windows. The macro the STL asks for
+# silences it; it is applied to every plugin because any of them may use
+# `/await`. Drop this once the plugins moved to the C++20 `<coroutine>` header
+# (local_auth_windows 2.0.2, the latest, is still affected).
+foreach(plugin IN LISTS FLUTTER_PLUGIN_LIST)
+  target_compile_definitions(${plugin}_plugin PRIVATE
+    _SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
+endforeach()
+
 
 # === Installation ===
 # Support files are copied into place next to the executable, so that it can

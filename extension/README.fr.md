@@ -10,9 +10,12 @@ Le code est **multi-navigateurs** grâce au `webextension-polyfill` (API
 `browser.*` basée sur les Promesses) : le même bundle JS fonctionne dans
 Chrome et Firefox. Le manifeste source déclare à la fois `background.scripts`
 (Firefox) et `background.service_worker` (Chrome), comme recommandé par MDN ;
-le build copie dans `dist/` un **manifeste filtré par navigateur** (`--firefox`
-retire la permission Chrome `offscreen` et `service_worker`, qui font des
-warnings côté Firefox).
+le build écrit un **manifeste filtré par navigateur** dans un répertoire de
+sortie par navigateur — `dist/firefox/` et `dist/chrome/` — les deux manifestes
+étant incompatibles (le build Firefox retire la permission Chrome `offscreen`
+et `service_worker`, qui font des warnings côté Firefox ; à l'inverse un build
+Firefox chargé dans Chrome n'aurait aucun background, `background.scripts` y
+étant ignoré).
 
 ## Architecture
 
@@ -34,7 +37,11 @@ warnings côté Firefox).
   purgée à la fermeture du navigateur) avec un **auto-lock après 5 min**
   d'inactivité utilisateur, appliqué par une alarme `vault-lock` (survit aux
   arrêts du service worker ; l'activité passive d'une page ne le reporte
-  jamais). Le mot de passe maître n'est **jamais persisté**.
+  jamais). Le mot de passe maître n'est **jamais persisté**. Le coffre déchiffré
+  est aussi gardé **en mémoire** du service worker : `storage.session` reste la
+  source de vérité (il survit à la suspension du worker), mais chaque lecture y
+  coûtait une IPC et un clone de toutes les entrées — seules les transitions
+  (ouverture, verrouillage, activité) y écrivent désormais.
   `GET_ENTRIES` venu d'un content script est **filtré sur l'URL de la frame
   émettrice** (`sender.url`) : une page ne reçoit passivement que ses propres
   entrées ; la liste complète exige une action explicite (`GET_ALL_ENTRIES` :
@@ -59,7 +66,7 @@ Firefox **≥ 142** requis (`browser_specific_settings.gecko.strict_min_version`
 ### Chaîne crypto (identique à l'app Flutter — voir `core/`)
 
 ```
-mot de passe → SHA-256² → Argon2d (WASM) → clé KDF
+mot de passe → SHA-256² → Argon2d (TypeScript) → clé KDF
    ├─ vérification : clé publique KEM dérivée == clé stockée
    └─ KEM hybride (ML-KEM-768 + X25519) → session key
         └─ AES-256-GCM → KDBX4 interne → (parser) entrées
@@ -100,7 +107,16 @@ ci-dessous.
 - **Shadow DOM** : la détection traverse les **shadow roots ouverts**, donc un
   formulaire de connexion en web component (hors de portée de
   `document.querySelectorAll`) est trouvé, et chaque racine découverte reçoit son
-  propre `MutationObserver`.
+  propre `MutationObserver`. La liste des racines connues est maintenue à part :
+  un rafraîchissement interroge `document.querySelectorAll('input')` puis chaque
+  racine nativement — pas de parcours manuel du DOM à chaque mutation, donc un
+  thread de page rendu à l'utilisateur (un formulaire apparaissant dans un web
+  component est vu en 150 ms, et un rendu dont le formulaire n'a pas changé
+  s'arrête sans toucher au DOM).
+- **Popup** : la liste est plafonnée à 50 lignes (au-delà, « affinez la
+  recherche » — le filtrage, lui, porte sur tout le coffre) et la recherche est
+  décalée de 150 ms : sur un coffre de plusieurs milliers d'entrées, on ne
+  reconstruit plus toutes les lignes à chaque frappe.
 - **Panneau** : d'abord les entrées dont l'URL correspond à la page
   (`matchesUrl()` : même hôte, plus le préfixe de chemin si l'entrée a un
   chemin ; une entrée `https` ne correspond jamais à une page `http` — pas de
@@ -161,9 +177,10 @@ ci-dessous.
 
 ```bash
 npm install
-npm run build        # → dist/ pour Firefox (défaut ; manifeste sans les clés Chrome)
-npm run build:chrome # → dist/ pour Chrome (manifeste complet)
+npm run build        # → dist/firefox/ (défaut ; manifeste sans les clés Chrome)
+npm run build:chrome # → dist/chrome/  (manifeste complet)
 npm run watch        # build en continu (Firefox ; watch:chrome pour Chrome)
+npm run clean        # supprime dist/ et dist-artifacts/
 npm run icons        # redimensionne l'icône de l'app (../icon.png) → icon-{16,32,48,128}.png
 npm test             # tests url_match + totp + search + autofill + content DOM + i18n + interop
 npm run typecheck    # tsc (src + tests)
@@ -206,7 +223,7 @@ _locales/de/messages.json
 L'icône de l'app `icon.png` (racine du repo) est la source unique ;
 `npm run icons` (ImageMagick ou Pillow) la redimensionne en
 `icons/icon-{16,32,48,128}.png`, référencés par `icons` et
-`action.default_icon` du manifeste et copiés dans `dist/icons/`.
+`action.default_icon` du manifeste et copiés dans `dist/<navigateur>/icons/`.
 
 ### Épinglage de l'icône (`action.default_area` + page d'accueil)
 
@@ -229,24 +246,31 @@ couvrent le besoin :
   d'entreprise `ExtensionSettings` → `toolbar_pin: "force_pinned"` l'impose.
 
 `test/manifest_action.test.ts` verrouille les deux moitiés : `default_area`
-présent, `welcome.html` bundlé (`welcome.js`) et copié dans `dist/`, ouvert à
-l'installation seulement, et toutes ses clés `data-i18n` traduites dans toutes
-les langues.
+présent, `welcome.html` bundlé (`welcome.js`) et copié dans la sortie de build,
+ouvert à l'installation seulement, et toutes ses clés `data-i18n` traduites dans
+toutes les langues.
 
 ### Manifeste par navigateur & lint
 
 Le `manifest.json` source déclare les deux mondes, mais chaque navigateur
 rejette en warning les clés de l'autre : Firefox refuse la permission Chrome
 `offscreen` (effacement du presse-papiers sans focus) et ignore
-`background.service_worker`. Le build filtre donc le manifeste copié dans
-`dist/` :
+`background.service_worker`. Le build filtre donc le manifeste et écrit **un
+répertoire par navigateur** (deux manifestes distincts ne peuvent pas partager
+un même dossier de sortie) :
 
 - `node esbuild.config.mjs` (défaut, **Firefox** — le navigateur de dev du
-  projet) : retire `offscreen` et `background.service_worker` ; charger
-  `dist/` dans Firefox ne produit donc aucun warning. Firefox efface le
-  presse-papiers depuis sa page de fond (pas besoin de l'API offscreen).
-- `node esbuild.config.mjs --chrome` : manifeste tel quel — Chrome ≥ 121
-  ignore silencieusement `background.scripts`.
+  projet) : → `dist/firefox/`, avec `offscreen` et
+  `background.service_worker` retirés ; charger ce dossier dans Firefox ne
+  produit donc aucun warning. Firefox efface le presse-papiers depuis sa page
+  de fond (pas besoin de l'API offscreen).
+- `node esbuild.config.mjs --chrome` : → `dist/chrome/`, manifeste tel quel —
+  Chrome ≥ 121 ignore silencieusement `background.scripts`.
+
+Les deux répertoires cohabitent : rebâtir l'un ne touche pas l'autre, on peut
+donc garder les deux extensions chargées en même temps (pratique pour un test
+côte à côte). Ne pas charger le build *Firefox* dans Chrome : `background.scripts`
+y est ignoré, l'extension tournerait sans aucun script de fond.
 
 `npm run lint:firefox` construit d'abord la variante Firefox, puis lint :
 **0 erreur, 0 warning**.
@@ -256,24 +280,56 @@ rejette en warning les clés de l'autre : Firefox refuse la permission Chrome
 ```bash
 npm run package:chrome   # → dist-artifacts/magicpassword-<ver>-chrome.zip
 npm run package:firefox  # → dist-artifacts/magicpassword-<ver>-firefox.xpi (web-ext build)
-npm run package          # les deux
+npm run package:amo      # → dist-artifacts/magicpassword-<ver>-amo.zip (à téléverser sur addons.mozilla.org)
+npm run package:source   # → dist-artifacts/magicpassword-<ver>-extension-source.tar.gz
+npm run package          # les trois
 npm run lint:firefox     # web-ext lint dist (validation du manifeste AMO)
 ```
+
+`package:amo` produit le même bundle Firefox que `package:firefox` — le `.xpi`
+*est* un zip — mais sous le nom `.zip` attendu par le formulaire de dépôt
+d'addons.mozilla.org ; AMO accepte l'un ou l'autre. Joindre au `.zip` l'archive
+source ci-dessous (le bundle est minifié, un relecteur ne peut pas le lire).
 
 Les packages sont générés en mode production (sans sourcemaps) et versionnés
 depuis le `manifest.json`. `dist-artifacts/` est ignoré par git.
 
+Depuis la racine du dépôt, `./build.sh chrome`, `./build.sh firefox` et
+`./build.sh extension-source` enrobent ces trois scripts (et
+`./build.sh extension` fait le build + les trois paquets).
+
+#### Archive source (`package:source`)
+
+Le paquet livré est minifié par esbuild : un store qui relit le code ne peut pas
+le lire. `npm run package:source` produit l'archive à joindre à une publication —
+addons.mozilla.org en particulier :
+
+```
+dist-artifacts/magicpassword-<ver>-extension-source.tar.gz
+└── magicpassword-<ver>/     manifest.json, package.json, package-lock.json,
+                             esbuild.config.mjs, tsconfig*.json, *.html,
+                             src/, scripts/, _locales/, icons/, test/,
+                             README*.md, LICENSE, SOURCE.txt
+```
+
+`scripts/source-tarball.mjs` copie une **liste blanche** — jamais `node_modules/`,
+`dist/`, `dist-artifacts/` ou `.git/` (revérifié après la copie, qui se fait dans
+un dossier temporaire : l'arbre de travail n'est jamais modifié). `SOURCE.txt`
+rappelle la recette de reconstruction (`npm ci && npm run build:chrome`) et la
+version de Node. `icons/` sont des *entrées* du build, donc inclus.
+
 ## Charger l'extension (mode développeur)
 
-1. `npm run build` (Firefox, défaut) ou `npm run build:chrome` (Chrome) — génère `dist/`
+1. `npm run build` (Firefox, défaut) ou `npm run build:chrome` (Chrome) —
+   génère respectivement `dist/firefox/` ou `dist/chrome/`
 
 **Chrome**
 2. Ouvrir `chrome://extensions` → activer le **Mode développeur**.
-3. **Charger l'extension non empaquetée** → sélectionner le dossier `dist/`.
+3. **Charger l'extension non empaquetée** → sélectionner le dossier `dist/chrome/`.
 
 **Firefox**
 2. Ouvrir `about:debugging#/runtime/this-firefox`.
-3. **Charger un module temporaire…** → sélectionner le `manifest.json` de `dist/`.
+3. **Charger un module temporaire…** → sélectionner le `manifest.json` de `dist/firefox/`.
    (Le mode temporaire se désactive à la fermeture de Firefox ; pour une
    installation permanente, empaqueter en `.xpi` via `web-ext build`.)
 
@@ -300,14 +356,19 @@ depuis le `manifest.json`. `dist-artifacts/` est ignoré par git.
 - Les mots de passe / codes TOTP copiés sont effacés du presse-papiers après
   45 s.
 - Coffre en ligne (sync lecture seule) : **HTTPS obligatoire** (http toléré
-  sur localhost), checksum du blob vérifié avant déchiffrement. « Rester
-  connecté » : le **jeton de session** (jamais le mot de passe serveur) est
-  persisté — il expire côté serveur (TTL 24 h), est révocable (un changement
-  de mot de passe déconnecte les sessions), ne permet pas de changer le mot
-  de passe du compte, et est effacé si le serveur/email change ou si le
-  serveur le refuse. Le mot de passe maître reste la seule porte du contenu.
-  Messages sensibles (ouverture/verrouillage/réglages/sync) acceptés depuis
-  les seules pages de l'extension.
+  sur localhost), checksum du blob vérifié avant déchiffrement. Le mot de
+  passe serveur n'est jamais stocké. Le **jeton de session** ne vit que dans
+  `chrome.storage.session` : il n'est jamais écrit sur disque
+  (`storage.local`), disparaît à la fermeture du navigateur et le mot de
+  passe serveur est donc redemandé une fois par session de navigateur. Les
+  versions précédentes le persistaient dans `storage.local` (« rester
+  connecté ») : un Bearer de 24 h en clair sur disque, lisible par toute
+  sauvegarde du profil ou un accès lecture au répertoire du navigateur,
+  pour gagner quelques secondes de saisie. À la déconnexion, la session est
+  révoquée côté serveur (`DELETE /api/session`). Le mot de passe maître reste
+  la seule porte du contenu. Messages sensibles
+  (ouverture/verrouillage/réglages/sync) acceptés depuis les seules pages de
+  l'extension.
 - Le remplissage s'effectue localement dans la page ; les entrées transitent
   uniquement entre l'extension et elle-même (`chrome.runtime`), jamais sur le
   réseau.
@@ -317,41 +378,39 @@ depuis le `manifest.json`. `dist-artifacts/` est ignoré par git.
 - Les secrets TOTP ne quittent jamais la machine et ne partent sur aucun
   serveur : le code est calculé depuis l'entrée en `chrome.storage.session`,
   dans le content script.
+- **Groupes de partage** : l'extension ne les ouvre pas. La clé d'un groupe
+  arrive par QR/code dans l'app Flutter ; l'extension ne travaille que sur le
+  coffre personnel (fichier local ou compte en ligne).
 
 ## Notes de build
 
-`argon2-browser` (WASM) est bundlé avec esbuild. Son point d'entrée référence
-des builtins Node (`path`, `fs`) et le fichier `.wasm` — du code mort côté
-navigateur, stubé via un plugin esbuild (`scripts/esbuild-shared.mjs`, partagé
-avec le test). Le binaire WASM lui-même est **embarqué dans le bundle** en
-base64 (`src/argon2-wasm-b64.ts`, régénéré à chaque build) et fourni au module
-par son hook `self.loadArgon2WasmBinary()` — aucun fetch, aucune URL à
-résoudre. `test/argon2_loader.test.ts` exécute le bundle dans
-un contexte sans `process` et avec `fetch` interdit : une régression (le crash
-`BufferSource argument is empty`) casse la CI plutôt que le navigateur de
-l'utilisateur.
+Le KDF du coffre (Argon2d) est en **TypeScript pur** : `@noble/hashes`, la
+bibliothèque déjà utilisée pour SHA-2, HMAC et HKDF — pas de WebAssembly, pas de
+module natif, aucune dépendance de plus. `test/interop.test.ts` ouvre un coffre
+produit par le cœur Dart (`core/tool/gen_test_vault.dart`) : c'est ce test qui
+verrouille la compatibilité octet pour octet avec `pointycastle`, à chaque run.
 
-> Poser `self.Module.wasmBinary` NE fonctionne PAS : `initWasm()` remplace
-> `self.Module` par un objet neuf bâti sur `loadWasmBinary()`.
+Historique : c'était `argon2-browser` (WASM, dernière version en 2020). Le faire
+tourner sous MV3 coûtait trois rustines — un binaire embarqué en base64
+(`src/argon2-wasm-b64.ts`, 33,7 Ko régénérés à chaque build), un plugin esbuild
+pour neutraliser sa branche Node (`require('fs')`, `require('path')`,
+`require('*.wasm')`) et `'wasm-unsafe-eval'` dans la CSP. Les trois ont disparu.
+Le prix, mesuré sur les paramètres réels du coffre (128 Mio, t = 2, p = 1,
+sortie 32 o) : **860 ms en JS contre 405 ms en WASM (×2,1)** — une fois par
+déverrouillage, pour un KDF volontairement lent de toute façon.
 
-### CSP : WebAssembly doit être autorisé explicitement
-
-Embarquer les octets ne suffit pas. En MV3 la politique par défaut est
-`script-src 'self'`, qui bloque aussi l'**appel** à
-`WebAssembly.instantiate()` (`CompileError: … violates the following Content
-Security policy directive … "script-src 'self'"`). Le manifeste déclare donc :
+### CSP : aucun eval du tout
 
 ```json
 "content_security_policy": {
-  "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  "extension_pages": "script-src 'self'; object-src 'self'"
 }
 ```
 
-- `'wasm-unsafe-eval'` est la permission **étroite** (WebAssembly seulement) ;
-  `'unsafe-eval'` est refusé en MV3 et ferait rejeter l'extension.
-- En MV3 les sources de script admises sont uniquement `'none'`, `'self'` et
-  `'wasm-unsafe-eval'` ; `object-src` est exigé par Chrome.
-- La même politique couvre le popup et le service worker.
+- plus rien ne compile de WebAssembly, donc `'wasm-unsafe-eval'` est inutile ;
+- `'unsafe-eval'` est refusé en MV3 et ferait rejeter l'extension ;
+- `object-src` est exigé par Chrome ; la même politique couvre le popup et le
+  service worker.
 
-`test/manifest_csp.test.ts` verrouille tout ça : retirez la clé ou mettez
-`'unsafe-eval'` dans `script-src`, le test échoue.
+`test/manifest_csp.test.ts` verrouille tout ça : tout élargissement
+(`'unsafe-eval'`, `'unsafe-inline'`, `'wasm-unsafe-eval'`) fait échouer le test.

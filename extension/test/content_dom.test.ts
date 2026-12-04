@@ -1,22 +1,22 @@
 /**
- * Test DOM du content script : exécute le VRAI bundle de `src/content.ts` dans
- * un DOM (linkedom) avec des stubs d'API d'extension.
+ * DOM test of the content script: runs the REAL `src/content.ts` bundle in a
+ * DOM (linkedom) with extension API stubs.
  *
- * Pourquoi ce test : `test/autofill.test.ts` vérifie la logique pure et le
- * câblage par lecture de source, mais ne prouve pas que le script fonctionne —
- * badge affiché, champs remplis, panneau filtré. Ce test-ci exécute le code.
+ * Why this test: `test/autofill.test.ts` checks the pure logic and the wiring by
+ * reading the sources, but does not prove that the script works — badge shown,
+ * fields filled, panel filtered. This test runs the code.
  *
- * Ce qui est simulé :
- * - `browser` (storage/runtime/i18n) façon extension, le polyfill le prend tel
- *   quel quand `browser.runtime.id` existe (chemin Firefox) ;
- * - le DOM de la page de connexion, `MutationObserver` (no-op : la détection
- *   initiale suffit) et un `attachShadow` forcé en `open` pour inspecter le
- *   widget (la prod utilise `closed`, comportement identique).
+ * What is simulated:
+ * - `browser` (storage/runtime/i18n) the extension way, the polyfill takes it
+ *   as is when `browser.runtime.id` exists (Firefox path);
+ * - the login page DOM, `MutationObserver` (no-op: the initial detection is
+ *   enough) and an `attachShadow` forced to `open` so the widget can be
+ *   inspected (production uses `closed`, same behaviour).
  *
- * Limite assumée : linkedom n'est pas un navigateur (pas de CSS, événements
- * simplifiés). Ce test couvre la logique DOM, pas le rendu.
+ * Accepted limitation: linkedom is not a browser (no CSS, simplified events).
+ * This test covers the DOM logic, not the rendering.
  *
- * Usage : npx tsx test/content_dom.test.ts
+ * Usage: npx tsx test/content_dom.test.ts
  */
 
 import vm from 'node:vm';
@@ -40,10 +40,10 @@ function check(name: string, ok: boolean, detail = ''): void {
 }
 
 const ENTRY: KdbxEntry = {
-  title: 'Banque',
-  username: 'moi@example.com',
+  title: 'Bank',
+  username: 'me@example.com',
   password: 's3cr3t!',
-  url: 'https://banque.fr/login',
+  url: 'https://bank.example/login',
   notes: '',
   tags: '',
   groupPath: '',
@@ -52,12 +52,12 @@ const ENTRY: KdbxEntry = {
   otp: '',
 };
 
-/** Deuxième compte du même site (test « dernière entrée par site »). */
+/** Second account of the same site ("last entry per site" test). */
 const ENTRY2: KdbxEntry = {
-  title: 'Banque pro',
+  title: 'Bank pro',
   username: 'pro@example.com',
   password: 'pr0-s3cr3t!',
-  url: 'https://banque.fr/login',
+  url: 'https://bank.example/login',
   notes: '',
   tags: '',
   groupPath: '',
@@ -70,55 +70,55 @@ const LOGIN_HTML = `<!DOCTYPE html><html><body>
   <form>
     <input type="text" name="username">
     <input type="password" name="password">
-    <button type="submit">Connexion</button>
+    <button type="submit">Sign in</button>
   </form>
 </body></html>`;
 
-/** Étape 1 d'une connexion en deux temps : identifiant seul, pas de mot de passe. */
+/** Step 1 of a two-step login: username only, no password. */
 const LOGIN_STEP1_HTML = `<!DOCTYPE html><html><body>
   <section class="popover--visible">
-    <h2>Connexion ou inscription</h2>
-    <input type="email" name="identity" autocomplete="username" placeholder="dealabs@exemple.fr">
-    <button type="submit">Continuer</button>
+    <h2>Sign in or sign up</h2>
+    <input type="email" name="identity" autocomplete="username" placeholder="me@example.fr">
+    <button type="submit">Continue</button>
   </section>
 </body></html>`;
 
-/** Formulaire d'inscription : `autocomplete=email`, pas un identifiant de connexion. */
+/** Sign-up form: `autocomplete=email`, not a login username. */
 const NEWSLETTER_HTML = `<!DOCTYPE html><html><body>
   <form>
-    <input type="email" name="email" autocomplete="email" placeholder="vous@exemple.fr">
-    <button type="submit">S’inscrire</button>
+    <input type="email" name="email" autocomplete="email" placeholder="you@example.fr">
+    <button type="submit">Sign up</button>
   </form>
 </body></html>`;
 
-/** Étape 1 de hellocse.fr : champ `login` sans `autocomplete`, bouton « Suivant ». */
+/** Step 1 of hellocse.fr: `login` field without `autocomplete`, "Next" button. */
 const HELLOCSE_HTML = `<!DOCTYPE html><html><body>
   <form id="login-form" action="/connexion/redirect" method="POST">
     <input type="hidden" name="_token" value="abc" autocomplete="off">
     <input type="hidden" name="submitted-form" value="login-form">
-    <label for="login">Mon identifiant</label>
-    <input type="text" name="login" id="login" value="" placeholder="ex: ENTREPRISE/identifiant" required="">
-    <label><input type="checkbox" name="remember_login" value="1">Mémoriser mon identifiant</label>
-    <button type="submit">Suivant</button>
+    <label for="login">My username</label>
+    <input type="text" name="login" id="login" value="" placeholder="e.g. COMPANY/username" required="">
+    <label><input type="checkbox" name="remember_login" value="1">Remember my username</label>
+    <button type="submit">Next</button>
   </form>
 </body></html>`;
 
-/** Recherche du site : nom de champ neutre, ne doit rien déclencher. */
+/** Site search: neutral field name, must trigger nothing. */
 const SEARCH_HTML = `<!DOCTYPE html><html><body>
   <form>
-    <input type="text" name="q" id="input--1" placeholder="Recherche…" autocomplete="off">
-    <button type="submit">Rechercher</button>
+    <input type="text" name="q" id="input--1" placeholder="Search…" autocomplete="off">
+    <button type="submit">Search</button>
   </form>
 </body></html>`;
 
-/** Champ nommé `login` mais sans bouton de validation (pas une connexion). */
+/** Field named `login` but without a submit button (not a login). */
 const NO_SUBMIT_HTML = `<!DOCTYPE html><html><body>
   <form><input type="text" name="login" id="login"></form>
 </body></html>`;
 
 const HELLOCSE_ENTRY: KdbxEntry = {
   title: 'HelloCSE',
-  username: 'ENTREPRISE/identifiant',
+  username: 'COMPANY/username',
   password: 's3cr3t!',
   url: 'https://www.hellocse.fr',
   notes: '',
@@ -131,7 +131,7 @@ const HELLOCSE_ENTRY: KdbxEntry = {
 
 const DEALABS_ENTRY: KdbxEntry = {
   title: 'Dealabs',
-  username: 'moi@example.com',
+  username: 'me@example.com',
   password: 's3cr3t!',
   url: 'https://www.dealabs.com',
   notes: '',
@@ -142,36 +142,36 @@ const DEALABS_ENTRY: KdbxEntry = {
   otp: '',
 };
 
-/** Entrée d'un autre site : doit rester derrière « Afficher toutes les entrées ». */
+/** Entry of another site: must stay behind "Show all entries". */
 const GITHUB_ENTRY: KdbxEntry = {
   title: 'GitHub',
-  username: 'moi@github.com',
+  username: 'me@github.com',
   password: 'gh-t0ken',
   url: 'https://github.com/login',
   notes: '',
   tags: 'dev',
-  groupPath: 'Travail',
+  groupPath: 'Work',
   favorite: false,
   entryType: 'web',
   otp: '',
 };
 
 /**
- * Page d'inscription : champs de **création** de mot de passe
- * (`autocomplete=new-password`), jamais remplis par une entrée du coffre.
+ * Sign-up page: password **creation** fields (`autocomplete=new-password`),
+ * never filled from a vault entry.
  */
 const SIGNUP_HTML = `<!DOCTYPE html><html><body>
   <form>
     <input type="email" name="email" autocomplete="email">
     <input type="password" name="password" autocomplete="new-password">
     <input type="password" name="confirm_password" autocomplete="new-password">
-    <button type="submit">S’inscrire</button>
+    <button type="submit">Sign up</button>
   </form>
 </body></html>`;
 
 /**
- * Stub d'API asynchrone compatible avec le polyfill (qui peut passer un
- * callback) et avec l'usage direct en Promesses.
+ * Async API stub compatible with the polyfill (which may pass a callback) and
+ * with direct Promise usage.
  */
 function asyncStub<T>(fn: (...args: unknown[]) => T) {
   return (...args: unknown[]): Promise<T> | undefined => {
@@ -191,44 +191,44 @@ interface Env {
   document: any;
   listeners: Array<(msg: unknown) => Promise<unknown> | undefined>;
   shadowRoots: any[];
-  /** Contenu de `storage.local` simulé (assertable après exécution). */
+  /** Content of the simulated `storage.local` (assertable after the run). */
   storage: Record<string, unknown>;
-  /** Messages envoyés au background par le script (assertable). */
+  /** Messages sent to the background by the script (assertable). */
   sent: Array<{ type: string; nonce?: string }>;
   run(): void;
-  /** Déclenche les `MutationObserver` enregistrés (simule un changement de DOM). */
+  /** Fires the registered `MutationObserver`s (simulates a DOM change). */
   pokeMutation(): void;
 }
 
 /**
- * Construit un contexte d'exécution « content script » pour un cas donné.
+ * Builds a "content script" runtime context for a given case.
  *
- * @param opts.storage valeurs initiales de `storage.local` (historique par
- *   site, position du badge…).
+ * @param opts.storage initial values of `storage.local` (history per site,
+ *   badge position…).
  */
 function makeEnv(opts: {
   html: string;
   pageUrl: string;
   entries: KdbxEntry[];
   autofill: boolean;
-  /** Simule une iframe : `window.top !== window.self`. */
+  /** Simulates an iframe: `window.top !== window.self`. */
   subFrame?: boolean;
-  /** Coffre verrouillé : GET_STATE fermé, GET_ENTRIES vide. */
+  /** Locked vault: GET_STATE closed, GET_ENTRIES empty. */
   locked?: boolean;
-  /** Valeurs initiales de `storage.local`. */
+  /** Initial values of `storage.local`. */
   storage?: Record<string, unknown>;
-  /** Construit le DOM (shadow roots…) avant l'exécution du script. */
+  /** Builds the DOM (shadow roots…) before the script runs. */
   before?: (document: any, window: any) => void;
 }): Env {
   const { window, document } = parseHTML(opts.html);
 
-  /** Bundle `src/content.ts` en IIFE (en mémoire, comme le build réel). */
+  /** `src/content.ts` bundle as an IIFE (in memory, like the real build). */
   const listeners: Array<(msg: unknown) => Promise<unknown> | undefined> = [];
   const shadowRoots: any[] = [];
-  /** Callbacks des `MutationObserver` : rejouables pour simuler un DOM qui bouge. */
+  /** `MutationObserver` callbacks: replayable to simulate a moving DOM. */
   const observers: Array<() => void> = [];
 
-  // `attachShadow({mode:'closed'})` n'est pas inspectable : on force `open`.
+  // `attachShadow({mode:'closed'})` is not inspectable: `open` is forced.
   const proto = document.createElement('div').constructor.prototype;
   const origAttach = proto.attachShadow;
   proto.attachShadow = function (init: { mode: 'open' | 'closed' }) {
@@ -238,16 +238,16 @@ function makeEnv(opts: {
   };
 
   /**
-   * Simulation de layout : linkedom n'en a pas, donc sans cela les garde-fous
-   * de visibilité (`getClientRects`) seraient invérifiables — et le content
-   * script ne filtrerait rien du tout.
+   * Layout simulation: linkedom has none, so without it the visibility guards
+   * (`getClientRects`) would be unverifiable — and the content script would
+   * filter nothing at all.
    *
-   * Convention de test :
-   * - `data-hidden` (ou un ancêtre `data-hidden`) → pas de rectangle
-   *   (équivalent `display:none`) ;
-   * - `style` contenant `left:-9999px` → rectangle hors écran à gauche
-   *   (honeypot classique) ;
-   * - sinon un rectangle normal de 200 × 24.
+   * Test convention:
+   * - `data-hidden` (or an ancestor with `data-hidden`) → no rectangle
+   *   (`display:none` equivalent);
+   * - `style` containing `left:-9999px` → rectangle off screen to the left
+   *   (classic honeypot);
+   * - otherwise a normal 200 × 24 rectangle.
    */
   proto.getClientRects = function (this: any) {
     let node: any = this;
@@ -262,9 +262,9 @@ function makeEnv(opts: {
   };
 
   /**
-   * `getComputedStyle` minimal : lit `-webkit-text-security` dans l'attribut
-   * `style`, ce qui suffit à couvrir les champs `type=text` masqués par CSS
-   * (banques, SPA) que `type=password` ne révèle pas.
+   * Minimal `getComputedStyle`: reads `-webkit-text-security` from the `style`
+   * attribute, enough to cover `type=text` fields masked by CSS (banks, SPAs)
+   * that `type=password` does not reveal.
    */
   (window as any).getComputedStyle = (el: any) => {
     const style = String(el?.getAttribute?.('style') ?? '');
@@ -277,9 +277,9 @@ function makeEnv(opts: {
   };
 
   const noop = () => {};
-  /** Messages envoyés au background (assertable : protocole offre/acceptation). */
+  /** Messages sent to the background (assertable: offer/accept protocol). */
   const sent: Array<{ type: string; nonce?: string }> = [];
-  /** `storage.local` simulé : une vraie map en mémoire, assertable. */
+  /** Simulated `storage.local`: a real in-memory map, assertable. */
   const storage: Record<string, unknown> = {
     autofillOnLoad: opts.autofill,
     ...(opts.storage ?? {}),
@@ -316,7 +316,7 @@ function makeEnv(opts: {
     storage: {
       local: {
         get: asyncStub((keys?: unknown) => {
-          // `get()` = tout, `get('k')` / `get(['a','b'])` = les clés demandées.
+          // `get()` = everything, `get('k')` / `get(['a','b'])` = the requested keys.
           if (keys == null) return { ...storage };
           if (Array.isArray(keys)) {
             const out: Record<string, unknown> = {};
@@ -343,11 +343,11 @@ function makeEnv(opts: {
     },
   };
 
-  // `window` du script : `top === self` en frame principale, `top` distinct
-  // dans une iframe (comme dans un vrai navigateur).
+  // Script `window`: `top === self` in the primary frame, a distinct `top` in
+  // an iframe (like in a real browser).
   //
-  // Les timers sont `unref` : un intervalle du panneau (compte à rebours TOTP)
-  // ne doit pas empêcher le processus de test de se terminer.
+  // Timers are `unref`ed: a panel interval (TOTP countdown) must not keep the
+  // test process alive.
   const keepAlive = <T extends { unref?: () => void }>(handle: T): T => {
     handle.unref?.();
     return handle;
@@ -359,7 +359,7 @@ function makeEnv(opts: {
     clearTimeout: (h: number) => clearTimeout(h),
     setInterval: (fn: () => void, ms: number) => keepAlive(setInterval(fn, ms)),
     clearInterval: (h: number) => clearInterval(h),
-    // Viewport simulé (le content script borne le badge et le panneau).
+    // Simulated viewport (the content script clamps the badge and the panel).
     innerWidth: 1024,
     innerHeight: 768,
     addEventListener: window.addEventListener.bind(window),
@@ -384,12 +384,12 @@ function makeEnv(opts: {
         self: windowStub,
         document,
         browser: api,
-        // Le polyfill exige `chrome.runtime.id` pour se charger, puis utilise
-        // `browser` tel quel (chemin Firefox) : aucune enveloppe callback.
+        // The polyfill requires `chrome.runtime.id` to load, then uses
+        // `browser` as is (Firefox path): no callback wrapper.
         chrome: { runtime: { id: 'test' } },
         location: { href: opts.pageUrl },
         navigator: { userAgent: 'node' },
-        // Le générateur in-page utilise `crypto.getRandomValues` (Web Crypto).
+        // The in-page generator uses `crypto.getRandomValues` (Web Crypto).
         crypto: globalThis.crypto,
         MutationObserver: class {
           private readonly cb: () => void;
@@ -419,7 +419,7 @@ function makeEnv(opts: {
   };
 }
 
-/** Laisse les Promesses du script se résoudre. */
+/** Lets the script Promises resolve. */
 const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 50));
 
 let CONTENT_BUNDLE = '';
@@ -445,13 +445,13 @@ async function bundleContent(): Promise<string> {
 const click = (env: Env, el: any): void =>
   el.dispatchEvent(new env.window.Event('click'));
 
-/** Simule une frappe dans un champ (valeur + événement `input`). */
+/** Simulates typing into a field (value + `input` event). */
 const type = (env: Env, el: any, value: string): void => {
   el.value = value;
   el.dispatchEvent(new env.window.Event('input', { bubbles: true }));
 };
 
-/** Simule une touche (`keydown` avec la propriété `key`). */
+/** Simulates a key press (`keydown` with the `key` property). */
 const press = (env: Env, el: any, key: string): void => {
   const ev = new env.window.Event('keydown', { bubbles: true, cancelable: true });
   (ev as any).key = key;
@@ -461,12 +461,12 @@ const press = (env: Env, el: any, key: string): void => {
 async function main(): Promise<void> {
   CONTENT_BUNDLE = await bundleContent();
 
-  // ── 1. Remplissage automatique activé, URL correspondante ────────────────
-  console.log('autofill activé, URL correspondante :');
+  // ── 1. Autofill enabled, matching URL ──────────────────────────────────
+  console.log('autofill enabled, matching URL:');
   {
     const env = makeEnv({
       html: LOGIN_HTML,
-      pageUrl: 'https://banque.fr/login',
+      pageUrl: 'https://bank.example/login',
       entries: [ENTRY],
       autofill: true,
     });
@@ -475,40 +475,41 @@ async function main(): Promise<void> {
 
     const pass = env.document.querySelector('input[type=password]');
     const user = env.document.querySelector('input[name=username]');
-    check('mot de passe rempli', pass.value === 's3cr3t!', `value=${JSON.stringify(pass.value)}`);
-    check('identifiant rempli', user.value === 'moi@example.com', `value=${JSON.stringify(user.value)}`);
+    check('password filled', pass.value === 's3cr3t!', `value=${JSON.stringify(pass.value)}`);
+    check('username filled', user.value === 'me@example.com', `value=${JSON.stringify(user.value)}`);
 
     const host = env.document.querySelector('mp-autofill-host');
-    check('badge monté', !!host && host.style.display === 'block');
+    check('badge mounted', !!host && host.style.display === 'block');
     const label = env.shadowRoots[0]?.querySelector('.badge')?.textContent ?? '';
-    check('badge indique « Rempli »', /Rempli/.test(label), `label=${JSON.stringify(label)}`);
+    // "Rempli" is the French fallback of `src/content.ts` (the i18n stub is empty).
+    check('badge says "Rempli"', /Rempli/.test(label), `label=${JSON.stringify(label)}`);
 
-    // Raccourci clavier : le background diffuse FILL_ENTRY à toutes les frames.
+    // Keyboard shortcut: the background broadcasts FILL_ENTRY to every frame.
     pass.value = '';
     user.value = '';
     const res = (await env.listeners[0]?.({ type: 'FILL_ENTRY', entry: ENTRY })) as {
       filled?: boolean;
     };
-    check('FILL_ENTRY remplit', res?.filled === true && pass.value === 's3cr3t!', JSON.stringify(res));
+    check('FILL_ENTRY fills', res?.filled === true && pass.value === 's3cr3t!', JSON.stringify(res));
 
     const ping = (await env.listeners[0]?.({ type: 'PING_FORM' })) as { hasForm?: boolean };
-    check('PING_FORM répond hasForm', ping?.hasForm === true, JSON.stringify(ping));
+    check('PING_FORM answers hasForm', ping?.hasForm === true, JSON.stringify(ping));
 
-    // Raccourci clavier, phase 1 : offre sans secret → la frame principale
-    // accepte via FILL_ACCEPT (le background renvoie alors l'entrée, ciblée).
+    // Keyboard shortcut, phase 1: secret-free offer → the primary frame accepts
+    // through FILL_ACCEPT (the background then sends the entry back, targeted).
     const offer = (await env.listeners[0]?.({ type: 'FILL_OFFER', nonce: 'n-test' })) as {
       accepted?: boolean;
     };
-    check('FILL_OFFER → offre acceptée', offer?.accepted === true, JSON.stringify(offer));
+    check('FILL_OFFER → offer accepted', offer?.accepted === true, JSON.stringify(offer));
     check(
-      'FILL_ACCEPT envoyé avec le nonce de l’offre',
+      'FILL_ACCEPT sent with the offer nonce',
       env.sent.some((m) => m.type === 'FILL_ACCEPT' && m.nonce === 'n-test'),
       JSON.stringify(env.sent.filter((m) => m.type === 'FILL_ACCEPT')),
     );
   }
 
-  // ── 2. Remplissage automatique activé, site inconnu ──────────────────────
-  console.log('autofill activé, URL non correspondante :');
+  // ── 2. Autofill enabled, unknown site ─────────────────────────────────────
+  console.log('autofill enabled, non-matching URL:');
   {
     const env = makeEnv({
       html: LOGIN_HTML,
@@ -520,20 +521,21 @@ async function main(): Promise<void> {
     await tick();
 
     const pass = env.document.querySelector('input[type=password]');
-    check('aucun remplissage', pass.value === '', `value=${JSON.stringify(pass.value)}`);
+    check('nothing filled', pass.value === '', `value=${JSON.stringify(pass.value)}`);
 
     const shadow = env.shadowRoots[0];
     click(env, shadow.querySelector('.badge'));
     await tick();
 
     const panel = shadow.querySelector('.panel');
-    check('panneau ouvert', panel.style.display === 'block');
+    check('panel open', panel.style.display === 'block');
     const empty = panel.querySelector('.empty')?.textContent ?? '';
-    check('message « aucune entrée pour ce site »', /Aucune entrée/.test(empty), JSON.stringify(empty));
+    // French fallback from `src/content.ts`.
+    check('"Aucune entrée" (no entry for this site) message', /Aucune entrée/.test(empty), JSON.stringify(empty));
 
     const more = panel.querySelector('.more');
     check(
-      'bouton « Afficher toutes les entrées » avec le compte',
+      '"Show all entries" button with the count',
       !!more && /\(1\)/.test(more.textContent),
       more?.textContent,
     );
@@ -541,18 +543,18 @@ async function main(): Promise<void> {
     await tick();
     const items = panel.querySelectorAll('.item');
     check(
-      'les autres entrées apparaissent après le clic',
+      'the other entries appear after the click',
       items.length === 1 && !panel.querySelector('.more'),
       `items=${items.length}`,
     );
   }
 
-  // ── 3. Remplissage automatique désactivé (défaut) ────────────────────────
-  console.log('autofill désactivé (défaut) :');
+  // ── 3. Autofill disabled (default) ────────────────────────────────────────
+  console.log('autofill disabled (default):');
   {
     const env = makeEnv({
       html: LOGIN_HTML,
-      pageUrl: 'https://banque.fr/login',
+      pageUrl: 'https://bank.example/login',
       entries: [ENTRY],
       autofill: false,
     });
@@ -560,47 +562,47 @@ async function main(): Promise<void> {
     await tick();
 
     const pass = env.document.querySelector('input[type=password]');
-    check('rien n’est rempli sans clic', pass.value === '', `value=${JSON.stringify(pass.value)}`);
+    check('nothing filled without a click', pass.value === '', `value=${JSON.stringify(pass.value)}`);
 
     const shadow = env.shadowRoots[0];
     click(env, shadow.querySelector('.badge'));
     await tick();
     const items = shadow.querySelectorAll('.panel .item');
-    check('le panneau liste l’entrée correspondante', items.length === 1, `items=${items.length}`);
+    check('the panel lists the matching entry', items.length === 1, `items=${items.length}`);
     click(env, items[0]);
     await tick();
-    check('clic sur l’entrée → champs remplis', pass.value === 's3cr3t!', `value=${JSON.stringify(pass.value)}`);
+    check('click on the entry → fields filled', pass.value === 's3cr3t!', `value=${JSON.stringify(pass.value)}`);
   }
 
-  // ── 4. Une saisie en cours n'est jamais écrasée ──────────────────────────
-  console.log('saisie en cours + autofill activé :');
+  // ── 4. An input in progress is never overwritten ────────────────────────
+  console.log('input in progress + autofill enabled:');
   {
     const env = makeEnv({
       html: LOGIN_HTML,
-      pageUrl: 'https://banque.fr/login',
+      pageUrl: 'https://bank.example/login',
       entries: [ENTRY],
       autofill: true,
     });
-    env.document.querySelector('input[type=password]').value = 'tapé-main';
+    env.document.querySelector('input[type=password]').value = 'typed-by-hand';
     env.run();
     await tick();
     const pass = env.document.querySelector('input[type=password]');
     check(
-      'la saisie de l’utilisateur est préservée',
-      pass.value === 'tapé-main',
+      'the user input is preserved',
+      pass.value === 'typed-by-hand',
       `value=${JSON.stringify(pass.value)}`,
     );
   }
 
-  // ── 5. Sous-frame tierce : jamais les identifiants du site hébergeur ─────
-  console.log('iframe tierce sur le site de la banque :');
+  // ── 5. Third-party sub-frame: never the host site credentials ───────────
+  console.log('third-party iframe on the bank site:');
   {
     const env = makeEnv({
       html: LOGIN_HTML,
-      // Frame principale = banque.fr, iframe = attaquant.test (c'est elle qui a
-      // un formulaire, donc elle est « principale » et affiche le badge).
-      pageUrl: 'https://attaquant.test/capture',
-      entries: [ENTRY], // entrée pour banque.fr
+      // Primary frame = bank.example, iframe = attacker.test (it is the one with
+      // a form, so it is "primary" and shows the badge).
+      pageUrl: 'https://attacker.test/capture',
+      entries: [ENTRY], // entry for bank.example
       autofill: true,
       subFrame: true,
     });
@@ -609,7 +611,7 @@ async function main(): Promise<void> {
 
     const pass = env.document.querySelector('input[type=password]');
     check(
-      'aucun remplissage automatique dans l’iframe',
+      'no autofill inside the iframe',
       pass.value === '',
       `value=${JSON.stringify(pass.value)}`,
     );
@@ -620,7 +622,7 @@ async function main(): Promise<void> {
     const panel = shadow.querySelector('.panel');
     const items = panel.querySelectorAll('.item');
     check(
-      'l’entrée du site hébergeur n’est pas proposée en premier',
+      'the host site entry is not offered first',
       items.length === 0 && /Aucune entrée/.test(panel.querySelector('.empty')?.textContent ?? ''),
       `items=${items.length}`,
     );
@@ -629,17 +631,17 @@ async function main(): Promise<void> {
       filled?: boolean;
     };
     check(
-      'FILL_ENTRY refuse une entrée d’un autre site',
+      'FILL_ENTRY refuses an entry from another site',
       res?.filled === false && pass.value === '',
       JSON.stringify(res),
     );
   }
 
-  // ── 6. Étape « identifiant seul » (connexion en deux temps) ──────────────
-  // Beaucoup de sites (Google, Microsoft, Dealabs…) n'affichent d'abord qu'un
-  // champ e-mail, le mot de passe venant à l'étape suivante : sans champ
-  // `type=password` le badge restait invisible et rien n'était rempli.
-  console.log('étape identifiant seul (deux temps) :');
+  // ── 6. "Username only" step (two-step login) ────────────────────────────
+  // Many sites (Google, Microsoft, Dealabs…) first show only an e-mail field,
+  // the password coming at the next step: without a `type=password` field the
+  // badge stayed invisible and nothing was filled.
+  console.log('username-only step (two-step):');
   {
     const env = makeEnv({
       html: LOGIN_STEP1_HTML,
@@ -652,15 +654,15 @@ async function main(): Promise<void> {
 
     const user = env.document.querySelector('input[name=identity]');
     check(
-      'identifiant rempli sans champ mot de passe',
-      user.value === 'moi@example.com',
+      'username filled without a password field',
+      user.value === 'me@example.com',
       `value=${JSON.stringify(user.value)}`,
     );
     const host = env.document.querySelector('mp-autofill-host');
-    check('badge monté', !!host && host.style.display === 'block');
+    check('badge mounted', !!host && host.style.display === 'block');
 
-    // Le mot de passe apparaît (même URL) : l'observation du DOM relance le
-    // remplissage, qui complète cette fois le champ mot de passe.
+    // The password appears (same URL): the DOM observation restarts the fill,
+    // which this time completes the password field.
     const pass = env.document.createElement('input');
     pass.setAttribute('type', 'password');
     pass.setAttribute('name', 'password');
@@ -668,21 +670,21 @@ async function main(): Promise<void> {
     env.pokeMutation();
     await new Promise((r) => setTimeout(r, 300));
     check(
-      'mot de passe rempli à l’étape suivante',
+      'password filled at the next step',
       pass.value === 's3cr3t!',
       `value=${JSON.stringify(pass.value)}`,
     );
     check(
-      'identifiant non écrasé à la seconde étape',
-      user.value === 'moi@example.com',
+      'username not overwritten at the second step',
+      user.value === 'me@example.com',
       `value=${JSON.stringify(user.value)}`,
     );
 
-    // Le champ identifiant vidé par la page n'est pas re-rempli en boucle.
+    // A username field cleared by the page is not re-filled in a loop.
   }
 
-  // ── 6b. Pas de re-remplissage en boucle de l'identifiant seul ────────────
-  console.log('identifiant seul, champ vidé par la page :');
+  // ── 6b. No re-fill loop of the username-only field ──────────────────────
+  console.log('username only, field cleared by the page:');
   {
     const env = makeEnv({
       html: LOGIN_STEP1_HTML,
@@ -693,15 +695,15 @@ async function main(): Promise<void> {
     env.run();
     await tick();
     const user = env.document.querySelector('input[name=identity]');
-    check('premier remplissage', user.value === 'moi@example.com', `value=${JSON.stringify(user.value)}`);
+    check('first fill', user.value === 'me@example.com', `value=${JSON.stringify(user.value)}`);
     user.value = '';
     env.pokeMutation();
     await new Promise((r) => setTimeout(r, 300));
-    check('pas de re-remplissage en boucle', user.value === '', `value=${JSON.stringify(user.value)}`);
+    check('no re-fill loop', user.value === '', `value=${JSON.stringify(user.value)}`);
   }
 
-  // ── 7. Newsletter : `autocomplete=email` ne déclenche rien ────────────────
-  console.log('formulaire d’inscription (faux positif) :');
+  // ── 7. Newsletter: `autocomplete=email` triggers nothing ─────────────────
+  console.log('sign-up form (false positive):');
   {
     const env = makeEnv({
       html: NEWSLETTER_HTML,
@@ -713,16 +715,16 @@ async function main(): Promise<void> {
     await tick();
 
     const mail = env.document.querySelector('input[name=email]');
-    check('rien n’est rempli', mail.value === '', `value=${JSON.stringify(mail.value)}`);
+    check('nothing filled', mail.value === '', `value=${JSON.stringify(mail.value)}`);
     const host = env.document.querySelector('mp-autofill-host');
-    check('aucun badge', !host || host.style.display === 'none', `display=${host?.style?.display}`);
+    check('no badge', !host || host.style.display === 'none', `display=${host?.style?.display}`);
   }
 
-  // ── 8. Identifiant déjà saisi par l'utilisateur : jamais écrasé ───────────
-  console.log('identifiant déjà saisi :');
+  // ── 8. Username already typed by the user: never overwritten ────────────
+  console.log('username already typed in:');
   {
     const env = makeEnv({
-      html: LOGIN_STEP1_HTML.replace('name="identity"', 'name="identity" value="tapé-main"'),
+      html: LOGIN_STEP1_HTML.replace('name="identity"', 'name="identity" value="typed-by-hand"'),
       pageUrl: 'https://www.dealabs.com/',
       entries: [DEALABS_ENTRY],
       autofill: true,
@@ -731,11 +733,11 @@ async function main(): Promise<void> {
     await tick();
 
     const user = env.document.querySelector('input[name=identity]');
-    check('saisie préservée', user.value === 'tapé-main', `value=${JSON.stringify(user.value)}`);
+    check('input preserved', user.value === 'typed-by-hand', `value=${JSON.stringify(user.value)}`);
   }
 
-  // ── 9. Étape identifiant seul, remplissage manuel via le badge ────────────
-  console.log('étape identifiant seul, remplissage manuel :');
+  // ── 9. Username-only step, manual fill through the badge ────────────────
+  console.log('username-only step, manual fill:');
   {
     const env = makeEnv({
       html: LOGIN_STEP1_HTML,
@@ -750,23 +752,23 @@ async function main(): Promise<void> {
     click(env, shadow.querySelector('.badge'));
     await tick();
     const items = shadow.querySelectorAll('.panel .item');
-    check('le panneau liste l’entrée correspondante', items.length === 1, `items=${items.length}`);
+    check('the panel lists the matching entry', items.length === 1, `items=${items.length}`);
     click(env, items[0]);
     await tick();
     const user = env.document.querySelector('input[name=identity]');
     check(
-      'clic sur l’entrée → identifiant rempli',
-      user.value === 'moi@example.com',
+      'click on the entry → username filled',
+      user.value === 'me@example.com',
       `value=${JSON.stringify(user.value)}`,
     );
   }
 
-  // ── 10. Étape 1 de hellocse.fr : `name=login`, aucun `autocomplete` ───────
-  console.log('étape identifiant sans autocomplete (hellocse) :');
+  // ── 10. Step 1 of hellocse.fr: `name=login`, no `autocomplete` ──────────
+  console.log('username step without autocomplete (hellocse):');
   {
     const env = makeEnv({
       html: HELLOCSE_HTML,
-      pageUrl: 'https://www.hellocse.fr/connexion',
+      pageUrl: 'https://www.hellocse.fr/signin',
       entries: [HELLOCSE_ENTRY],
       autofill: true,
     });
@@ -775,54 +777,54 @@ async function main(): Promise<void> {
 
     const login = env.document.querySelector('input[name=login]');
     check(
-      'identifiant rempli',
-      login.value === 'ENTREPRISE/identifiant',
+      'username filled',
+      login.value === 'COMPANY/username',
       `value=${JSON.stringify(login.value)}`,
     );
     const host = env.document.querySelector('mp-autofill-host');
-    check('badge monté', !!host && host.style.display === 'block');
+    check('badge mounted', !!host && host.style.display === 'block');
 
-    // Le champ mot de passe arrive à l'étape 2, dans le même document.
+    // The password field arrives at step 2, in the same document.
     const pass = env.document.createElement('input');
     pass.setAttribute('type', 'password');
     pass.setAttribute('name', 'password');
     env.document.querySelector('form').appendChild(pass);
     env.pokeMutation();
     await new Promise((r) => setTimeout(r, 300));
-    check('mot de passe rempli ensuite', pass.value === 's3cr3t!', `value=${JSON.stringify(pass.value)}`);
+    check('password filled afterwards', pass.value === 's3cr3t!', `value=${JSON.stringify(pass.value)}`);
   }
 
-  // ── 11. Faux positifs : recherche, et champ `login` sans validation ───────
-  console.log('formulaires qui ne sont pas des connexions :');
+  // ── 11. False positives: search, and a `login` field without submit ─────
+  console.log('forms that are not logins:');
   {
     const env = makeEnv({
       html: SEARCH_HTML,
-      pageUrl: 'https://www.hellocse.fr/connexion',
+      pageUrl: 'https://www.hellocse.fr/signin',
       entries: [HELLOCSE_ENTRY],
       autofill: true,
     });
     env.run();
     await tick();
     const q = env.document.querySelector('input[name=q]');
-    check('recherche : rien rempli', q.value === '', `value=${JSON.stringify(q.value)}`);
-    check('recherche : aucun badge', !env.document.querySelector('mp-autofill-host'));
+    check('search: nothing filled', q.value === '', `value=${JSON.stringify(q.value)}`);
+    check('search: no badge', !env.document.querySelector('mp-autofill-host'));
   }
   {
     const env = makeEnv({
       html: NO_SUBMIT_HTML,
-      pageUrl: 'https://www.hellocse.fr/connexion',
+      pageUrl: 'https://www.hellocse.fr/signin',
       entries: [HELLOCSE_ENTRY],
       autofill: true,
     });
     env.run();
     await tick();
     const login = env.document.querySelector('input[name=login]');
-    check('sans bouton de validation : rien rempli', login.value === '', `value=${JSON.stringify(login.value)}`);
-    check('sans bouton de validation : aucun badge', !env.document.querySelector('mp-autofill-host'));
+    check('without a submit button: nothing filled', login.value === '', `value=${JSON.stringify(login.value)}`);
+    check('without a submit button: no badge', !env.document.querySelector('mp-autofill-host'));
   }
 
-  // ── 12. Recherche dans le panneau « Choisir une entrée » ─────────────────
-  console.log('recherche dans le panneau :');
+  // ── 12. Search inside the "Choose an entry" panel ───────────────────────
+  console.log('search inside the panel:');
   {
     const env = makeEnv({
       html: LOGIN_STEP1_HTML,
@@ -843,89 +845,90 @@ async function main(): Promise<void> {
 
     await openPanel();
     const search = shadow.querySelector('.search');
-    check('champ de recherche présent', !!search);
+    check('search field present', !!search);
+    // French fallback from `src/content.ts`.
     check(
-      'placeholder traduit (repli français)',
+      'translated placeholder (French fallback)',
       search?.getAttribute('placeholder') === 'Rechercher une entrée…',
       search?.getAttribute('placeholder'),
     );
-    check('liste initiale = entrées du site', items().length === 1, `items=${items().length}`);
-    check('bouton « toutes les entrées » présent', !!shadow.querySelector('.panel .more'));
+    check('initial list = entries of the site', items().length === 1, `items=${items().length}`);
+    check('"all entries" button present', !!shadow.querySelector('.panel .more'));
 
-    // Recherche : atteint une entrée encore repliée derrière « Afficher toutes ».
+    // Search: reaches an entry still collapsed behind "Show all".
     type(env, search, 'hub');
     await tick();
     check(
-      'recherche → entrée repliée trouvée',
+      'search → collapsed entry found',
       items().length === 1 && /GitHub/.test(items()[0].textContent),
       items().map((i) => i.textContent).join(' | '),
     );
-    check('bouton « toutes les entrées » masqué pendant la recherche', !shadow.querySelector('.panel .more'));
+    check('"all entries" button hidden during the search', !shadow.querySelector('.panel .more'));
 
-    // Aucun résultat.
+    // No result.
     type(env, search, 'zzz');
     await tick();
     check(
-      'message « aucune entrée ne correspond »',
+      '"Aucune entrée ne correspond" message',
       /Aucune entrée ne correspond/.test(shadow.querySelector('.panel .empty')?.textContent ?? ''),
       shadow.querySelector('.panel .empty')?.textContent,
     );
 
-    // Effacer la requête ramène la liste initiale.
+    // Clearing the query brings the initial list back.
     type(env, search, '');
     await tick();
-    check('requête effacée → liste initiale', items().length === 1, `items=${items().length}`);
+    check('query cleared → initial list', items().length === 1, `items=${items().length}`);
 
-    // Entrée = remplit la première correspondance (recherche + validation).
+    // Enter = fills the first match (search + validation).
     type(env, search, 'hub');
     press(env, search, 'Enter');
     await tick();
     const user = env.document.querySelector('input[name=identity]');
-    check('Entrée → remplit la première correspondance', user.value === 'moi@github.com', `value=${JSON.stringify(user.value)}`);
+    check('Enter → fills the first match', user.value === 'me@github.com', `value=${JSON.stringify(user.value)}`);
     check(
-      'le panneau se referme après remplissage',
+      'the panel closes after filling',
       shadow.querySelector('.panel').style.display === 'none',
       shadow.querySelector('.panel').style.display,
     );
 
-    // Flèches : la sélection est visuelle et pilote Entrée.
+    // Arrows: the selection is visual and drives Enter.
     env.document.querySelector('input[name=identity]').value = '';
     await openPanel();
     const search2 = shadow.querySelector('.search');
-    check('requête remise à zéro à la réouverture', search2.value === '', `value=${JSON.stringify(search2.value)}`);
-    type(env, search2, 'moi');
+    check('query reset on reopening', search2.value === '', `value=${JSON.stringify(search2.value)}`);
+    type(env, search2, 'me');
     await tick();
-    check('deux correspondances', items().length === 2, `items=${items().length}`);
+    check('two matches', items().length === 2, `items=${items().length}`);
     press(env, search2, 'ArrowDown');
     press(env, search2, 'ArrowDown');
     check(
-      'deuxième entrée surlignée',
+      'second entry highlighted',
       shadow.querySelectorAll('.panel .item')[1]?.classList?.contains('sel') === true,
       shadow.querySelectorAll('.panel .item')[1]?.className,
     );
     press(env, search2, 'Enter');
     await tick();
     check(
-      'Entrée remplit l’entrée surlignée',
-      env.document.querySelector('input[name=identity]').value === 'moi@github.com',
+      'Enter fills the highlighted entry',
+      env.document.querySelector('input[name=identity]').value === 'me@github.com',
       env.document.querySelector('input[name=identity]').value,
     );
 
-    // Échap referme sans rien remplir.
+    // Escape closes without filling anything.
     env.document.querySelector('input[name=identity]').value = '';
     await openPanel();
     press(env, shadow.querySelector('.search'), 'Escape');
     await tick();
-    check('Échap referme le panneau', shadow.querySelector('.panel').style.display === 'none');
+    check('Escape closes the panel', shadow.querySelector('.panel').style.display === 'none');
     check(
-      'Échap ne remplit rien',
+      'Escape fills nothing',
       env.document.querySelector('input[name=identity]').value === '',
       env.document.querySelector('input[name=identity]').value,
     );
   }
 
-  // ── 13. Champs cachés : un honeypot ne reçoit jamais le mot de passe ─────
-  console.log('champs cachés (honeypot) :');
+  // ── 13. Hidden fields: a honeypot never receives the password ───────────
+  console.log('hidden fields (honeypot):');
   {
     const html = `<!DOCTYPE html><html><body>
       <form>
@@ -943,26 +946,26 @@ async function main(): Promise<void> {
       user: env.document.querySelector('input[name=username]'),
     });
 
-    // Remplissage automatique.
+    // Autofill.
     const auto = makeEnv({
       html,
-      pageUrl: 'https://banque.fr/login',
+      pageUrl: 'https://bank.example/login',
       entries: [ENTRY],
       autofill: true,
     });
     auto.run();
     await tick();
     const a = fields(auto);
-    check('hors écran : non rempli', a.offScreen.value === '', `value=${JSON.stringify(a.offScreen.value)}`);
-    check('display:none : non rempli', a.hidden.value === '', `value=${JSON.stringify(a.hidden.value)}`);
-    check('champ visible : rempli', a.pass.value === 's3cr3t!', `value=${JSON.stringify(a.pass.value)}`);
-    check('identifiant rempli', a.user.value === 'moi@example.com', `value=${JSON.stringify(a.user.value)}`);
+    check('off screen: not filled', a.offScreen.value === '', `value=${JSON.stringify(a.offScreen.value)}`);
+    check('display:none: not filled', a.hidden.value === '', `value=${JSON.stringify(a.hidden.value)}`);
+    check('visible field: filled', a.pass.value === 's3cr3t!', `value=${JSON.stringify(a.pass.value)}`);
+    check('username filled', a.user.value === 'me@example.com', `value=${JSON.stringify(a.user.value)}`);
 
-    // Clic sur une entrée : même garde-fou (le remplissage manuel était le
-    // chemin qui envoyait le mot de passe à un champ invisible).
+    // Click on an entry: same guard (the manual fill was the path that sent the
+    // password to an invisible field).
     const manual = makeEnv({
       html,
-      pageUrl: 'https://banque.fr/login',
+      pageUrl: 'https://bank.example/login',
       entries: [ENTRY],
       autofill: false,
     });
@@ -970,86 +973,86 @@ async function main(): Promise<void> {
     await tick();
     const m = fields(manual);
     const badge = manual.shadowRoots.find((r) => r.querySelector('.badge'));
-    check('badge monté', !!badge);
+    check('badge mounted', !!badge);
     click(manual, badge?.querySelector('.badge'));
     await tick();
     click(manual, badge?.querySelector('.panel .item'));
     await tick();
-    check('clic : hors écran non rempli', m.offScreen.value === '', `value=${JSON.stringify(m.offScreen.value)}`);
-    check('clic : display:none non rempli', m.hidden.value === '', `value=${JSON.stringify(m.hidden.value)}`);
-    check('clic : champ visible rempli', m.pass.value === 's3cr3t!', `value=${JSON.stringify(m.pass.value)}`);
+    check('click: off screen not filled', m.offScreen.value === '', `value=${JSON.stringify(m.offScreen.value)}`);
+    check('click: display:none not filled', m.hidden.value === '', `value=${JSON.stringify(m.hidden.value)}`);
+    check('click: visible field filled', m.pass.value === 's3cr3t!', `value=${JSON.stringify(m.pass.value)}`);
   }
 
-  // ── 14. Création de mot de passe : jamais rempli automatiquement ────────
-  console.log('formulaire d’inscription :');
+  // ── 14. Password creation: never autofilled ─────────────────────────────
+  console.log('sign-up form:');
   {
     const signup = `<!DOCTYPE html><html><body>
       <form>
         <input type="password" name="new" autocomplete="new-password">
         <input type="password" name="confirm" autocomplete="new-password">
-        <button type="submit">Créer mon compte</button>
+        <button type="submit">Create my account</button>
       </form>
     </body></html>`;
     const env = makeEnv({
       html: signup,
-      pageUrl: 'https://banque.fr/login',
+      pageUrl: 'https://bank.example/login',
       entries: [ENTRY],
       autofill: true,
     });
     env.run();
     await tick();
-    // Le badge apparaît : le panneau propose de **générer** un mot de passe
-    // pour le remplir (jamais de valeur du coffre).
-    check('badge présent (générateur)', !!env.document.querySelector('mp-autofill-host'));
+    // The badge appears: the panel offers to **generate** a password to fill it
+    // (never a vault value).
+    check('badge present (generator)', !!env.document.querySelector('mp-autofill-host'));
     check(
-      'aucun mot de passe rempli',
+      'no password filled',
       env.document.querySelector('input[name=new]').value === '' &&
         env.document.querySelector('input[name=confirm]').value === '',
     );
 
-    // Avec un identifiant : le badge apparaît (on peut vouloir son adresse),
-    // mais les champs `new-password` restent intacts.
+    // With a username: the badge appears (one may want the address), but the
+    // `new-password` fields stay untouched.
     const withId = `<!DOCTYPE html><html><body>
       <form>
         <input type="email" name="email" autocomplete="username">
         <input type="password" name="new" autocomplete="new-password">
-        <button type="submit">Créer mon compte</button>
+        <button type="submit">Create my account</button>
       </form>
     </body></html>`;
     const env2 = makeEnv({
       html: withId,
-      pageUrl: 'https://banque.fr/login',
+      pageUrl: 'https://bank.example/login',
       entries: [ENTRY],
       autofill: true,
     });
     env2.run();
     await tick();
-    check('badge présent', !!env2.document.querySelector('mp-autofill-host'));
+    check('badge present', !!env2.document.querySelector('mp-autofill-host'));
     check(
-      'adresse remplie',
-      env2.document.querySelector('input[name=email]').value === 'moi@example.com',
+      'address filled',
+      env2.document.querySelector('input[name=email]').value === 'me@example.com',
       env2.document.querySelector('input[name=email]').value,
     );
     check(
-      'nouveau mot de passe intact',
+      'new password untouched',
       env2.document.querySelector('input[name=new]').value === '',
       env2.document.querySelector('input[name=new]').value,
     );
   }
 
-  // ── 15. Formulaire dans un shadow root (web component) ──────────────────
-  console.log('formulaire dans un shadow root :');
+  // ── 15. Form inside a shadow root (web component) ───────────────────────
+  console.log('form inside a shadow root:');
   {
     const FORM_HTML = `<form>
       <input type="text" name="username" autocomplete="username">
       <input type="password" name="password">
-      <button type="submit">Connexion</button>
+      <button type="submit">Sign in</button>
     </form>`;
 
-    // (a) shadow root présent au chargement (composant déjà « upgradé »).
+    // (a) shadow root present on load (component already "upgraded").
     const env = makeEnv({
       html: '<!DOCTYPE html><html><body><x-login></x-login></body></html>',
-      pageUrl: 'https://banque.fr/login',
+      pageUrl: 'https://bank.example/login',
       entries: [ENTRY],
       autofill: true,
       before(document) {
@@ -1061,75 +1064,113 @@ async function main(): Promise<void> {
     await tick();
     const root = env.document.querySelector('x-login').shadowRoot;
     check(
-      'mot de passe rempli',
+      'password filled',
       root.querySelector('input[name=password]').value === 's3cr3t!',
       root.querySelector('input[name=password]').value,
     );
     check(
-      'identifiant rempli',
-      root.querySelector('input[name=username]').value === 'moi@example.com',
+      'username filled',
+      root.querySelector('input[name=username]').value === 'me@example.com',
       root.querySelector('input[name=username]').value,
     );
-    check('badge monté', !!env.document.querySelector('mp-autofill-host'));
+    check('badge mounted', !!env.document.querySelector('mp-autofill-host'));
 
-    // (b) shadow root construit après coup, hôte inséré par un framework :
-    // la racine est découverte au rafraîchissement suivant et observée.
+    // (b) shadow root built after the fact, host inserted by a framework: the
+    // root is discovered on the next refresh and observed.
     const late = makeEnv({
       html: '<!DOCTYPE html><html><body><div id="app"></div></body></html>',
-      pageUrl: 'https://banque.fr/login',
+      pageUrl: 'https://bank.example/login',
       entries: [ENTRY],
       autofill: true,
     });
     late.run();
     await tick();
-    check('avant : aucun badge', !late.document.querySelector('mp-autofill-host'));
+    check('before: no badge', !late.document.querySelector('mp-autofill-host'));
 
     const host = late.document.createElement('x-late');
     late.document.querySelector('#app').appendChild(host);
     host.attachShadow({ mode: 'open' }).innerHTML = FORM_HTML;
     late.pokeMutation();
     await new Promise((r) => setTimeout(r, 350));
-    check('après : badge monté', !!late.document.querySelector('mp-autofill-host'));
+    check('after: badge mounted', !!late.document.querySelector('mp-autofill-host'));
     check(
-      'après : mot de passe rempli',
+      'after: password filled',
       host.shadowRoot.querySelector('input[name=password]').value === 's3cr3t!',
       host.shadowRoot.querySelector('input[name=password]').value,
     );
   }
 
-  // ── 16. Mot de passe masqué en CSS (`type=text` + -webkit-text-security) ─
-  console.log('mot de passe masqué par CSS :');
+  // ── 15b. Nested shadow roots (component inside a component) ─────────────
+  console.log('form inside nested shadow roots:');
+  {
+    const INNER_FORM = `<form>
+      <input type="text" name="username" autocomplete="username">
+      <input type="password" name="password">
+    </form>`;
+    const env = makeEnv({
+      html: '<!DOCTYPE html><html><body><x-outer></x-outer></body></html>',
+      pageUrl: 'https://bank.example/login',
+      entries: [ENTRY],
+      autofill: true,
+      before(document) {
+        const outer = document.querySelector('x-outer');
+        const outerRoot = outer.attachShadow({ mode: 'open' });
+        const inner = document.createElement('x-inner');
+        outerRoot.appendChild(inner);
+        inner.attachShadow({ mode: 'open' }).innerHTML = INNER_FORM;
+      },
+    });
+    env.run();
+    await tick();
+    const innerRoot = env.document
+      .querySelector('x-outer')
+      .shadowRoot.querySelector('x-inner').shadowRoot;
+    check('badge mounted', !!env.document.querySelector('mp-autofill-host'));
+    check(
+      'nested: password filled',
+      innerRoot.querySelector('input[name=password]').value === 's3cr3t!',
+      innerRoot.querySelector('input[name=password]').value,
+    );
+    check(
+      'nested: username filled',
+      innerRoot.querySelector('input[name=username]').value === 'me@example.com',
+      innerRoot.querySelector('input[name=username]').value,
+    );
+  }
+
+  // ── 16. Password masked by CSS (`type=text` + -webkit-text-security) ────
+  console.log('password masked by CSS:');
   {
     const env = makeEnv({
       html: `<!DOCTYPE html><html><body>
         <form>
           <input type="text" name="login" autocomplete="username">
           <input type="text" name="pass" style="-webkit-text-security: disc">
-          <button type="submit">Connexion</button>
+          <button type="submit">Sign in</button>
         </form>
       </body></html>`,
-      pageUrl: 'https://banque.fr/login',
+      pageUrl: 'https://bank.example/login',
       entries: [ENTRY],
       autofill: true,
     });
     env.run();
     await tick();
     const pass = env.document.querySelector('input[name=pass]');
-    check('badge monté', !!env.document.querySelector('mp-autofill-host'));
-    check('mot de passe masqué rempli', pass.value === 's3cr3t!', `value=${JSON.stringify(pass.value)}`);
+    check('badge mounted', !!env.document.querySelector('mp-autofill-host'));
+    check('CSS-masked password filled', pass.value === 's3cr3t!', `value=${JSON.stringify(pass.value)}`);
     check(
-      'identifiant rempli',
-      env.document.querySelector('input[name=login]').value === 'moi@example.com',
+      'username filled',
+      env.document.querySelector('input[name=login]').value === 'me@example.com',
       env.document.querySelector('input[name=login]').value,
     );
   }
 
-  // ── 17. Codes TOTP (2FA) ─────────────────────────────────────────────────
-  console.log('codes à usage unique :');
+  // ── 17. TOTP codes (2FA) ────────────────────────────────────────────────
+  console.log('one-time codes:');
   {
-    const OTP_URI = 'otpauth://totp/Banque:moi@example.com?secret=JBSWY3DPEHPK3PXP';
+    const OTP_URI = 'otpauth://totp/Bank:me@example.com?secret=JBSWY3DPEHPK3PXP';
     const OTP_ENTRY: KdbxEntry = { ...ENTRY, otp: OTP_URI };
-    /** Codes acceptés : la fenêtre courante, avec la tolérance du passage à la suivante. */
+    /** Accepted codes: the current window, allowing for the switch to the next one. */
     const accepted = (): string[] => {
       const config = parseOtp(OTP_URI);
       if (!config) return [];
@@ -1137,17 +1178,17 @@ async function main(): Promise<void> {
       return [now, now - 1, now + 1].map((t) => totpCodeAt(config, t));
     };
 
-    // (a) Champ explicite `autocomplete=one-time-code` : rempli sans clic.
+    // (a) Explicit `autocomplete=one-time-code` field: filled without a click.
     const env = makeEnv({
       html: `<!DOCTYPE html><html><body>
         <form>
           <input type="text" name="username" autocomplete="username">
           <input type="password" name="password">
           <input type="text" name="code" autocomplete="one-time-code" inputmode="numeric">
-          <button type="submit">Connexion</button>
+          <button type="submit">Sign in</button>
         </form>
       </body></html>`,
-      pageUrl: 'https://banque.fr/login',
+      pageUrl: 'https://bank.example/login',
       entries: [OTP_ENTRY],
       autofill: true,
     });
@@ -1155,28 +1196,28 @@ async function main(): Promise<void> {
     await tick();
     const code = env.document.querySelector('input[name=code]');
     check(
-      'code rempli automatiquement',
+      'code filled automatically',
       /^\d{6}$/.test(code.value) && accepted().includes(code.value),
       `value=${JSON.stringify(code.value)}`,
     );
     check(
-      'code écrit sans espaces',
+      'code written without spaces',
       !/\s/.test(code.value),
       `value=${JSON.stringify(code.value)}`,
     );
 
-    // (b) Champ deviné (`name=otp_code`, pas d'autocomplete) : le remplissage
-    // automatique reste prudent — le code n'est proposé que dans le panneau.
+    // (b) Guessed field (`name=otp_code`, no autocomplete): autofill stays
+    // cautious — the code is only offered in the panel.
     const heuristic = makeEnv({
       html: `<!DOCTYPE html><html><body>
         <form>
           <input type="text" name="username" autocomplete="username">
           <input type="password" name="password">
           <input type="text" name="otp_code" inputmode="numeric" maxlength="6">
-          <button type="submit">Connexion</button>
+          <button type="submit">Sign in</button>
         </form>
       </body></html>`,
-      pageUrl: 'https://banque.fr/login',
+      pageUrl: 'https://bank.example/login',
       entries: [OTP_ENTRY],
       autofill: true,
     });
@@ -1184,12 +1225,12 @@ async function main(): Promise<void> {
     await tick();
     const guessed = heuristic.document.querySelector('input[name=otp_code]');
     check(
-      'champ deviné : pas de remplissage automatique',
+      'guessed field: no autofill',
       guessed.value === '',
       `value=${JSON.stringify(guessed.value)}`,
     );
     check(
-      'identifiant + mot de passe remplis',
+      'username + password filled',
       heuristic.document.querySelector('input[name=password]').value === 's3cr3t!',
     );
 
@@ -1197,31 +1238,31 @@ async function main(): Promise<void> {
     click(heuristic, shadow?.querySelector('.badge'));
     await tick();
     const row = shadow?.querySelector('.panel .otp');
-    check('ligne « code » proposée dans le panneau', !!row);
+    check('"code" row offered in the panel', !!row);
     check(
-      'code affiché (groupé)',
+      'code displayed (grouped)',
       /^\d{3} \d{3}$/.test(row?.querySelector('code')?.textContent ?? ''),
       row?.querySelector('code')?.textContent,
     );
     click(heuristic, row);
     await tick();
     check(
-      'clic sur la ligne → code rempli',
+      'click on the row → code filled',
       accepted().includes(guessed.value),
       `value=${JSON.stringify(guessed.value)}`,
     );
 
-    // (c) Entrée sans secret : pas de ligne « code » (rien d'inventé).
+    // (c) Entry without a secret: no "code" row (nothing invented).
     const noOtp = makeEnv({
       html: `<!DOCTYPE html><html><body>
         <form>
           <input type="text" name="username" autocomplete="username">
           <input type="password" name="password">
           <input type="text" name="otp_code" inputmode="numeric">
-          <button type="submit">Connexion</button>
+          <button type="submit">Sign in</button>
         </form>
       </body></html>`,
-      pageUrl: 'https://banque.fr/login',
+      pageUrl: 'https://bank.example/login',
       entries: [ENTRY],
       autofill: false,
     });
@@ -1230,18 +1271,18 @@ async function main(): Promise<void> {
     const shadow3 = noOtp.shadowRoots.find((r) => r.querySelector('.badge'));
     click(noOtp, shadow3?.querySelector('.badge'));
     await tick();
-    check('entrée sans 2FA : aucune ligne « code »', !shadow3?.querySelector('.panel .otp'));
+    check('entry without 2FA: no "code" row', !shadow3?.querySelector('.panel .otp'));
 
-    // (d) Page « code seul » (étape 2) : le champ explicite est rempli même
-    // sans formulaire identifiant/mot de passe.
+    // (d) "Code only" page (step 2): the explicit field is filled even without a
+    // username/password form.
     const step2 = makeEnv({
       html: `<!DOCTYPE html><html><body>
         <form>
           <input type="text" name="code" autocomplete="one-time-code" inputmode="numeric">
-          <button type="submit">Valider</button>
+          <button type="submit">Submit</button>
         </form>
       </body></html>`,
-      pageUrl: 'https://banque.fr/login',
+      pageUrl: 'https://bank.example/login',
       entries: [OTP_ENTRY],
       autofill: true,
     });
@@ -1249,35 +1290,35 @@ async function main(): Promise<void> {
     await tick();
     const step2Code = step2.document.querySelector('input[name=code]');
     check(
-      'étape 2 : code rempli',
+      'step 2: code filled',
       accepted().includes(step2Code.value),
       `value=${JSON.stringify(step2Code.value)}`,
     );
 
-    // (e) Page sans formulaire de connexion, champ de code seulement *deviné* :
-    // le badge est là (le code se lit et se recopie) mais rien n'est écrit
-    // sans clic — un champ « code » n'est pas forcément un champ 2FA.
+    // (e) Page without a login form, code field only *guessed*: the badge is
+    // there (the code can be read and copied) but nothing is written without a
+    // click — a "code" field is not necessarily a 2FA field.
     const guessedOnly = makeEnv({
       html: `<!DOCTYPE html><html><body>
         <form><input type="text" name="otp_code" inputmode="numeric" maxlength="6"></form>
       </body></html>`,
-      pageUrl: 'https://banque.fr/login',
+      pageUrl: 'https://bank.example/login',
       entries: [OTP_ENTRY],
       autofill: true,
     });
     guessedOnly.run();
     await tick();
     const only = guessedOnly.document.querySelector('input[name=otp_code]');
-    check('champ deviné seul : badge présent', !!guessedOnly.document.querySelector('mp-autofill-host'));
-    check('champ deviné seul : rien rempli', only.value === '', `value=${JSON.stringify(only.value)}`);
+    check('guessed field alone: badge present', !!guessedOnly.document.querySelector('mp-autofill-host'));
+    check('guessed field alone: nothing filled', only.value === '', `value=${JSON.stringify(only.value)}`);
   }
 
-  // ── 18. Générer et remplir (page de création de mot de passe) ────────────
-  console.log('générateur in-page :');
+  // ── 18. Generate and fill (password creation page) ─────────────────────
+  console.log('in-page generator:');
   {
     const env = makeEnv({
       html: SIGNUP_HTML,
-      pageUrl: 'https://banque.fr/inscription',
+      pageUrl: 'https://bank.example/signup',
       entries: [ENTRY],
       autofill: true,
     });
@@ -1285,38 +1326,39 @@ async function main(): Promise<void> {
     await tick();
     const host = env.document.querySelector('mp-autofill-host');
     const shadow = env.shadowRoots[0];
-    check('badge présent sur page d’inscription', !!host);
+    check('badge present on the sign-up page', !!host);
 
-    // Le panneau ouvre : une ligne « Générer et remplir » (pas d'entrées de
-    // connexion : le formulaire n'a pas de champ de mot de passe classique).
+    // The panel opens: a "Generate and fill" row (no login entries: the form
+    // has no regular password field).
     click(env, shadow.querySelector('.badge'));
     await tick();
     const gen = shadow.querySelector('.gen');
-    check('ligne « Générer et remplir » présente', !!gen);
+    check('"Generate and fill" row present', !!gen);
 
-    // Clic : les deux champs new-password reçoivent le même mot de passe
-    // généré (20 caractères), le panneau se ferme, le badge confirme.
+    // Click: both new-password fields receive the same generated password
+    // (20 characters), the panel closes, the badge confirms.
     click(env, gen);
     await tick();
     const pw1 = env.document.querySelector('input[name=password]').value;
     const pw2 = env.document.querySelector('input[name=confirm_password]').value;
-    check('deux champs remplis du même mot de passe', pw1.length === 20 && pw1 === pw2, `pw1=${pw1}`);
-    check('panneau refermé', shadow.querySelector('.panel').style.display === 'none');
-    check('badge « ✓ Généré »', shadow.querySelector('.badge').textContent.includes('Généré'));
+    check('two fields filled with the same password', pw1.length === 20 && pw1 === pw2, `pw1=${pw1}`);
+    check('panel closed', shadow.querySelector('.panel').style.display === 'none');
+    // French fallback from `src/content.ts`.
+    check('"✓ Généré" badge', shadow.querySelector('.badge').textContent.includes('Généré'));
   }
 
-  // ── 19. Dernière entrée utilisée par site ────────────────────────────────
-  console.log('dernière entrée par site :');
+  // ── 19. Last entry used per site ────────────────────────────────────────
+  console.log('last entry per site:');
   {
-    // Historique : « Banque pro » a été utilisée sur banque.fr/login.
+    // History: "Bank pro" was used on bank.example/login.
     const env = makeEnv({
       html: LOGIN_HTML,
-      pageUrl: 'https://banque.fr/login',
+      pageUrl: 'https://bank.example/login',
       entries: [ENTRY, ENTRY2],
       autofill: true,
       storage: {
         lastUsedBySite: {
-          'https://banque.fr/login': { username: 'pro@example.com', at: 1234 },
+          'https://bank.example/login': { username: 'pro@example.com', at: 1234 },
         },
       },
     });
@@ -1325,20 +1367,20 @@ async function main(): Promise<void> {
     const u = env.document.querySelector('input[name=username]');
     const p = env.document.querySelector('input[name=password]');
     check(
-      'remplissage : la plus récente pour ce site',
+      'fill: the most recent one for this site',
       u.value === 'pro@example.com' && p.value === 'pr0-s3cr3t!',
       `u=${u.value} p=${p.value}`,
     );
 
-    // Panneau : la plus récente d'abord, l'autre derrière.
+    // Panel: the most recent first, the other behind.
     const env2 = makeEnv({
       html: LOGIN_HTML,
-      pageUrl: 'https://banque.fr/login',
+      pageUrl: 'https://bank.example/login',
       entries: [ENTRY, ENTRY2],
       autofill: false,
       storage: {
         lastUsedBySite: {
-          'https://banque.fr/login': { username: 'pro@example.com', at: 1234 },
+          'https://bank.example/login': { username: 'pro@example.com', at: 1234 },
         },
       },
     });
@@ -1349,18 +1391,18 @@ async function main(): Promise<void> {
     await tick();
     const items = [...shadow2.querySelectorAll('.panel .item')].map((i: any) => i.textContent);
     check(
-      'panneau : la plus récente en tête',
-      items[0].includes('Banque pro') && items[1].includes('Banque'),
+      'panel: the most recent at the top',
+      items[0].includes('Bank pro') && items[1].includes('Bank'),
       JSON.stringify(items),
     );
   }
 
-  // ── 20. Type et favori dans le panneau ───────────────────────────────────
-  console.log('type et favori dans le panneau :');
+  // ── 20. Type and favorite in the panel ──────────────────────────────────
+  console.log('type and favorite in the panel:');
   {
     const env = makeEnv({
       html: LOGIN_HTML,
-      pageUrl: 'https://banque.fr/login',
+      pageUrl: 'https://bank.example/login',
       entries: [ENTRY, ENTRY2],
       autofill: false,
     });
@@ -1370,20 +1412,20 @@ async function main(): Promise<void> {
     click(env, shadow.querySelector('.badge'));
     await tick();
     const items = [...shadow.querySelectorAll('.panel .item')];
-    // ENTRY (web, non favori) : icône 🌐, pas d'étoile.
-    check('icône de type présente', items[0].querySelector('.type')?.textContent === '🌐');
-    check('pas d’étoile si non favori', items[0].querySelector('.fav') === null);
-    // ENTRY2 (bankAccount, favori) : icône 🏦 + étoile.
-    check('icône compte bancaire', items[1].querySelector('.type')?.textContent === '🏦');
-    check('étoile favori', (items[1].querySelector('.fav')?.textContent ?? '').includes('★'));
+    // ENTRY (web, not a favorite): 🌐 icon, no star.
+    check('type icon present', items[0].querySelector('.type')?.textContent === '🌐');
+    check('no star when not a favorite', items[0].querySelector('.fav') === null);
+    // ENTRY2 (bankAccount, favorite): 🏦 icon + star.
+    check('bank account icon', items[1].querySelector('.type')?.textContent === '🏦');
+    check('favorite star', (items[1].querySelector('.fav')?.textContent ?? '').includes('★'));
   }
 
-  // ── 21. Badge : glisser-déposer et réinitialisation ──────────────────────
-  console.log('badge déplaçable :');
+  // ── 21. Badge: drag and drop and reset ──────────────────────────────────
+  console.log('draggable badge:');
   {
     const env = makeEnv({
       html: LOGIN_HTML,
-      pageUrl: 'https://banque.fr/login',
+      pageUrl: 'https://bank.example/login',
       entries: [ENTRY],
       autofill: false,
     });
@@ -1393,7 +1435,7 @@ async function main(): Promise<void> {
     const shadow = env.shadowRoots[0];
     const badge = shadow.querySelector('.badge');
 
-    // Saisie du badge (pointerdown), déplacement, relâche.
+    // Grabbing the badge (pointerdown), moving, releasing.
     const pd = new env.window.Event('pointerdown', { bubbles: true, cancelable: true });
     pd.clientX = 800;
     pd.clientY = 600;
@@ -1405,31 +1447,31 @@ async function main(): Promise<void> {
     env.document.dispatchEvent(new env.window.Event('pointerup', { bubbles: true }));
     await tick();
 
-    check('badge déplacé (left)', host.style.left === '30px', `left=${host.style.left}`);
-    check('badge déplacé (top)', host.style.top === '20px', `top=${host.style.top}`);
-    check('position persistée', JSON.stringify(env.storage.badgePosition) === JSON.stringify({ x: 30, y: 20 }));
+    check('badge moved (left)', host.style.left === '30px', `left=${host.style.left}`);
+    check('badge moved (top)', host.style.top === '20px', `top=${host.style.top}`);
+    check('position persisted', JSON.stringify(env.storage.badgePosition) === JSON.stringify({ x: 30, y: 20 }));
 
-    // Le clic suivant le glisser est ignoré (le panneau ne s'ouvre pas).
+    // The click following the drag is ignored (the panel does not open).
     click(env, badge);
     await tick();
     check(
-      'clic post-glisser ignoré',
+      'click after the drag ignored',
       shadow.querySelector('.panel').style.display === 'none',
     );
 
-    // Double-clic : retour à la position par défaut (bas-droite, CSS).
+    // Double-click: back to the default position (bottom right, CSS).
     badge.dispatchEvent(new env.window.Event('dblclick', { bubbles: true }));
     await tick();
-    check('double-clic : left réinitialisé', host.style.left === '', `left=${host.style.left}`);
-    check('double-clic : position retirée', !('badgePosition' in env.storage));
+    check('double-click: left reset', host.style.left === '', `left=${host.style.left}`);
+    check('double-click: position removed', !('badgePosition' in env.storage));
   }
 
-  // ── Coffre verrouillé : le clic sur le badge ouvre la fenêtre de saisie ──
-  console.log('coffre verrouillé (clic badge) :');
+  // ── Locked vault: clicking the badge opens the unlock window ────────────
+  console.log('locked vault (badge click):');
   {
     const env = makeEnv({
       html: LOGIN_HTML,
-      pageUrl: 'https://banque.fr/login',
+      pageUrl: 'https://bank.example/login',
       entries: [ENTRY],
       autofill: false,
       locked: true,
@@ -1440,18 +1482,18 @@ async function main(): Promise<void> {
     click(env, shadow.querySelector('.badge'));
     await tick();
     check(
-      'clic badge verrouillé → OPEN_UNLOCK_WINDOW envoyé',
+      'locked badge click → OPEN_UNLOCK_WINDOW sent',
       env.sent.some((m) => m.type === 'OPEN_UNLOCK_WINDOW'),
       JSON.stringify(env.sent.map((m) => m.type)),
     );
-    check('panneau refermé, badge rendu', shadow.querySelector('.panel').style.display === 'none');
+    check('panel closed, badge restored', shadow.querySelector('.panel').style.display === 'none');
   }
 
   if (failures > 0) {
-    console.error(`\n${failures} échec(s)`);
+    console.error(`\n${failures} failure(s)`);
     process.exit(1);
   }
-  console.log('\n✓ content script : comportement DOM OK');
+  console.log('\n✓ content script: DOM behaviour OK');
 }
 
 void main();

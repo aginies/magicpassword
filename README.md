@@ -5,10 +5,16 @@ offline-first, whose internal format is **standard KDBX4** (readable by
 KeePassXC, KeeWeb, pykeepass…).
 
 The core is a **pure Dart package, zero C / zero FFI**: the same reduced attack
-surface, and a single codebase for Android, macOS, Linux, Windows, the web and
-the CLI.
+surface, and a single codebase for Android, macOS, Linux and Windows (a CLI is
+planned, phase 5).
 
 **English** · [Français](README.fr.md)
+
+
+![enter](images/MagicPassword_002.png)
+![main](images/MagicPassword_003.png)
+![group](images/MagicPassword_011.png)
+![entry](images/MagicPassword_007.png)
 
 ## Project status
 
@@ -18,8 +24,59 @@ the CLI.
 | 2 (core) | Typed model, search, duplicates, strength meter | ✅ done |
 | 2 (app) | Flutter app, unlock, auto-lock, theme | ✅ done |
 | 3 | TOTP, QR sharing | ✅ done |
-| 4 | E2E synchronisation | ✅ done |
+| 4 | E2E synchronisation, **shared groups** | ✅ done |
 | 5 | Autofill, CLI, browser extension | 🚧 partial (extension ✅, autofill ✅, CLI pending) |
+
+## Features
+
+**App** (`app/`) — Flutter, on Android, iOS, macOS, Linux and Windows:
+
+- **Unlock**: master password, plus optional biometrics — `local_auth` on
+  Android/iOS/macOS/Windows, **fprintd over D-Bus** on Linux. The biometric path
+  keeps the master password in
+  `flutter_secure_storage` (platform keystore / Secret Service); it is opt-in
+  and revocable in Settings.
+- **List**: multi-word case-insensitive search, *All / Favourites / Weak /
+  Reused* tabs (the vault opens on *Favourites*), a **type filter** (web, card,
+  identity, bank account, server, database, API key, other) and a tag filter.
+  The **Reused** tab groups entries sharing the same password, so one group is
+  fixed in one place.
+- **Detail / edit**: per-type forms, password generator + live strength meter,
+  **TOTP** with countdown, clickable URLs (http/https only), custom fields.
+- **QR sharing** (serverless): camera scan (`mobile_scanner`) or a base64
+  paste fallback without a camera.
+- **Sync**: the encrypted blob is pushed **right after every save**, and pulled
+  by the auto-sync timer (1/2/5/10 min, on by default), on unlock and on
+  foreground — the timer only pulls. A push that failed (offline, expired
+  session) is replayed on the next tick, so no change waits for the next edit.
+- **Shared groups** (*Groups* tab, requires the sync server): a group is a
+  shared KDBX vault, stored encrypted on the server. Its 32-byte key never goes
+  through the server — it is handed over as a QR code or as the `MPG1…` share
+  code (base32, 69 characters, case and spaces ignored on input, plus a CRC so
+  a typo is rejected instead of producing a wrong key). Create a group, add
+  members, revoke one (the key **rotates**, so the other members rescan the new
+  QR), share an entry into a group (a copy: your personal entry is left
+  untouched), remove a share with a swipe, leave the group. A group entry opens
+  in the **same detail view** as the personal vault, with the group's own
+  actions.
+- **Settings**: biometrics, auto-lock (inactivity + background), theme
+  (system / light / dark / **AMOLED dark**), language (EN/FR/DE), sync account
+  (connect, server password, delete account), master password, CSV
+  import/export, recycle bin, PQC details.
+- **i18n**: French, English, German.
+
+**Browser extension** (`extension/`) — Chrome and Firefox, MV3, one bundle:
+
+- **Autofill** of password, CSS-masked and two-step login fields; floating
+  badge in a closed Shadow DOM, searchable panel, URL matching per site (an
+  `https` entry never fills an `http` page).
+- **TOTP** computed locally and filled into `autocomplete="one-time-code"`.
+- **Session token** in `chrome.storage.session` only: never written to disk,
+  never the server password (24 h TTL server-side, revoked on disconnect).
+- Vault copies are remembered; decrypted entries live in
+  `chrome.storage.session` with a 5-minute inactivity lock.
+- No shared groups: their key arrives by QR/code in the Flutter app, and the
+  extension only works on the personal vault (local file or online account).
 
 ## Layout
 
@@ -27,16 +84,19 @@ the CLI.
 magicpassword/
 ├── core/                  # pure Dart package "magicpassword_core"
 │   ├── lib/pqc/           #   primitives: hybrid KEM, X25519, HKDF, AES-GCM
-│   ├── lib/vault/         #   envelope, vault, typed model, generator, strength
+│   ├── lib/vault/         #   envelope, vault, typed model, generator, strength,
+│   │                      #   group key (`group_key.dart`), TOTP, QR
 │   ├── lib/import/        #   browser CSV: parsing, merge plan, export
-│   └── test/              #   140 tests (~3 s)
-├── core/kdbx/             # GPL-3.0 fork of kdbx.dart (see below) — 271 tests
-├── app/                   # Flutter application (mobile + desktop + web)
-│   ├── lib/ui/            #   screens: list, detail, edit, settings, sharing
-│   ├── lib/state/         #   VaultController (app's source of truth)
-│   └── test/              #   widget tests
+│   └── test/              #   unit tests (dart test)
+├── core/kdbx/             # GPL-3.0 fork of kdbx.dart (see below)
+├── app/                   # Flutter application (mobile + desktop)
+│   ├── lib/ui/            #   screens: list, detail, edit, settings, sharing, groups
+│   ├── lib/state/         #   VaultController + GroupController (app state)
+│   ├── lib/sync/          #   sync clients (vault, groups) + push/pull
+│   └── test/              #   widget / unit tests (flutter test)
 ├── server/                # REST sync server + SQLite (E2E)
-└── extension/             # browser extension (Chrome + Firefox, MV3)
+├── extension/             # browser extension (Chrome + Firefox, MV3)
+└── scripts/               # version.sh (show/check/bump), check-i18n.sh
 ```
 
 ## The vault: how it works
@@ -115,6 +175,7 @@ the tag raise `CorruptVaultException`; an unknown magic or version raises
 | HKDF-SHA256 | `core/lib/pqc/hkdf.dart` | in-house, RFC 5869, vectors tested |
 | AES-256-GCM | `pointycastle` | wrapper `core/lib/pqc/aes_gcm.dart` |
 | Argon2d | `pointycastle` | variant mandated by the KDBX4 format |
+| Argon2id | `pointycastle` (server) | hash of the **account** password, RFC 9106 — outside the vault |
 | KDBX4 | fork of `kdbx.dart` | see below |
 | Strength meter | `zxcvbn` | see "Known limitations" |
 
@@ -122,6 +183,21 @@ the tag raise `CorruptVaultException`; an unknown magic or version raises
 Using Argon2id here would make the inner KDBX4 unreadable elsewhere, or would
 require a second KDF (double cost on unlock). The choice is commented in
 `VaultFile._deriveKdf`.
+
+That constraint applies to **the vault only**. On the sync server, the
+**account** password — distinct from the master password, which never leaves the
+device — is hashed with **Argon2id** (64 MiB, 3 iterations, 1 lane, RFC 9106) in
+`server/lib/src/auth.dart`; accounts created with Argon2d before 0.9.4 still
+work and are rehashed to Argon2id on their first successful login. See
+[server/README.md](server/README.md#account-passwords).
+
+**Share-group vaults deliberately use a light KDF.** A group vault's password is
+not a passphrase but `hex(K_g)`, a random 256-bit key: Argon2 has no passphrase
+to slow down (brute force is already 2^256). Group vaults are therefore created
+with 8 MiB × 1 iteration (`GroupController.groupVaultConfig`) — about 30 ms per
+opening instead of about 1 s, weakening nothing. The personal vault keeps
+128 MiB × 2. Parameters are read back from the blob header, so groups created
+before this change (full strength) still open.
 
 ## Typed model (Phase 2)
 
@@ -219,46 +295,76 @@ The root `build.sh` script builds every component, can deploy the app on a
 phone (adb) and launch the server and the application:
 
 ```sh
-./build.sh                 # build web + linux + android
-./build.sh all             # everything: app (3 platforms) + server + extension
-./build.sh web             # a single target (web | linux | android | server | extension | deploy)
+./build.sh                 # build linux + android
+./build.sh all             # everything: app (2 platforms) + server + extension
+./build.sh linux           # a single target (linux | android | server |
+                           #   extension | chrome | firefox | extension-source | deploy)
+./build.sh extension       # extension: dist/firefox/ + dist/chrome/ + Chrome .zip + Firefox .xpi + sources
+./build.sh chrome          # Chrome package only  → dist-artifacts/…-chrome.zip
+./build.sh firefox         # Firefox package only → dist-artifacts/…-firefox.xpi
+./build.sh extension-source  # clean source tarball → …-extension-source.tar.gz
 ./build.sh deploy          # release APK + install on a phone via adb
 ./build.sh run server      # starts the sync server (port 8888)
 ./build.sh run app         # runs the Flutter application
+./build.sh needed          # checks the prerequisites, builds nothing
 ```
+
+`./build.sh needed` ticks off what is already installed (Flutter/Dart, the
+Linux CMake + GTK 3 + libsecret headers, JDK + Android SDK, Node) and prints
+the install command for your distribution; Flutter itself is installed by hand
+([manual install](https://docs.flutter.dev/install/manual)).
 
 Builds and tests per component:
 
 ```sh
-cd core      && dart pub get && dart test      # 140 tests, ~3 s
-cd core/kdbx && dart pub get && dart test      # 271 tests, ~12 s
+cd core      && dart pub get && dart test      # core package
+cd core/kdbx && dart pub get && dart test      # kdbx fork
 cd core      && dart analyze                   # 0 diagnostics (core + fork)
 
-cd app       && flutter pub get && flutter test        # widget tests
+cd app       && flutter pub get && flutter test        # widget / unit tests
 cd app       && flutter build linux --release          # desktop binary
 
-cd server    && dart pub get && dart test              # sync server (15 tests)
+cd server    && dart pub get && dart test              # sync server
 cd extension && npm install && npm test && npm run build # browser extension
 ```
 
 CI (`.github/workflows/dart.yml`) runs `dart analyze`/`dart test` on `core` and
-`core/kdbx`, `flutter analyze`/`flutter test`/`flutter build` (web + linux + android) on
-`app`, `dart analyze`/`dart test` on `server`, and `typecheck`/`test`/`build`/
-`package` (Chrome + Firefox)/`lint:firefox` on `extension`, on every push.
+`core/kdbx`, `flutter analyze`/`flutter test`/`flutter build` (linux + android
+on a Linux runner, windows on a Windows runner) on `app`, `dart analyze`/
+`dart test` on `server`, and `typecheck`/`test`/`build`/`package` (Chrome +
+Firefox)/`lint:firefox` on `extension`, on every push.
+
+**Versions.** The number is duplicated across the tree (one file per component,
+plus the constants the UI and `--version` print, plus the npm lock), so
+`scripts/version.sh` is the only supported way to touch it:
+
+```sh
+scripts/version.sh                       # table: app, server, core, extension
+scripts/version.sh check                 # exit 1 on any divergence (CI-friendly)
+scripts/version.sh bump patch            # 0.8.1 → 0.8.2, every component
+scripts/version.sh bump 0.9.0 --only app --commit
+```
+
+By default the new number is incremented from the **highest** current version
+and applied everywhere, which realigns the components; `--per-component` bumps
+each from its own value. Rewrites are targeted (the `dbus: ^0.8.1` constraint in
+`app/pubspec.yaml` stays put) and asserted file by file.
 
 **Releases.** Pushing a tag builds everything and publishes it as a GitHub
 Release, provided every job is green:
 
 ```sh
-git tag v0.6.0 && git push origin v0.6.0
+git tag v0.8.2 && git push origin v0.8.2
 ```
 
-The release carries `magicpassword-v0.6.0-web.tar.gz`,
-`magicpassword-v0.6.0-linux-x64.tar.gz`, `magicpassword-v0.6.0.apk`,
-`magicpassword-v0.6.0.aab`, `magicpassword-sync-v0.6.0-linux-x64.tar.gz` (static
-server binary + hardened systemd unit), `magicpassword-v0.6.0-chrome.zip`,
-`magicpassword-v0.6.0-firefox.xpi` and `SHA256SUMS` (check with
-`sha256sum -c SHA256SUMS`). A tag containing a `-` (`v0.6.0-rc1`) is published
+The release carries `magicpassword-v0.8.2-linux-x64.tar.gz`,
+`magicpassword-v0.8.2-windows-x64.zip`
+(unzip and run `magicpassword.exe`), `magicpassword-v0.8.2.apk`,
+`magicpassword-v0.8.2.aab`, `magicpassword-sync-v0.8.2-linux-x64.tar.gz` (static
+server binary + hardened systemd unit), `magicpassword-v0.8.2-chrome.zip`,
+`magicpassword-v0.8.2-firefox.xpi`, `magicpassword-v0.8.2-extension-source.tar.gz`
+(the extension sources, for store review — the shipped bundle is minified) and
+`SHA256SUMS` (check with `sha256sum -c SHA256SUMS`). A tag containing a `-` (`v0.9.0-rc1`) is published
 as a pre-release.
 
 ## Known limitations
@@ -269,13 +375,14 @@ Read this before generalising beyond the core:
   secret-dependent branches and `BigInt` arithmetic. This is acceptable for the
   current usage (key derived locally from the master password, no hostile
   channel), but **should be replaced by a vetted implementation** if the hybrid
-  KEM is used for a network exchange (QR sharing in phase 3, sync in phase 4).
+  KEM is used for a network exchange someday — the sync blob and the group key
+  do not go through X25519: the former is already wrapped at rest, the latter is
+  a random key handed over outside the server.
 - **`zxcvbn` 1.0.0** declares `sdk: '>=2.12.0 <3.0.0'` (never updated for
   Dart 3) and ships ~774 KB of frequency lists, built on the first `evaluate()` —
   **~30 ms once per isolate** (measured on Dart VM x64), then ~0.2 to 0.8 ms per
   evaluation. Hence `StrengthMeter.shared` (shared instance, lazy engine) and
-  `StrengthMeter.warmUp()` to call at startup, off the UI thread. The weight in
-  the Flutter bundle (especially web) still needs measuring. Its `Feedback` class
+  `StrengthMeter.warmUp()` to call at startup, off the UI thread. Its `Feedback` class
   is not exported, so it is wrapped in `StrengthFeedback`. zxcvbn's suggestion
   texts are **in English** (the strength level labels are in French) —
   translation is the app's responsibility, see `core/lib/vault/strength.dart`.
@@ -291,6 +398,10 @@ Read this before generalising beyond the core:
   meaningful exposure; the password is zeroed on lock and never persisted by
   the controller (the biometrics copy in secure storage is a separate, opt-in
   UI layer).
+- **Sync session token in plain `SharedPreferences`** (app). The E2E design
+  keeps the token useless without the vault file, but it would be better in
+  `flutter_secure_storage`; the server password is never stored. The extension
+  keeps it in `storage.local`, with the same trade-off.
 
 ## License
 

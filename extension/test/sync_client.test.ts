@@ -1,11 +1,12 @@
 /**
- * Test du client de synchronisation (`src/sync/sync_client.ts`) : login + pull
- * contre un `fetch` simulé (aucun réseau réel).
+ * Test of the sync client (`src/sync/sync_client.ts`): login + pull against a
+ * mocked `fetch` (no real network).
  *
- * Couvre : login (succès, 401), pull (succès, 404, 401), isReachable
- * (joignable / injoignable), normalisation de l'URL, en-têtes d'auth.
+ * Covers: login (success, 401), pull (success, 404, 401), logout (DELETE,
+ * 401 tolerated), isReachable (reachable / unreachable), URL normalisation,
+ * auth headers.
  *
- * Usage : npx tsx test/sync_client.test.ts
+ * Usage: npx tsx test/sync_client.test.ts
  */
 
 import {
@@ -25,7 +26,7 @@ function check(name: string, ok: boolean, detail = ''): void {
   }
 }
 
-/** Fabrique une `Response` simulée (status + corps JSON). */
+/** Builds a mocked `Response` (status + JSON body). */
 function jsonResponse(status: number, body: unknown): Response {
   return {
     status,
@@ -35,8 +36,8 @@ function jsonResponse(status: number, body: unknown): Response {
 }
 
 /**
- * `fetch` simulé : enregistre les appels et renvoie la réponse programmée.
- * `fail` fait échouer le réseau (erreur jetée).
+ * Mocked `fetch`: records the calls and returns the programmed response.
+ * `fail` makes the network fail (thrown error).
  */
 function mockFetch(
   responder: (url: string, init?: RequestInit) => Response | Promise<Response>,
@@ -52,28 +53,28 @@ function mockFetch(
 }
 
 async function main(): Promise<void> {
-  // ── login : succès ─────────────────────────────────────────────────────
+  // ── login: success ─────────────────────────────────────────────────────
   console.log('login :');
   {
     const m = mockFetch(() => jsonResponse(200, { token: 'tok-123' }));
     const client = new SyncClient('https://vault.example.com', { fetch: m.fn });
-    const token = await client.login('moi@example.com', 'pw');
-    check('renvoie le jeton', token === 'tok-123', token);
+    const token = await client.login('me@example.com', 'pw');
+    check('returns the token', token === 'tok-123', token);
     check('POST /api/login', m.calls[0]?.url === 'https://vault.example.com/api/login', m.calls[0]?.url);
     const body = JSON.parse(m.calls[0]!.init!.body as string);
-    check('corps {email,password}', body.email === 'moi@example.com' && body.password === 'pw', JSON.stringify(body));
-    check('pas d\'en-tête auth au login', !m.calls[0]!.init!.headers || !(m.calls[0]!.init!.headers as Record<string, string>).authorization);
+    check('body {email,password}', body.email === 'me@example.com' && body.password === 'pw', JSON.stringify(body));
+    check('no auth header on login', !m.calls[0]!.init!.headers || !(m.calls[0]!.init!.headers as Record<string, string>).authorization);
   }
 
-  // ── login : URL avec slash final normalisée ────────────────────────────
+  // ── login: URL with a trailing slash normalised ────────────────────────
   {
     const m = mockFetch(() => jsonResponse(200, { token: 't' }));
     const client = new SyncClient('https://vault.example.com/', { fetch: m.fn });
     await client.login('a@b.c', 'pw');
-    check('URL normalisée (pas de / final)', m.calls[0]?.url === 'https://vault.example.com/api/login', m.calls[0]?.url);
+    check('normalised URL (no trailing /)', m.calls[0]?.url === 'https://vault.example.com/api/login', m.calls[0]?.url);
   }
 
-  // ── login : 401 → SyncAuthError ────────────────────────────────────────
+  // ── login: 401 → SyncAuthError ─────────────────────────────────────────
   {
     const m = mockFetch(() => jsonResponse(401, { error: 'bad credentials' }));
     const client = new SyncClient('https://vault.example.com', { fetch: m.fn });
@@ -84,10 +85,10 @@ async function main(): Promise<void> {
       threw = e;
     }
     check('401 → SyncAuthError', threw instanceof SyncAuthError, String(threw));
-    check('message du serveur propagé', (threw as Error).message === 'bad credentials', (threw as Error).message);
+    check('server message propagated', (threw as Error).message === 'bad credentials', (threw as Error).message);
   }
 
-  // ── pull : succès ──────────────────────────────────────────────────────
+  // ── pull: success ──────────────────────────────────────────────────────
   console.log('pull :');
   {
     const blob = 'QUJD'; // base64
@@ -96,13 +97,13 @@ async function main(): Promise<void> {
     );
     const client = new SyncClient('https://vault.example.com', { fetch: m.fn });
     const meta = await client.pull('tok-123');
-    check('renvoie le blob', meta?.blob === blob, JSON.stringify(meta));
+    check('returns the blob', meta?.blob === blob, JSON.stringify(meta));
     check('version/timestamp/checksum', meta?.version === 7 && meta?.timestamp === 123 && meta?.checksum === 'abc');
     check('GET /api/vault', m.calls[0]?.url === 'https://vault.example.com/api/vault', m.calls[0]?.url);
-    check('en-tête Bearer présent', (m.calls[0]!.init!.headers as Record<string, string>).authorization === 'Bearer tok-123');
+    check('Bearer header present', (m.calls[0]!.init!.headers as Record<string, string>).authorization === 'Bearer tok-123');
   }
 
-  // ── pull : 404 → null (pas de coffre) ──────────────────────────────────
+  // ── pull: 404 → null (no vault) ────────────────────────────────────────
   {
     const m = mockFetch(() => jsonResponse(404, { error: 'no vault' }));
     const client = new SyncClient('https://vault.example.com', { fetch: m.fn });
@@ -110,7 +111,7 @@ async function main(): Promise<void> {
     check('404 → null', meta === null, JSON.stringify(meta));
   }
 
-  // ── pull : 401 → SyncAuthError (jeton périmé) ──────────────────────────
+  // ── pull: 401 → SyncAuthError (stale token) ────────────────────────────
   {
     const m = mockFetch(() => jsonResponse(401, { error: 'invalid token' }));
     const client = new SyncClient('https://vault.example.com', { fetch: m.fn });
@@ -123,21 +124,45 @@ async function main(): Promise<void> {
     check('401 → SyncAuthError', threw instanceof SyncAuthError, String(threw));
   }
 
-  // ── isReachable : joignable / injoignable ──────────────────────────────
+  // ── logout: DELETE api/session with the bearer token ───────────────────
+  console.log('logout :');
+  {
+    const m = mockFetch(() => jsonResponse(200, { revoked: true }));
+    const client = new SyncClient('https://vault.example.com', { fetch: m.fn });
+    await client.logout('tok-123');
+    const call = m.calls.at(-1);
+    const headers = (call?.init?.headers ?? {}) as Record<string, string>;
+    check('DELETE /api/session', call?.init?.method === 'DELETE' && call.url.endsWith('/api/session'));
+    check('bearer token sent', headers.authorization === 'Bearer tok-123');
+  }
+  {
+    // Un jeton déjà refusé est tenu pour révoqué : pas d'erreur à la déconnexion.
+    const m = mockFetch(() => jsonResponse(401, { error: 'unauthorized' }));
+    const client = new SyncClient('https://vault.example.com', { fetch: m.fn });
+    let threw: unknown = null;
+    try {
+      await client.logout('expired');
+    } catch (e) {
+      threw = e;
+    }
+    check('401 → already revoked (no throw)', threw === null, String(threw));
+  }
+
+  // ── isReachable: reachable / unreachable ───────────────────────────────
   console.log('isReachable :');
   {
     const m = mockFetch(() => jsonResponse(404, {}));
     const client = new SyncClient('https://vault.example.com', { fetch: m.fn });
-    check('toute réponse HTTP = joignable', (await client.isReachable()) === true);
+    check('any HTTP response = reachable', (await client.isReachable()) === true);
   }
   {
-    const m = mockFetch(() => jsonResponse(200, {}), true); // fail = réseau coupé
+    const m = mockFetch(() => jsonResponse(200, {}), true); // fail = network down
     const client = new SyncClient('https://vault.example.com', { fetch: m.fn });
-    check('erreur réseau = injoignable', (await client.isReachable()) === false);
+    check('network error = unreachable', (await client.isReachable()) === false);
   }
 
-  // ── erreur réseau → SyncNetworkError ───────────────────────────────────
-  console.log('réseau :');
+  // ── network error → SyncNetworkError ───────────────────────────────────
+  console.log('network:');
   {
     const m = mockFetch(() => jsonResponse(200, {}), true);
     const client = new SyncClient('https://vault.example.com', { fetch: m.fn });
@@ -147,11 +172,11 @@ async function main(): Promise<void> {
     } catch (e) {
       threw = e;
     }
-    check('réseau coupé → SyncNetworkError', threw instanceof SyncNetworkError, String(threw));
+    check('network down → SyncNetworkError', threw instanceof SyncNetworkError, String(threw));
   }
 
-  // ── URL du serveur : https obligatoire (http localhost toléré) ─────────
-  console.log('URL du serveur :');
+  // ── server URL: https mandatory (http localhost tolerated) ─────────────
+  console.log('server URL:');
   {
     const m = mockFetch(() => jsonResponse(200, { token: 't' }));
     const refused = (url: string): boolean => {
@@ -162,22 +187,22 @@ async function main(): Promise<void> {
         return true;
       }
     };
-    check('https accepté', !refused('https://vault.example.com'));
-    check('https avec slash final accepté', !refused('https://vault.example.com/'));
-    check('http distant refusé', refused('http://vault.example.com'));
-    check('http localhost toléré (dev)', !refused('http://localhost:8888'));
-    check('http 127.0.0.1 toléré (dev)', !refused('http://127.0.0.1:8888'));
-    check('URL invalide refusée', refused('pas une url'));
-    check('ftp refusé', refused('ftp://vault.example.com'));
-    // Le mot de passe serveur ne part jamais sur une URL refusée.
-    check('aucun fetch sur URL refusée', m.calls.length === 0);
+    check('https accepted', !refused('https://vault.example.com'));
+    check('https with trailing slash accepted', !refused('https://vault.example.com/'));
+    check('remote http refused', refused('http://vault.example.com'));
+    check('http localhost tolerated (dev)', !refused('http://localhost:8888'));
+    check('http 127.0.0.1 tolerated (dev)', !refused('http://127.0.0.1:8888'));
+    check('invalid URL refused', refused('not a url'));
+    check('ftp refused', refused('ftp://vault.example.com'));
+    // The server password never leaves on a refused URL.
+    check('no fetch on a refused URL', m.calls.length === 0);
   }
 
   if (failures > 0) {
-    console.error(`\n${failures} échec(s)`);
+    console.error(`\n${failures} failure(s)`);
     process.exit(1);
   }
-  console.log('\n✓ sync_client : login/pull OK');
+  console.log('\n✓ sync_client: login/pull OK');
 }
 
 void main();

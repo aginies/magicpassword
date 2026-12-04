@@ -6,21 +6,21 @@ import 'package:test/test.dart';
 
 void main() {
   group('Base32 (RFC 4648)', () {
-    test('vecteurs de référence', () {
+    test('reference vectors', () {
       expect(utf8.decode(base32Decode('MZXW6YTB')), 'fooba');
       expect(utf8.decode(base32Decode('MZXW6YTBOI======')), 'foobar');
       expect(base32Encode(utf8.encode('fooba')), 'MZXW6YTB');
       expect(base32Encode(utf8.encode('foobar')), 'MZXW6YTBOI======');
     });
 
-    test('tolérance : casse, espaces, padding', () {
+    test('leniency: case, spaces, padding', () {
       const s = 'MZXW6YTBOI======';
       expect(utf8.decode(base32Decode(s.toLowerCase())), 'foobar');
       expect(utf8.decode(base32Decode('mzxw 6ytb oi==')), 'foobar');
-      expect(utf8.decode(base32Decode('MZXW6YTBOI')), 'foobar'); // sans padding
+      expect(utf8.decode(base32Decode('MZXW6YTBOI')), 'foobar'); // no padding
     });
 
-    test('round-trip (longueurs variées)', () {
+    test('round-trip (various lengths)', () {
       for (final n in [0, 1, 2, 3, 4, 5, 6, 31, 32, 37]) {
         final rnd = Uint8List.fromList(
           List.generate(n, (i) => (i * 37 + n) % 256),
@@ -29,21 +29,21 @@ void main() {
       }
     });
 
-    test('caractère invalide → FormatException', () {
+    test('invalid character → FormatException', () {
       expect(() => base32Decode('!!!'), throwsFormatException);
     });
   });
 
   group('TOTP (RFC 6238)', () {
-    // La RFC 6238 (Appendix A/B) utilise un **seed différent par algorithme**,
-    // tous issus de la répétition ASCII de « 1234567890 » :
-    //   SHA1 → 20 octets, SHA256 → 32 octets, SHA512 → 64 octets.
+    // RFC 6238 (Appendix A/B) uses a **different seed per algorithm**, all
+    // built from the ASCII repetition of "1234567890":
+    //   SHA1 → 20 bytes, SHA256 → 32 bytes, SHA512 → 64 bytes.
     final sha1Secret = utf8.encode('1234567890' * 2); // 20
     final sha256Secret = utf8.encode('1234567890' * 3 + '12'); // 32
     final sha512Secret = utf8.encode('1234567890' * 6 + '1234'); // 64
 
-    test('vecteurs RFC 6238 (8 chiffres, SHA1/256/512)', () {
-      // (compteur, SHA1, SHA256, SHA512)
+    test('RFC 6238 vectors (8 digits, SHA1/256/512)', () {
+      // (counter, SHA1, SHA256, SHA512)
       final vectors = <(int, String, String, String)>[
         (1, '94287082', '46119246', '90693936'),
         (37037036, '07081804', '68084774', '25091201'),
@@ -86,8 +86,8 @@ void main() {
       }
     });
 
-    test('6 chiffres = 6 derniers du vecteur 8 chiffres', () {
-      // counter=1, SHA1 : 94287082 (8) → 287082 (6).
+    test('6 digits = last 6 of the 8-digit vector', () {
+      // counter=1, SHA1: 94287082 (8) → 287082 (6).
       expect(
         totpCode(sha1Secret, 1, digits: 6, algorithm: OtpAlgorithm.sha1),
         '287082',
@@ -96,7 +96,7 @@ void main() {
   });
 
   group('OtpAuth.parse', () {
-    test('champs + code cohérent avec totpCode', () {
+    test('fields + code consistent with totpCode', () {
       const secret = 'JBSWY3DPEHPK3PXP';
       const uri =
           'otpauth://totp/Example:alice?secret=$secret&digits=6&period=30&algorithm=SHA1';
@@ -121,17 +121,17 @@ void main() {
       expect(rem, lessThanOrEqualTo(30));
     });
 
-    test('valeur absolue : code 6 chiffres depuis le secret de la RFC', () {
+    test('absolute value: 6-digit code from the RFC secret', () {
       final b32 = base32Encode(utf8.encode('12345678901234567890'));
       final otp = OtpAuth.parse(
         'otpauth://totp/X?secret=$b32&digits=6&period=30',
       );
-      // counter=1 (t=59 s) : vecteur SHA1 8 chiffres = 94287082 → 287082.
+      // counter=1 (t=59 s): SHA1 8-digit vector = 94287082 → 287082.
       final now = DateTime.fromMillisecondsSinceEpoch(59 * 1000);
       expect(otp.codeAt(now), '287082');
     });
 
-    test('défauts : SHA1, 6 chiffres, période 30', () {
+    test('defaults: SHA1, 6 digits, 30-second period', () {
       final otp = OtpAuth.parse(
         'otpauth://totp/compte?secret=JBSWY3DPEHPK3PXP',
       );
@@ -142,7 +142,7 @@ void main() {
       expect(otp.accountName, 'compte');
     });
 
-    test('issuer via paramètre issuer=', () {
+    test('issuer through the issuer= parameter', () {
       final otp = OtpAuth.parse(
         'otpauth://totp/alice?secret=JBSWY3DPEHPK3PXP&issuer=Banque',
       );
@@ -150,7 +150,7 @@ void main() {
       expect(otp.accountName, 'alice');
     });
 
-    test('URI invalides → FormatException', () {
+    test('invalid URIs → FormatException', () {
       expect(() => OtpAuth.parse('pas-une-uri'), throwsFormatException);
       expect(
         () => OtpAuth.parse('otpauth://hotp/X?secret=JBSWY3DPEHPK3PXP'),
@@ -161,6 +161,25 @@ void main() {
         () => OtpAuth.parse('otpauth://totp/X?secret=!!!'),
         throwsFormatException,
       );
+    });
+
+    test('broken percent-encoding → FormatException (never ArgumentError)', () {
+      // `Uri.decodeComponent` throws ArgumentError on a malformed `%` or a
+      // truncated UTF-8: the public contract of `parse` is FormatException,
+      // otherwise the QR scan, the form validator and the detail screen leak an
+      // error they cannot present.
+      for (final uri in <String>[
+        'otpauth://totp/Acme%zz:alice?secret=JBSWY3DPEHPK3PXP',
+        'otpauth://totp/Acme%2:alice?secret=JBSWY3DPEHPK3PXP',
+        'otpauth://totp/Acme%FF:alice?secret=JBSWY3DPEHPK3PXP',
+        'otpauth://totp/Acme?secret=JBSWY3DPEHPK3PXP&issuer=Ac%zz',
+      ]) {
+        expect(
+          () => OtpAuth.parse(uri),
+          throwsFormatException,
+          reason: uri,
+        );
+      }
     });
   });
 }

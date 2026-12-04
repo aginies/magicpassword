@@ -47,6 +47,7 @@ Future<void> main(List<String> args) async {
       String? email;
       int? staleDays;
       var all = false;
+      var force = false;
       for (var i = 1; i < positional.length; i++) {
         final a = positional[i];
         if (a == '--email') {
@@ -67,6 +68,8 @@ Future<void> main(List<String> args) async {
           }
         } else if (a == '--all') {
           all = true;
+        } else if (a == '--yes' || a == '--force' || a == '-y') {
+          force = true;
         } else {
           stderr.writeln('Option inconnue : $a');
           _usage();
@@ -74,7 +77,7 @@ Future<void> main(List<String> args) async {
         }
       }
       if (all) {
-        _purgeAll(db);
+        _purgeAll(db, force: force);
       } else if (email != null) {
         _purgeEmail(db, email);
       } else if (staleDays != null) {
@@ -129,10 +132,28 @@ void _purgeStale(Db db, int staleDays) {
   final purged = db.purgeStaleUsers(threshold);
   stdout.writeln(
       '$purged compte(s) inactif(s) depuis plus de $staleDays j supprimé(s).');
+  // Même politique pour les groupes de partage (ceux vidés par la purge des
+  // comptes sont déjà partis dans `purgeStaleUsers`).
+  final purgedGroups = db.purgeStaleGroups(threshold);
+  stdout.writeln(
+      '$purgedGroups groupe(s) inactif(s) depuis plus de $staleDays j supprimé(s).');
 }
 
-void _purgeAll(Db db) {
+void _purgeAll(Db db, {bool force = false}) {
   final users = db.listUsers();
+  if (users.isEmpty) {
+    stdout.writeln('Aucun compte dans la base.');
+    return;
+  }
+  if (!force) {
+    stdout.write(
+        "⚠️  Supprimer DÉFINITIVEMENT les ${users.length} compte(s) et tous leurs coffres ? Tapez 'OUI' pour confirmer : ");
+    final line = stdin.readLineSync();
+    if (line != 'OUI') {
+      stderr.writeln('Opération annulée.');
+      return;
+    }
+  }
   for (final u in users) {
     db.deleteUser(u.id);
   }
@@ -145,7 +166,7 @@ Usage :
   dart run bin/admin.dart list [--db PATH]
   dart run bin/admin.dart purge --email <email> [--db PATH]
   dart run bin/admin.dart purge --stale <N> [--db PATH]
-  dart run bin/admin.dart purge --all [--db PATH]
+  dart run bin/admin.dart purge --all [--yes] [--db PATH]
 ''');
 }
 

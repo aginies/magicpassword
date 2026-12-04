@@ -89,6 +89,14 @@ class Entry {
 
   final KdbxEntry _entry;
 
+  /// Mémo du texte de recherche de l'entrée (voir [searchText]).
+  ///
+  /// Porté par l'objet KDBX sous-jacent et non par le wrapper : les [Entry]
+  /// sont jetables (chaque accès à une liste en alloue de nouveaux), l'objet
+  /// réel vit aussi longtemps que le coffre. Invalidé par [_setString], seul
+  /// chemin d'écriture d'un champ texte.
+  static final Expando<String> _searchText = Expando<String>('mp-search');
+
   /// Accès sous-jacent (échapement vers l'API brute du package kdbx).
   KdbxEntry get kdbxEntry => _entry;
 
@@ -134,8 +142,12 @@ class Entry {
   set tags(String value) => _setString(_tagsKey, value);
 
   /// Chaîne d'authentification TOTP, au format `otpauth://...` (si présente).
+  ///
+  /// Stockée en [ProtectedValue] comme le mot de passe : la graine TOTP est un
+  /// secret (elle produit les codes du second facteur).
   String? get otpAuth => _string(KdbxKeyCommon.OTP);
-  set otpAuth(String? value) => _setString(KdbxKeyCommon.OTP, value);
+  set otpAuth(String? value) =>
+      _setString(KdbxKeyCommon.OTP, value, protect: true);
 
   /// Catégorie d'entrée MagicPassword : `web`, `card`, `identity`,
   /// `bankAccount`, `server`, `database`, `apiKey`, `other`.
@@ -317,6 +329,47 @@ class Entry {
       setCustomField(_favoriteKey.key, value ? _favoriteValue : null);
 
   // -----------------------------------------------------------------
+  // Recherche
+  // -----------------------------------------------------------------
+
+  /// Texte indexable de l'entrée : tous les champs où l'on cherche (titre,
+  /// URL, identifiant, notes, tags, attributs passkey, champs personnalisés),
+  /// concaténés en minuscules.
+  ///
+  /// Mémoïsé (voir [_searchText]) : la recherche appelait auparavant dix
+  /// `toLowerCase()` par entrée **et par frappe**, alors que les champs ne
+  /// changent qu'à l'édition. Coût d'une frappe : plus aucune allocation de
+  /// chaîne tant que le coffre n'est pas modifié.
+  String get searchText =>
+      _searchText[_entry] ??= [
+        title,
+        url,
+        username,
+        notes,
+        tags,
+        passkeyRelyingParty,
+        passkeyUsername,
+        passkeyCredentialId,
+        passkeyUserHandle,
+        ...customFields.values,
+      ].join('\n').toLowerCase();
+
+  // -----------------------------------------------------------------
+  // Accès générique (table [EntryField])
+  // -----------------------------------------------------------------
+
+  /// Lit le champ texte [field] (`''` s'il est absent).
+  ///
+  /// Passe par la même convention « vide == absent » que les getters typés
+  /// (`title`, `cardNumber`…) : c'est ce qui permet à l'app d'énumérer les
+  /// champs ([EntryField.values]) sans en recopier la liste.
+  String readField(EntryField field) => _string(field.key) ?? '';
+
+  /// Écrit le champ texte [field] (valeur vide = suppression du champ).
+  void writeField(EntryField field, String value) =>
+      _setString(field.key, value, protect: field.protected);
+
+  // -----------------------------------------------------------------
   // Helpers internes
   // -----------------------------------------------------------------
 
@@ -340,9 +393,11 @@ class Entry {
       target == null
           ? null
           : protect
-              ? ProtectedValue.fromString(target)
-              : PlainValue(target),
+          ? ProtectedValue.fromString(target)
+          : PlainValue(target),
     );
+    // Le texte de recherche contient ce champ : le mémo est périmé.
+    _searchText[_entry] = null;
   }
 
   @override
@@ -354,6 +409,115 @@ class Entry {
 
   @override
   String toString() => 'Entry{title=$title, url=$url, group=${group?.name}}';
+}
+
+// -------------------------------------------------------------------
+// Table des champs texte
+// -------------------------------------------------------------------
+
+/// Champs texte d'une entrée, dans l'ordre des formulaires.
+///
+/// Table **unique** de la correspondance champ ↔ clé KDBX : [Entry] aliase
+/// chaque champ sur sa clé (getters typés documentés), l'app énumère
+/// [values] pour construire un brouillon d'édition ([Entry.readField] /
+/// [Entry.writeField]) au lieu de recopier la liste des champs dans
+/// `fromEntry`, `applyTo` et les écrans. **Ajouter un champ d'entrée** =
+/// une valeur ici + son getter/setter typé sur [Entry] ; le brouillon, la
+/// copie et les écrans le prennent en compte sans autre modification.
+///
+/// [isFavorite] et les champs personnalisés n'en font pas partie (ce ne sont
+/// pas des champs texte standard) : ils ont leur propre API.
+enum EntryField {
+  title,
+  url,
+  username,
+  password,
+  apiKey,
+  notes,
+  tags,
+  otpAuth,
+  entryType,
+  cardName,
+  cardNumber,
+  cardExpirationDate,
+  cardCVV,
+  cardBank,
+  cardType,
+  cardCompany,
+  fullName,
+  firstName,
+  lastName,
+  jobTitle,
+  job,
+  organization,
+  email,
+  cellPhone,
+  street,
+  city,
+  state,
+  zipCode,
+  country,
+  passportNumber,
+  nationalIdNumber,
+  passkeyRelyingParty,
+  passkeyUsername,
+  passkeyCredentialId,
+  passkeyUserHandle,
+  passkeyPrivateKeyPem;
+
+  /// Clé KDBX du champ (voir le bloc « Clés des champs » plus bas).
+  KdbxKey get key => switch (this) {
+    EntryField.title => KdbxKeyCommon.TITLE,
+    EntryField.url => KdbxKeyCommon.URL,
+    EntryField.username => KdbxKeyCommon.USER_NAME,
+    EntryField.password => KdbxKeyCommon.PASSWORD,
+    EntryField.apiKey => _apiKeyKey,
+    EntryField.notes => _notesKey,
+    EntryField.tags => _tagsKey,
+    EntryField.otpAuth => KdbxKeyCommon.OTP,
+    EntryField.entryType => _entryTypeKey,
+    EntryField.cardName => _cardNameKey,
+    EntryField.cardNumber => _cardNumberKey,
+    EntryField.cardExpirationDate => _cardExpirationDateKey,
+    EntryField.cardCVV => _cardCVVKey,
+    EntryField.cardBank => _cardBankKey,
+    EntryField.cardType => _cardTypeKey,
+    EntryField.cardCompany => _cardCompanyKey,
+    EntryField.fullName => _fullNameKey,
+    EntryField.firstName => _firstNameKey,
+    EntryField.lastName => _lastNameKey,
+    EntryField.jobTitle => _jobTitleKey,
+    EntryField.job => _jobKey,
+    EntryField.organization => _organizationKey,
+    EntryField.email => _emailKey,
+    EntryField.cellPhone => _cellPhoneKey,
+    EntryField.street => _streetKey,
+    EntryField.city => _cityKey,
+    EntryField.state => _stateKey,
+    EntryField.zipCode => _zipCodeKey,
+    EntryField.country => _countryKey,
+    EntryField.passportNumber => _passportNumberKey,
+    EntryField.nationalIdNumber => _nationalIdNumberKey,
+    EntryField.passkeyRelyingParty => _passkeyRelyingPartyKey,
+    EntryField.passkeyUsername => _passkeyUsernameKey,
+    EntryField.passkeyCredentialId => _passkeyCredentialIdKey,
+    EntryField.passkeyUserHandle => _passkeyUserHandleKey,
+    EntryField.passkeyPrivateKeyPem => _passkeyPrivateKeyPemKey,
+  };
+
+  /// `true` pour les champs stockés en [ProtectedValue] (chiffrés au repos
+  /// dans le KDBX4), comme le mot de passe et les attributs de passkey.
+  bool get protected => switch (this) {
+    EntryField.password ||
+    EntryField.apiKey ||
+    // La graine TOTP produit les codes du second facteur : c'est un secret,
+    // au même titre que le mot de passe (KeePassXC protège aussi son `otp`).
+    EntryField.otpAuth ||
+    EntryField.passkeyCredentialId ||
+    EntryField.passkeyUserHandle ||
+    EntryField.passkeyPrivateKeyPem => true,
+    _ => false,
+  };
 }
 
 // -------------------------------------------------------------------
@@ -451,41 +615,10 @@ final KdbxKey _favoriteKey = KdbxKey('Favorite');
 /// valeur (y compris l'absence du champ) vaut « non favorite ».
 const String _favoriteValue = 'true';
 
+/// Clés considérées comme « champs standard » : tout le reste d'une entrée
+/// (`stringEntries`) est un champ personnalisé. Dérivé de [EntryField] pour
+/// qu'un nouveau champ n'ait pas à être ajouté deux fois (oubli silencieux :
+/// il aurait été relu comme champ personnalisé).
 final Set<KdbxKey> _standardKeys = {
-  KdbxKeyCommon.TITLE,
-  KdbxKeyCommon.URL,
-  KdbxKeyCommon.USER_NAME,
-  KdbxKeyCommon.PASSWORD,
-  KdbxKeyCommon.OTP,
-  _apiKeyKey,
-  _notesKey,
-  _tagsKey,
-  _entryTypeKey,
-  _cardNameKey,
-  _cardNumberKey,
-  _cardExpirationDateKey,
-  _cardCVVKey,
-  _cardBankKey,
-  _cardTypeKey,
-  _cardCompanyKey,
-  _fullNameKey,
-  _firstNameKey,
-  _lastNameKey,
-  _jobTitleKey,
-  _jobKey,
-  _organizationKey,
-  _emailKey,
-  _cellPhoneKey,
-  _streetKey,
-  _cityKey,
-  _stateKey,
-  _zipCodeKey,
-  _countryKey,
-  _passportNumberKey,
-  _nationalIdNumberKey,
-  _passkeyRelyingPartyKey,
-  _passkeyUsernameKey,
-  _passkeyCredentialIdKey,
-  _passkeyPrivateKeyPemKey,
-  _passkeyUserHandleKey,
+  for (final field in EntryField.values) field.key,
 };

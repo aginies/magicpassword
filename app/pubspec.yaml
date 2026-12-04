@@ -1,7 +1,7 @@
 name: magicpassword
 description: MagicPassword — gestionnaire de mots de passe Flutter, 100 % PQC, offline-first.
 publish_to: none
-version: 0.8.0
+version: 0.9.6
 
 environment:
   sdk: '>=3.13.0 <4.0.0'
@@ -42,8 +42,8 @@ dev_dependencies:
 
 # Icônes de l'application (toutes plateformes) — `dart run flutter_launcher_icons`.
 # Source : racine du dépôt (design sur fond blanc). La variante « maskable »
-# recentre le design dans la zone sûre (cercle 80 %) pour les icônes
-# adaptatives Android et maskables web, où les bords seraient rognés.
+# recentre le design dans la zone sûre (cercle 80 %) pour les icônes adaptatives
+# Android, où les bords seraient rognés.
 flutter_launcher_icons:
   image_path: ../icon.png
   android: true
@@ -51,11 +51,6 @@ flutter_launcher_icons:
   # zone sûre (sinon le masque circulaire rognerait le haut/bas du design).
   adaptive_icon_background: "#FFFFFF"
   adaptive_icon_foreground: ../icon-maskable.png
-  web:
-    generate: true
-    # Variante maskable pour toutes les icônes web : le design reste entier
-    # même quand le navigateur applique un masque circulaire.
-    image_path: ../icon-maskable.png
   windows:
     generate: true
   macos:

@@ -121,17 +121,29 @@ abstract class AppLocalizations {
   /// **'Nouvelle entrée'**
   String get newEntry;
 
+  /// No description provided for @addFromQr.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ajouter depuis un QR code 2FA'**
+  String get addFromQr;
+
+  /// No description provided for @scanOtpQr.
+  ///
+  /// In fr, this message translates to:
+  /// **'Scanner le QR code 2FA'**
+  String get scanOtpQr;
+
+  /// No description provided for @otpQrInvalid.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ce QR code n\'est pas une URI 2FA (otpauth://) valide.'**
+  String get otpQrInvalid;
+
   /// No description provided for @searchHint.
   ///
   /// In fr, this message translates to:
   /// **'Rechercher…'**
   String get searchHint;
-
-  /// No description provided for @filterAll.
-  ///
-  /// In fr, this message translates to:
-  /// **'Tous'**
-  String get filterAll;
 
   /// No description provided for @filterAllCount.
   ///
@@ -151,23 +163,17 @@ abstract class AppLocalizations {
   /// **'Favoris'**
   String get filterFavorites;
 
-  /// No description provided for @filterWeak.
-  ///
-  /// In fr, this message translates to:
-  /// **'Faibles'**
-  String get filterWeak;
-
-  /// No description provided for @filterReused.
-  ///
-  /// In fr, this message translates to:
-  /// **'Réutilisés'**
-  String get filterReused;
-
   /// No description provided for @filterReusedCount.
   ///
   /// In fr, this message translates to:
   /// **'Réutilisés ({count})'**
   String filterReusedCount(int count);
+
+  /// No description provided for @reusedGroup.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count, plural, =1{Mot de passe partagé par 1 entrée} other{Mot de passe partagé par {count} entrées}}'**
+  String reusedGroup(int count);
 
   /// No description provided for @filterTag.
   ///
@@ -349,6 +355,12 @@ abstract class AppLocalizations {
   /// **'Sombre'**
   String get themeDark;
 
+  /// No description provided for @themeAmoled.
+  ///
+  /// In fr, this message translates to:
+  /// **'Sombre AMOLED'**
+  String get themeAmoled;
+
   /// No description provided for @language.
   ///
   /// In fr, this message translates to:
@@ -378,6 +390,30 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Deutsch'**
   String get languageGerman;
+
+  /// No description provided for @textSize.
+  ///
+  /// In fr, this message translates to:
+  /// **'Taille du texte'**
+  String get textSize;
+
+  /// No description provided for @textSizeHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Agrandit ou réduit tout le texte de l’app, par-dessus le réglage du système.'**
+  String get textSizeHint;
+
+  /// No description provided for @textSizeDecrease.
+  ///
+  /// In fr, this message translates to:
+  /// **'Réduire le texte'**
+  String get textSizeDecrease;
+
+  /// No description provided for @textSizeIncrease.
+  ///
+  /// In fr, this message translates to:
+  /// **'Agrandir le texte'**
+  String get textSizeIncrease;
 
   /// No description provided for @security.
   ///
@@ -673,12 +709,6 @@ abstract class AppLocalizations {
   /// **'Auteur'**
   String get author;
 
-  /// No description provided for @footer.
-  ///
-  /// In fr, this message translates to:
-  /// **'100 % PQC · offline-first · GPL-3.0'**
-  String get footer;
-
   /// No description provided for @typeWeb.
   ///
   /// In fr, this message translates to:
@@ -828,6 +858,18 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Scanner'**
   String get shareScan;
+
+  /// No description provided for @torchToggle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Lampe'**
+  String get torchToggle;
+
+  /// No description provided for @close.
+  ///
+  /// In fr, this message translates to:
+  /// **'Fermer'**
+  String get close;
 
   /// No description provided for @sharePaste.
   ///
@@ -1375,6 +1417,12 @@ abstract class AppLocalizations {
   /// **'Les mots de passe ne correspondent pas'**
   String get passwordMismatch;
 
+  /// No description provided for @masterPasswordTooShort.
+  ///
+  /// In fr, this message translates to:
+  /// **'Au moins 8 caractères'**
+  String get masterPasswordTooShort;
+
   /// No description provided for @createVaultBtn.
   ///
   /// In fr, this message translates to:
@@ -1591,6 +1639,18 @@ abstract class AppLocalizations {
   /// **'Synchronisez votre coffre sur un serveur (chiffré de bout en bout).'**
   String get syncConnectHint;
 
+  /// No description provided for @syncMasterPasswordNote.
+  ///
+  /// In fr, this message translates to:
+  /// **'Deux mots de passe différents : celui du compte serveur (ci-dessus) sert à se connecter, le mot de passe maître sert à déverrouiller le coffre. Après la synchro, le coffre déverrouillé est celui du serveur : c\'est donc son mot de passe maître qui s\'applique, y compris s\'il a été changé depuis un autre appareil. Sans lui, le coffre est irrécupérable — même par le serveur.'**
+  String get syncMasterPasswordNote;
+
+  /// No description provided for @syncMasterPasswordNoteTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Mot de passe maître et serveur'**
+  String get syncMasterPasswordNoteTitle;
+
   /// No description provided for @syncConnected.
   ///
   /// In fr, this message translates to:
@@ -1657,6 +1717,12 @@ abstract class AppLocalizations {
   /// **'Coffre mis à jour depuis le serveur'**
   String get syncPulledNewer;
 
+  /// No description provided for @syncPushedLocal.
+  ///
+  /// In fr, this message translates to:
+  /// **'Changements envoyés au serveur'**
+  String get syncPushedLocal;
+
   /// No description provided for @syncUpToDate.
   ///
   /// In fr, this message translates to:
@@ -1714,7 +1780,7 @@ abstract class AppLocalizations {
   /// No description provided for @syncSessionExpired.
   ///
   /// In fr, this message translates to:
-  /// **'Session expirée — reconnectez-vous depuis les réglages.'**
+  /// **'Session expirée — touchez pour vous reconnecter.'**
   String get syncSessionExpired;
 
   /// No description provided for @syncReconnect.
@@ -1723,11 +1789,77 @@ abstract class AppLocalizations {
   /// **'Se reconnecter'**
   String get syncReconnect;
 
+  /// No description provided for @syncNeedReconnect.
+  ///
+  /// In fr, this message translates to:
+  /// **'reconnexion requise'**
+  String get syncNeedReconnect;
+
   /// No description provided for @syncReconnectHint.
   ///
   /// In fr, this message translates to:
   /// **'La session a expiré. Saisissez votre mot de passe pour vous reconnecter.'**
   String get syncReconnectHint;
+
+  /// No description provided for @syncBiometric.
+  ///
+  /// In fr, this message translates to:
+  /// **'Reconnexion par biométrie'**
+  String get syncBiometric;
+
+  /// No description provided for @syncBiometricHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Renouveler la session par empreinte / Face ID au lieu de ressaisir le mot de passe du compte.'**
+  String get syncBiometricHint;
+
+  /// No description provided for @syncBiometricStore.
+  ///
+  /// In fr, this message translates to:
+  /// **'Mot de passe du compte'**
+  String get syncBiometricStore;
+
+  /// No description provided for @syncBiometricStoreHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Saisi une seule fois : il est enregistré dans le trousseau sécurisé de l\'appareil et relu après une authentification biométrique.'**
+  String get syncBiometricStoreHint;
+
+  /// No description provided for @syncBiometricReconnect.
+  ///
+  /// In fr, this message translates to:
+  /// **'Reconnecter par biométrie'**
+  String get syncBiometricReconnect;
+
+  /// No description provided for @syncBiometricReason.
+  ///
+  /// In fr, this message translates to:
+  /// **'Confirmez votre identité pour vous reconnecter au serveur'**
+  String get syncBiometricReason;
+
+  /// No description provided for @syncBiometricNoPassword.
+  ///
+  /// In fr, this message translates to:
+  /// **'Aucun mot de passe enregistré : saisissez-le une fois pour l\'enregistrer.'**
+  String get syncBiometricNoPassword;
+
+  /// No description provided for @syncBiometricStale.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le mot de passe enregistré a été refusé (il a changé depuis un autre appareil) : saisissez-le à nouveau.'**
+  String get syncBiometricStale;
+
+  /// No description provided for @syncBiometricFailed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Biométrie refusée.'**
+  String get syncBiometricFailed;
+
+  /// No description provided for @syncBiometricStoreFailed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Impossible d\'enregistrer le mot de passe dans le trousseau de l\'appareil.'**
+  String get syncBiometricStoreFailed;
 
   /// No description provided for @syncDeleteAccount.
   ///
@@ -1782,6 +1914,348 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Mot de passe modifié'**
   String get passwordChanged;
+
+  /// No description provided for @vaultErrorMissing.
+  ///
+  /// In fr, this message translates to:
+  /// **'Aucun coffre trouvé.'**
+  String get vaultErrorMissing;
+
+  /// No description provided for @vaultErrorWrongPassword.
+  ///
+  /// In fr, this message translates to:
+  /// **'Mot de passe incorrect.'**
+  String get vaultErrorWrongPassword;
+
+  /// No description provided for @vaultErrorCorrupt.
+  ///
+  /// In fr, this message translates to:
+  /// **'Coffre corrompu.'**
+  String get vaultErrorCorrupt;
+
+  /// No description provided for @vaultErrorCreateFailed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Échec de la création du coffre.'**
+  String get vaultErrorCreateFailed;
+
+  /// No description provided for @vaultErrorOpenFailed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Échec de l’ouverture du coffre.'**
+  String get vaultErrorOpenFailed;
+
+  /// No description provided for @vaultErrorSaveFailed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Échec de la sauvegarde du coffre.'**
+  String get vaultErrorSaveFailed;
+
+  /// No description provided for @vaultErrorChangePasswordFailed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Échec du changement de mot de passe.'**
+  String get vaultErrorChangePasswordFailed;
+
+  /// No description provided for @vaultErrorWithDetail.
+  ///
+  /// In fr, this message translates to:
+  /// **'{message} ({detail})'**
+  String vaultErrorWithDetail(String message, String detail);
+
+  /// No description provided for @groupsTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Groupes de partage'**
+  String get groupsTitle;
+
+  /// No description provided for @groupsTab.
+  ///
+  /// In fr, this message translates to:
+  /// **'Groupes'**
+  String get groupsTab;
+
+  /// No description provided for @groupsHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Un groupe est un coffre KDBX partagé : la clé arrive par QR et ne transite jamais par le serveur.'**
+  String get groupsHint;
+
+  /// No description provided for @groupsEmpty.
+  ///
+  /// In fr, this message translates to:
+  /// **'Aucun groupe pour l\'instant.'**
+  String get groupsEmpty;
+
+  /// No description provided for @groupCreate.
+  ///
+  /// In fr, this message translates to:
+  /// **'Créer un groupe'**
+  String get groupCreate;
+
+  /// No description provided for @groupCreateHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le groupe est créé sur le serveur de sync ; vous en êtes propriétaire.'**
+  String get groupCreateHint;
+
+  /// No description provided for @groupNameLabel.
+  ///
+  /// In fr, this message translates to:
+  /// **'Nom du groupe'**
+  String get groupNameLabel;
+
+  /// No description provided for @groupJoin.
+  ///
+  /// In fr, this message translates to:
+  /// **'Rejoindre un groupe'**
+  String get groupJoin;
+
+  /// No description provided for @groupJoinHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Scannez le QR du propriétaire, ou collez le code de partage.'**
+  String get groupJoinHint;
+
+  /// No description provided for @groupJoinHintPaste.
+  ///
+  /// In fr, this message translates to:
+  /// **'Collez le code de partage fourni par le propriétaire du groupe.'**
+  String get groupJoinHintPaste;
+
+  /// No description provided for @groupScanQr.
+  ///
+  /// In fr, this message translates to:
+  /// **'Scanner un QR code'**
+  String get groupScanQr;
+
+  /// No description provided for @groupScanHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Visez le QR code affiché sur le téléphone du propriétaire.'**
+  String get groupScanHint;
+
+  /// No description provided for @groupCodeLabel.
+  ///
+  /// In fr, this message translates to:
+  /// **'Code de partage'**
+  String get groupCodeLabel;
+
+  /// No description provided for @groupCodeInvalid.
+  ///
+  /// In fr, this message translates to:
+  /// **'Code illisible.'**
+  String get groupCodeInvalid;
+
+  /// No description provided for @groupJoinAction.
+  ///
+  /// In fr, this message translates to:
+  /// **'Rejoindre'**
+  String get groupJoinAction;
+
+  /// No description provided for @groupLeave.
+  ///
+  /// In fr, this message translates to:
+  /// **'Quitter le groupe'**
+  String get groupLeave;
+
+  /// No description provided for @groupLeaveConfirm.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le groupe reste pour les autres membres ; votre copie locale de la clé sera oubliée.'**
+  String get groupLeaveConfirm;
+
+  /// No description provided for @groupMembers.
+  ///
+  /// In fr, this message translates to:
+  /// **'Membres'**
+  String get groupMembers;
+
+  /// No description provided for @groupRoleOwner.
+  ///
+  /// In fr, this message translates to:
+  /// **'propriétaire'**
+  String get groupRoleOwner;
+
+  /// No description provided for @groupRoleMember.
+  ///
+  /// In fr, this message translates to:
+  /// **'membre'**
+  String get groupRoleMember;
+
+  /// No description provided for @groupAddMember.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ajouter un membre'**
+  String get groupAddMember;
+
+  /// No description provided for @groupAddMemberHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le compte doit déjà exister sur le serveur de sync.'**
+  String get groupAddMemberHint;
+
+  /// No description provided for @groupEmailLabel.
+  ///
+  /// In fr, this message translates to:
+  /// **'Adresse e-mail'**
+  String get groupEmailLabel;
+
+  /// No description provided for @groupRevoke.
+  ///
+  /// In fr, this message translates to:
+  /// **'Révoquer'**
+  String get groupRevoke;
+
+  /// No description provided for @groupRevokeConfirm.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le membre est retiré et la clé tourne : les autres membres devront scanner le nouveau QR.'**
+  String get groupRevokeConfirm;
+
+  /// No description provided for @groupShareQr.
+  ///
+  /// In fr, this message translates to:
+  /// **'QR de partage'**
+  String get groupShareQr;
+
+  /// No description provided for @groupShareQrHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'À transmettre aux membres — jamais au serveur.'**
+  String get groupShareQrHint;
+
+  /// No description provided for @qrEnlarge.
+  ///
+  /// In fr, this message translates to:
+  /// **'Agrandir'**
+  String get qrEnlarge;
+
+  /// No description provided for @groupNoKey.
+  ///
+  /// In fr, this message translates to:
+  /// **'Aucune clé pour ce groupe : scannez le QR du propriétaire.'**
+  String get groupNoKey;
+
+  /// No description provided for @groupEntriesEmpty.
+  ///
+  /// In fr, this message translates to:
+  /// **'Aucune entrée dans ce groupe.'**
+  String get groupEntriesEmpty;
+
+  /// No description provided for @groupUnshare.
+  ///
+  /// In fr, this message translates to:
+  /// **'Retirer du groupe'**
+  String get groupUnshare;
+
+  /// No description provided for @groupUnshareMsg.
+  ///
+  /// In fr, this message translates to:
+  /// **'« {title} » est retirée du groupe pour tous les membres. Votre entrée personnelle n\'est pas touchée.'**
+  String groupUnshareMsg(String title);
+
+  /// No description provided for @groupUnshared.
+  ///
+  /// In fr, this message translates to:
+  /// **'Retirée du groupe.'**
+  String get groupUnshared;
+
+  /// No description provided for @groupKeyRotated.
+  ///
+  /// In fr, this message translates to:
+  /// **'La clé du groupe a changé (un membre a été révoqué) : scannez le nouveau QR.'**
+  String get groupKeyRotated;
+
+  /// No description provided for @groupErrNotConnected.
+  ///
+  /// In fr, this message translates to:
+  /// **'Connectez le serveur de sync (Réglages → Sync) pour utiliser les groupes.'**
+  String get groupErrNotConnected;
+
+  /// No description provided for @groupErrNotMember.
+  ///
+  /// In fr, this message translates to:
+  /// **'Votre compte n\'est pas encore membre : le propriétaire doit d\'abord l\'ajouter.'**
+  String get groupErrNotMember;
+
+  /// No description provided for @groupErrNetwork.
+  ///
+  /// In fr, this message translates to:
+  /// **'Serveur injoignable.'**
+  String get groupErrNetwork;
+
+  /// No description provided for @groupErrServer.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le serveur a refusé l\'opération.'**
+  String get groupErrServer;
+
+  /// No description provided for @groupErrWrongKey.
+  ///
+  /// In fr, this message translates to:
+  /// **'La clé ne déchiffre pas ce groupe : scannez à nouveau le QR.'**
+  String get groupErrWrongKey;
+
+  /// No description provided for @groupConflictReloaded.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le groupe a été modifié ailleurs : la version la plus récente a été chargée.'**
+  String get groupConflictReloaded;
+
+  /// No description provided for @groupNoGroupsForShare.
+  ///
+  /// In fr, this message translates to:
+  /// **'Créez ou rejoignez d\'abord un groupe.'**
+  String get groupNoGroupsForShare;
+
+  /// No description provided for @shareInGroup.
+  ///
+  /// In fr, this message translates to:
+  /// **'Partager dans un groupe…'**
+  String get shareInGroup;
+
+  /// No description provided for @shareInGroupTotpWarning.
+  ///
+  /// In fr, this message translates to:
+  /// **'Cette entrée contient un code TOTP : il sera copié tel quel dans le groupe.'**
+  String get shareInGroupTotpWarning;
+
+  /// No description provided for @groupSharedIn.
+  ///
+  /// In fr, this message translates to:
+  /// **'Partagé dans « {name} ».'**
+  String groupSharedIn(String name);
+
+  /// No description provided for @groupErrNoBlob.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le coffre du groupe n\'a pas encore été créé (création interrompue).'**
+  String get groupErrNoBlob;
+
+  /// No description provided for @retry.
+  ///
+  /// In fr, this message translates to:
+  /// **'Réessayer'**
+  String get retry;
+
+  /// No description provided for @groupJoined.
+  ///
+  /// In fr, this message translates to:
+  /// **'Groupe rejoint.'**
+  String get groupJoined;
+
+  /// No description provided for @groupCreated.
+  ///
+  /// In fr, this message translates to:
+  /// **'Groupe « {name} » créé — affichez son QR pour inviter des membres.'**
+  String groupCreated(String name);
+
+  /// No description provided for @groupMemberAdded.
+  ///
+  /// In fr, this message translates to:
+  /// **'Membre ajouté.'**
+  String get groupMemberAdded;
 }
 
 class _AppLocalizationsDelegate

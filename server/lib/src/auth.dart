@@ -5,7 +5,8 @@ import 'dart:typed_data';
 import 'package:pointycastle/key_derivators/api.dart';
 import 'package:pointycastle/key_derivators/argon2.dart';
 
-/// Hachage de mot de passe de compte (Argon2d salé) + jetons de session.
+/// Hachage de mot de passe de compte (Argon2**id** salé, RFC 9106) + jetons
+/// de session.
 ///
 /// Le mot de passe de compte sert à accéder au coffre chiffré stocké sur le
 /// serveur. Le mot de passe **maître** du coffre n'est JAMAIS envoyé au
@@ -19,7 +20,9 @@ class Auth {
   static const int _hashLength = 32;
   static const int _saltLength = 16;
 
-  /// Paramètres Argon2d (mémoire 64 MiB, 3 itérations, 1 lane).
+  /// Paramètres Argon2 (64 MiB, 3 itérations, 1 lane), identiques pour les
+  /// deux variantes : `id` pour les nouveaux hashs, `d` en repli de
+  /// vérification pour les comptes antérieurs.
   ///
   /// Suffisants pour résister à une attaque offline sur les hachés volés,
   /// sans ralentir excessivement la connexion.
@@ -30,10 +33,11 @@ class Auth {
   /// Génère un sel aléatoire de [_saltLength] octets.
   Uint8List randomSalt() => _bytes(_saltLength);
 
-  /// Hache [password] avec Argon2d + [salt] (32 octets de sortie).
-  Uint8List hashPassword(String password, Uint8List salt) {
+  /// Hache [password] avec Argon2id + [salt] (32 octets de sortie, RFC 9106).
+  Uint8List hashPassword(String password, Uint8List salt,
+      {int type = Argon2Parameters.ARGON2_id}) {
     final params = Argon2Parameters(
-      Argon2Parameters.ARGON2_d,
+      type,
       salt,
       desiredKeyLength: _hashLength,
       iterations: _iterations,
@@ -46,9 +50,28 @@ class Auth {
   }
 
   /// Vérifie [password] contre [expectedHash] (comparaison constante en temps).
+  /// Tente d'abord Argon2id (défaut actuel), avec repli transparent sur
+  /// Argon2d pour la rétrocompatibilité des comptes créés antérieurement.
   bool verifyPassword(String password, Uint8List salt, Uint8List expectedHash) {
-    final actual = hashPassword(password, salt);
-    return _constantTimeEquals(actual, expectedHash);
+    final (valid, _) =
+        verifyPasswordWithUpgradeCheck(password, salt, expectedHash);
+    return valid;
+  }
+
+  /// Vérifie [password] et indique si le hash stocké provient de l'ancienne
+  /// variante Argon2d et doit être migré vers Argon2id.
+  (bool isValid, bool needsUpgrade) verifyPasswordWithUpgradeCheck(
+    String password,
+    Uint8List salt,
+    Uint8List expectedHash,
+  ) {
+    final actualId =
+        hashPassword(password, salt, type: Argon2Parameters.ARGON2_id);
+    if (_constantTimeEquals(actualId, expectedHash)) return (true, false);
+    final actualD =
+        hashPassword(password, salt, type: Argon2Parameters.ARGON2_d);
+    if (_constantTimeEquals(actualD, expectedHash)) return (true, true);
+    return (false, false);
   }
 
   /// Compare le jeton d'inscription fourni à l'attendu (comparaison

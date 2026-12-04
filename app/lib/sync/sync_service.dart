@@ -1,12 +1,14 @@
 import 'dart:async';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../storage/vault_storage.dart';
+import 'group_client.dart';
 import 'sync_client.dart';
+import 'sync_credentials.dart';
 
 /// Orchestration de la synchronisation (offline-first, « la plus récente
 /// gagne »).
@@ -33,14 +35,40 @@ import 'sync_client.dart';
 /// ⚠️ Le jeton de session est stocké en clair dans SharedPreferences pour la
 /// simplicité du MVP. En production, le passer dans `flutter_secure_storage`
 /// (le mot de passe maître n'est JAMAIS stocké : E2E).
+///
+/// Seule exception au « aucun mot de passe stocké » : le mot de passe du
+/// **compte de sync** (qui ne déchiffre rien, il ne sert qu'à obtenir un jeton)
+/// est mémorisé dans le keystore de la plateforme quand l'utilisateur active la
+/// reconnexion par biométrie — voir [SyncCredentials] et
+/// [reconnectWithStoredPassword].
+/// Résultat d'un « Synchroniser » manuel ([SyncService.syncNow]).
+enum SyncNowResult {
+  /// Le serveur était plus récent : le local a été remplacé (pull).
+  pulled,
+
+  /// Le local a été poussé au serveur (le serveur n'avait rien de plus
+  /// récent) : les changements locaux sont désormais sur le serveur.
+  pushed,
+
+  /// Les deux côtés étaient déjà à jour (ou erreur — voir [SyncService.error]).
+  upToDate,
+}
+
 class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   SyncService({
     required this._vaultPath,
     required this._prefs,
     SyncClient Function(String serverUrl)? clientFactory,
-  }) : _clientFactory = clientFactory ?? _defaultClientFactory;
+    SyncCredentials? credentials,
+    GroupClient Function(String serverUrl, String token)? groupClientFactory,
+  }) : _clientFactory = clientFactory ?? _defaultClientFactory,
+       _credentials = credentials ?? SyncCredentials(),
+       _groupClientFactory = groupClientFactory ?? _defaultGroupClientFactory;
 
   static SyncClient _defaultClientFactory(String url) => SyncClient(url);
+
+  static GroupClient _defaultGroupClientFactory(String url, String token) =>
+      GroupClient(url, token: token);
 
   /// Intervalles proposés pour la synchro automatique (minutes) : 1, 2, 5, 10.
   static const List<int> autoSyncIntervalOptions = [1, 2, 5, 10];
@@ -61,10 +89,16 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   // sync quand il faut saisir le mot de passe maître).
   static const _kAutoSync = 'sync.autoSync';
   static const _kAutoSyncInterval = 'sync.autoSyncInterval';
+  // Reconnexion par biométrie : le mot de passe du compte est mémorisé dans le
+  // keystore (voir [SyncCredentials]) et relu après une authentification
+  // biométrique. Désactivé par défaut (rien n'est stocké sans accord).
+  static const _kBiometricReconnect = 'sync.biometricReconnect';
 
   final String _vaultPath;
   final SharedPreferences _prefs;
   final SyncClient Function(String serverUrl) _clientFactory;
+  final SyncCredentials _credentials;
+  final GroupClient Function(String serverUrl, String token) _groupClientFactory;
 
   /// Callback appelé quand un pull a **remplacé le fichier local** par une
   /// version serveur plus récente. L'app s'en sert pour recharger le coffre
@@ -85,6 +119,14 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   /// au premier plan (après le pull), puis effacé dès qu'un push aboutit ou
   /// qu'un pull remplace le local.
   bool _pushPending = false;
+
+  /// Dernier checksum **connu côté serveur** (pull ou push réussi).
+  ///
+  /// Deux économies : le tick de synchro s'arrête sur `GET /api/vault/meta`
+  /// quand le serveur n'est pas plus récent, et une sauvegarde dont le blob est
+  /// identique à celui déjà stocké (favori re-basculé, pull qui vient de
+  /// remplacer le local) ne repart pas sur le réseau.
+  String? _lastPushedChecksum;
 
   // --- synchro automatique -------------------------------------------------
 
@@ -123,6 +165,16 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   /// : l'app garde la config (serveur + email) mais doit se reconnecter.
   bool get isAuthenticated => _token != null;
   bool get isBusy => _busy;
+
+  /// Client des **groupes de partage** pour la session courante : même serveur,
+  /// même jeton que la sync du coffre. `null` si l'app n'est pas connectée
+  /// (les groupes en ont besoin : le blob du groupe vit sur le serveur).
+  GroupClient? openGroupClient() {
+    final url = serverUrl;
+    final token = _token;
+    if (url == null || url.isEmpty || token == null) return null;
+    return _groupClientFactory(url, token);
+  }
 
   /// Opération de sync **bloquante** en cours (pull, connexion, suppression
   /// de compte) : l'app affiche un voile modal et refuse les modifications
@@ -190,7 +242,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     try {
       final pulled = await pullIfNeeded(blocking: false);
       if (!pulled && _error == null) {
-        await pushLocalVault();
+        await _pushLocalVault();
       }
     } catch (_) {
       // Le sync automatique ne doit jamais faire planter l'app.
@@ -231,7 +283,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> _pullThenRetryPush() async {
     final pulled = await pullIfNeeded(blocking: false);
     if (!pulled && _pushPending && isAuthenticated && !_busy) {
-      await pushLocalVault();
+      await _pushLocalVault();
     }
   }
 
@@ -301,6 +353,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
       await _prefs.setString(_kServerUrl, serverUrl);
       await _prefs.setString(_kEmail, email);
       await _prefs.setString(_kToken, token);
+      await _rememberPassword(password);
       _error = null;
       _serverNewer = false;
       notifyListeners();
@@ -319,7 +372,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     // Si le serveur n'a rien de plus récent, pousser le coffre local : sans
     // ça, un serveur neuf resterait vide jusqu'à la première modification.
     final pulled = await pullIfNeeded();
-    if (!pulled) await pushLocalVault();
+    if (!pulled) await _pushLocalVault();
     // Session active : (re)démarre la minuterie de la synchro automatique
     // (ne « court » que si le coffre est déverrouillé, cf. [_syncAutoSyncTimer]).
     _syncAutoSyncTimer();
@@ -328,19 +381,26 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   /// Se reconnecte (login) avec le serveur + email déjà configurés, en
   /// fournissant le mot de passe. Utilisé quand la session a expiré (l'app
   /// garde la config mais a perdu le jeton).
+  ///
+  /// **Sans voile modal** ([blocking]) : la reconnexion est toujours pilotée
+  /// par un dialogue (barre supérieure ou réglages) qui affiche déjà son
+  /// propre indicateur et bloque les interactions. Superposer le voile plein
+  /// écran ne donnait aucun retour de plus et, en thème AMOLED, assombrissait
+  /// toute l'app derrière le scrim du dialogue jusqu'à un écran noir.
   Future<void> reconnect(String password) async {
     final url = serverUrl;
     final email = this.email;
     if (url == null || url.isEmpty || email == null || email.isEmpty) {
       throw SyncException('sync non configuré');
     }
-    _setBusy(true, blocking: true);
+    _setBusy(true);
     try {
       final client = _clientFactory(url);
       final token = await client.login(email, password);
       _client = client;
       _token = token;
       await _prefs.setString(_kToken, token);
+      await _rememberPassword(password);
       _error = null;
       _serverNewer = false;
       notifyListeners();
@@ -353,9 +413,94 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     }
     // Reconnexion réussie : récupérer le coffre serveur plus récent, ou
     // pousser le coffre local si le serveur n'en a pas de plus récent.
-    final pulled = await pullIfNeeded();
-    if (!pulled) await pushLocalVault();
+    // Non bloquant, pour la même raison que le login (le dialogue porte le
+    // retour visuel).
+    final pulled = await pullIfNeeded(blocking: false);
+    if (!pulled) await _pushLocalVault();
     _syncAutoSyncTimer();
+  }
+
+  // --- reconnexion par biométrie -----------------------------------------
+
+  /// Reconnexion par biométrie activée (réglage persisté).
+  ///
+  /// Ne gouverne que la **mémorisation** du mot de passe du compte : la
+  /// lecture est toujours conditionnée par une authentification biométrique
+  /// côté UI, jamais par un simple appel. Désactivé par défaut.
+  bool get biometricReconnect => _prefs.getBool(_kBiometricReconnect) ?? false;
+
+  set biometricReconnect(bool value) {
+    if (biometricReconnect == value) return;
+    _prefs.setBool(_kBiometricReconnect, value);
+    notifyListeners();
+  }
+
+  /// Un mot de passe est-il mémorisé pour le compte courant ?
+  ///
+  /// Faux si la sync n'est pas configurée, si rien n'a été enregistré, ou si
+  /// l'entrée concerne un autre serveur / e-mail.
+  Future<bool> get hasStoredPassword async {
+    final url = serverUrl;
+    final mail = email;
+    if (url == null || url.isEmpty || mail == null || mail.isEmpty) {
+      return false;
+    }
+    return await _credentials.read(serverUrl: url, email: mail) != null;
+  }
+
+  /// Mémorise [password] pour le compte courant (action de réglage explicite :
+  /// l'utilisateur vient de le saisir pour la biométrie).
+  Future<void> rememberPassword(String password) async {
+    final url = serverUrl;
+    final mail = email;
+    if (url == null || url.isEmpty || mail == null || mail.isEmpty) {
+      throw SyncException('sync non configuré');
+    }
+    await _credentials.save(serverUrl: url, email: mail, password: password);
+  }
+
+  /// Oublie le mot de passe mémorisé (biométrie désactivée, déconnexion).
+  Future<void> forgetStoredPassword() => _credentials.clear();
+
+  /// Se reconnecte avec le mot de passe mémorisé, **déjà** débloqué par une
+  /// authentification biométrique côté UI.
+  ///
+  /// Renvoie `false` si aucun mot de passe n'est mémorisé pour ce compte (à
+  /// l'appelant de demander la saisie). Laisse remonter [SyncException] en cas
+  /// d'échec ; si le serveur refuse le mot de passe mémorisé (401 : il a changé
+  /// depuis un autre appareil), le secret est oublié avant de relancer — sinon
+  /// la même empreinte redonnerait la même erreur indéfiniment.
+  Future<bool> reconnectWithStoredPassword() async {
+    final url = serverUrl;
+    final mail = email;
+    if (url == null || url.isEmpty || mail == null || mail.isEmpty) {
+      return false;
+    }
+    final stored = await _credentials.read(serverUrl: url, email: mail);
+    if (stored == null) return false;
+    try {
+      await reconnect(stored);
+    } on SyncAuthException {
+      await _credentials.clear();
+      rethrow;
+    }
+    return true;
+  }
+
+  /// Mémorise [password] si la reconnexion biométrique est activée, l'oublie
+  /// sinon. Best effort : un keystore indisponible ne doit pas faire échouer une
+  /// connexion ou un changement de mot de passe déjà accepté par le serveur.
+  Future<void> _rememberPassword(String password) async {
+    try {
+      if (!biometricReconnect) {
+        await _credentials.clear();
+        return;
+      }
+      await rememberPassword(password);
+    } catch (_) {
+      // Ignoré (y compris les `Error` du plugin : binding absent en test) : la
+      // biométrie ne proposera simplement pas de reconnexion.
+    }
   }
 
   /// Change le mot de passe du compte sur le serveur. Exige le mot de passe
@@ -373,6 +518,10 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     _setBusy(true, blocking: true);
     try {
       await client.changePassword(token, currentPassword, newPassword);
+      // Le mot de passe mémorisé pour la biométrie vient d'être remplacé :
+      // sans cette mise à jour, la prochaine reconnexion par empreinte
+      // échouerait (mot de passe périmé) et le secret serait effacé.
+      await _rememberPassword(newPassword);
       _error = null;
       notifyListeners();
     } on SyncException catch (e) {
@@ -390,6 +539,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> _clearSession() async {
     _client = null;
     _token = null;
+    _lastPushedChecksum = null;
     _stopAutoSyncTimer();
     await _prefs.remove(_kToken);
   }
@@ -399,8 +549,24 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   /// La dernière adresse/email ([lastUrl]/[lastEmail]) est **conservée** :
   /// l'app se souvient du serveur et de l'email, et la prochaine connexion ne
   /// demande que le mot de passe.
+  ///
+  /// La session est d'abord révoquée côté serveur (`DELETE /api/session`) :
+  /// sans cet appel, un jeton copié (sauvegarde de l'appareil, autre profil)
+  /// resterait valable jusqu'à son expiration, 24 h. Un échec réseau n'empêche
+  /// pas la déconnexion locale — rester connecté parce que le serveur ne
+  /// répond pas serait pire que de laisser une session expirer.
   Future<void> disconnect() async {
+    final client = _client;
+    final token = _token;
+    if (client != null && token != null) {
+      try {
+        await client.logout(token);
+      } on SyncException {
+        // Hors ligne, 5xx, jeton déjà expiré : on continue.
+      }
+    }
     await _clearSession();
+    await _credentials.clear();
     await _prefs.remove(_kServerUrl);
     await _prefs.remove(_kEmail);
     await _prefs.remove(_kVersion);
@@ -409,6 +575,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     _error = null;
     _serverNewer = false;
     _pushPending = false;
+    _lastPushedChecksum = null;
     notifyListeners();
   }
 
@@ -417,7 +584,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   /// session courante.
   Future<bool> checkUrlReachable(String url) async {
     final trimmed = url.trim();
-    if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
+    if (!isAllowedServerUrl(trimmed)) {
       return false;
     }
     final client = _clientFactory(trimmed);
@@ -488,31 +655,51 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     if (client == null || token == null) return false;
     _setBusy(true, blocking: blocking);
     try {
-      final remote = await client.pull(token);
-      if (remote == null) {
+      // 1) État du coffre serveur **sans le blob**. La très grande majorité des
+      //    ticks s'arrêtent ici : quelques dizaines d'octets au lieu de
+      //    l'enveloppe entière (≈100 Ko toutes les 2 min avec l'intervalle par
+      //    défaut, pour un coffre qui n'a pas bougé).
+      final meta = await client.pullMeta(token);
+      if (meta == null) {
         _error = null;
+        _lastPushedChecksum = null; // le serveur n'a rien
         notifyListeners();
         return false; // pas de coffre côté serveur
       }
-      if (remote.timestamp > timestamp) {
-        await _writeLocal(remote.blob);
-        await _prefs.setInt(_kVersion, remote.version);
-        await _prefs.setInt(_kTimestamp, remote.timestamp);
-        await _prefs.setInt(_kLastSyncAt, DateTime.now().millisecondsSinceEpoch);
-        _serverNewer = false;
-        // Le local vient d'être remplacé par le serveur : un push en attente
-        // n'a plus lieu d'être (la version serveur gagne, « la plus récente
-        // gagne »).
-        _pushPending = false;
-        // Le fichier local vient d'être remplacé : l'app doit recharger le
-        // coffre s'il est déverrouillé (sinon l'UI reste sur les vieilles
-        // données et le prochain save écraserait le pull).
-        await onLocalReplaced?.call();
+      _lastPushedChecksum = meta.checksum;
+      if (meta.timestamp <= timestamp) {
+        _error = null;
         notifyListeners();
-        return true;
+        return false; // le serveur n'est pas plus récent : rien à tirer
       }
-      _error = null;
-      return false;
+
+      // 2) Le serveur est plus récent : on télécharge l'enveloppe et on
+      //    remplace le fichier local.
+      final remote = await client.pull(token);
+      if (remote == null) {
+        _error = null;
+        _lastPushedChecksum = null;
+        notifyListeners();
+        return false;
+      }
+      await _writeLocal(remote.blob);
+      await _prefs.setInt(_kVersion, remote.version);
+      await _prefs.setInt(_kTimestamp, remote.timestamp);
+      await _prefs.setInt(_kLastSyncAt, DateTime.now().millisecondsSinceEpoch);
+      _serverNewer = false;
+      // Le local vient d'être remplacé par le serveur : un push en attente
+      // n'a plus lieu d'être (la version serveur gagne, « la plus récente
+      // gagne »).
+      _pushPending = false;
+      // Le fichier local est désormais identique au blob serveur : inutile de
+      // le repousser à la prochaine sauvegarde s'il n'a pas changé.
+      _lastPushedChecksum = remote.checksum;
+      // Le fichier local vient d'être remplacé : l'app doit recharger le
+      // coffre s'il est déverrouillé (sinon l'UI reste sur les vieilles
+      // données et le prochain save écraserait le pull).
+      await onLocalReplaced?.call();
+      notifyListeners();
+      return true;
     } on SyncAuthException catch (e) {
       // Jeton expiré/invalidé : on perd la session (jeton) mais on GARDE la
       // config (serveur + email). L'app se souvient du serveur et demande de
@@ -538,10 +725,10 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   /// resterait vide (`PULL … 404 no vault`) et les autres appareils n'auraient
   /// rien à synchroniser. Appelé à la connexion/reconnexion, et au démarrage
   /// (soigne les sessions établies avant la 0.3.1 et les éditions hors-ligne).
-  Future<void> pushLocalVault() async {
-    final file = File(_vaultPath);
-    if (!file.existsSync()) return;
-    await pushAfterSave(Uint8List.fromList(file.readAsBytesSync()));
+  /// Renvoie `true` si un push a réellement eu lieu.
+  Future<bool> _pushLocalVault() async {
+    if (!vaultStorage.exists(_vaultPath)) return false;
+    return pushAfterSave(vaultStorage.readBytes(_vaultPath));
   }
 
   /// Après une sauvegarde locale : pousse le blob [blob] **immédiatement** (le
@@ -549,13 +736,24 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   /// (serveur plus récent), ne surcharge pas le local et signale
   /// [serverHasNewer]. En cas d'échec réseau/session, marque [pushPending] :
   /// le push sera rejoué au prochain tick / retour au premier plan.
-  Future<void> pushAfterSave(Uint8List blob) async {
+  /// Renvoie `true` si un push a réellement été envoyé et accepté ; `false`
+  /// si rien n'a été poussé (déjà à jour, conflit, ou erreur — voir [error]).
+  Future<bool> pushAfterSave(Uint8List blob) async {
     final client = _client;
     final token = _token;
-    if (client == null || token == null) return;
+    if (client == null || token == null) return false;
     _setBusy(true);
     try {
       final checksum = sha256.convert(blob).toString();
+      // Le serveur détient déjà exactement ce blob : rien à envoyer (et rien à
+      // réessayer). Cas courant : un pull vient de remplacer le local, ou
+      // l'utilisateur re-bascule un favori qu'il venait de basculer.
+      if (checksum == _lastPushedChecksum) {
+        _pushPending = false;
+        _error = null;
+        notifyListeners();
+        return false;
+      }
       final meta = VaultMeta(
         blob: blob,
         version: version + 1,
@@ -569,15 +767,21 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
         await _prefs.setInt(_kLastSyncAt, DateTime.now().millisecondsSinceEpoch);
         _serverNewer = false;
         _pushPending = false;
+        _lastPushedChecksum = result.checksum;
         _error = null;
+        notifyListeners();
+        return true;
       } on SyncConflictException {
         // Le serveur a une version plus récente : on ne surcharge pas le local.
         // La résolution est un pull (qui effacera pushPending en remplaçant le
-        // local) — pas un rejeu du push.
+        // local) — pas un rejeu du push. Le contenu serveur est inconnu : on
+        // oublie le dernier checksum pour ne pas sauter un push utile.
         _serverNewer = true;
         _pushPending = false;
+        _lastPushedChecksum = null;
+        notifyListeners();
+        return false;
       }
-      notifyListeners();
     } on SyncAuthException catch (e) {
       // Jeton expiré : même traitement que le pull — session perdue, config
       // conservée. Le push reste en attente : la reconnexion poussera le local.
@@ -585,59 +789,44 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
       _pushPending = true;
       _error = e.message;
       notifyListeners();
+      return false;
     } on SyncException catch (e) {
       // Réseau/timeout : la modification n'est pas sur le serveur → à rejouer.
       _pushPending = true;
       _error = e.message;
       notifyListeners();
+      return false;
     } finally {
       _setBusy(false);
     }
+  }
+
+  /// « Synchroniser » manuel (bouton de la topbar et des réglages) : pull
+  /// d'un coffre serveur plus récent, puis push du local si le serveur n'a
+  /// rien de plus récent. Contrairement à [pullNow], cela propage aussi les
+  /// changements locaux non encore poussés (push de sauvegarde resté en
+  /// attente après un échec réseau) : le bouton met les deux côtés à jour,
+  /// pas seulement le local. En cas d'erreur, renvoie [SyncNowResult.upToDate]
+  /// (l'erreur reste dans [error]).
+  Future<SyncNowResult> syncNow() async {
+    if (!isAuthenticated) return SyncNowResult.upToDate;
+    final pulled = await pullIfNeeded();
+    if (pulled) return SyncNowResult.pulled;
+    if (_error != null) return SyncNowResult.upToDate;
+    return (await _pushLocalVault())
+        ? SyncNowResult.pushed
+        : SyncNowResult.upToDate;
   }
 
   /// Force un pull (bouton « Synchroniser »). Renvoie `true` si le local a été
   /// remplacé par une version serveur plus récente.
-  Future<bool> pullNow() async {
-    final client = _client;
-    final token = _token;
-    if (client == null || token == null) return false;
-    _setBusy(true, blocking: true);
-    try {
-      final remote = await client.pull(token);
-      if (remote == null) return false;
-      if (remote.timestamp > timestamp) {
-        await _writeLocal(remote.blob);
-        await _prefs.setInt(_kVersion, remote.version);
-        await _prefs.setInt(_kTimestamp, remote.timestamp);
-        await _prefs.setInt(_kLastSyncAt, DateTime.now().millisecondsSinceEpoch);
-        _serverNewer = false;
-        _pushPending = false;
-        _error = null;
-        // Voir pullIfNeeded : recharge le coffre déverrouillé côté app.
-        await onLocalReplaced?.call();
-        notifyListeners();
-        return true;
-      }
-      _error = null;
-      notifyListeners();
-      return false;
-    } on SyncAuthException catch (e) {
-      await _clearSession();
-      _error = e.message;
-      _serverNewer = false;
-      notifyListeners();
-      return false;
-    } on SyncException catch (e) {
-      _error = e.message;
-      notifyListeners();
-      return false;
-    } finally {
-      _setBusy(false);
-    }
-  }
+  ///
+  /// Même chemin que [pullIfNeeded] (voile modal compris) : l'état du serveur
+  /// est interrogé d'abord, le blob n'est téléchargé que s'il est plus récent.
+  Future<bool> pullNow() => pullIfNeeded();
 
   Future<void> _writeLocal(Uint8List blob) async {
-    await File(_vaultPath).writeAsBytes(blob, flush: true);
+    await vaultStorage.writeBytes(_vaultPath, blob);
   }
 
   void _setBusy(bool busy, {bool blocking = false}) {

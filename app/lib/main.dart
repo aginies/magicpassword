@@ -1,10 +1,10 @@
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:magicpassword_core/magicpassword_core.dart' show StrengthMeter;
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app.dart';
+import 'state/group_controller.dart';
 import 'state/settings.dart';
 import 'state/vault_controller.dart';
 import 'sync/sync_service.dart';
@@ -12,7 +12,9 @@ import 'sync/sync_service.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Chemin du coffre (répertoire documents de l'app).
+  // Chemin du coffre : dossier de données de l'app (`~/.local/share/
+  // magicpassword` sous Linux), avec migration d'un coffre resté dans
+  // Documents.
   await VaultController.initVaultPath();
 
   // Pré-construit les dictionnaires zxcvbn (~30 ms, une fois) pour que le
@@ -28,32 +30,29 @@ Future<void> main() async {
   // Service de sync : opère sur le blob chiffré (E2E), avant le
   // déverrouillage. Après chaque sauvegarde locale, pousse le blob.
   final sync = SyncService(vaultPath: vault.vaultPath, prefs: prefs);
+
+  // Contrôleur des groupes de partage : un groupe est un coffre KDBX partagé
+  // (même protocole que la sync du coffre) ; la clé du groupe arrive par QR et
+  // reste dans le keystore de la plateforme.
+  final groups = GroupController(
+    clientFactory: sync.openGroupClient,
+    selfEmail: () => sync.email,
+  );
+
   vault.onSaved = sync.pushAfterSave;
 
   // Un pull a remplacé le fichier local par un coffre serveur plus récent :
-  // si le coffre est déverrouillé, le recharger — d'abord avec le mot de passe
-  // maître retenu en mémoire (transparent, aucun re-verrouillage), sinon avec
-  // celui du stockage sécurisé (biométrie), et en dernier recours
-  // reverrouiller (le prochain déverrouillage lira le nouveau fichier). Sans
-  // ça, l'UI resterait sur les anciennes entrées et le prochain save
-  // écraserait les données tirées du serveur.
+  // si le coffre est déverrouillé, le recharger avec le mot de passe maître
+  // retenu en mémoire (transparent, aucun re-verrouillage). Si le rechargement
+  // échoue (mot de passe changé à distance sur un autre appareil), reverrouiller
+  // immédiatement pour forcer la réauthentification de l'utilisateur.
   sync.onLocalReplaced = () async {
     if (!vault.isUnlocked) return;
     try {
       if (await vault.reloadAfterExternalChange()) return;
     } catch (_) {
       // Nouveau fichier chiffré avec un autre mot de passe maître (changé sur
-      // un autre appareil) : on tombe aux replis, puis au re-verrouillage.
-    }
-    String? stored;
-    try {
-      stored = await const FlutterSecureStorage().read(key: 'master_password');
-    } catch (_) {}
-    if (stored != null && stored.isNotEmpty) {
-      try {
-        await vault.reloadFromDisk(stored);
-        return;
-      } catch (_) {}
+      // un autre appareil) : re-verrouillage immédiat.
     }
     vault.lock();
   };
@@ -68,6 +67,12 @@ Future<void> main() async {
   // saisir le mot de passe maître. À l'ouverture, un sync immédiat est lancé.
   vault.addListener(() => sync.setVaultUnlocked(vault.isUnlocked));
 
+  // Le coffre du groupe est déchiffré avec la clé du groupe : au verrouillage
+  // du coffre personnel, on efface aussi ce contenu et la clé de la mémoire.
+  vault.addListener(() {
+    if (!vault.isUnlocked) groups.closeGroup();
+  });
+
   // Restaure la session de sync (local, rapide) avant l'UI.
   await sync.restoreSession();
 
@@ -77,6 +82,7 @@ Future<void> main() async {
         ChangeNotifierProvider.value(value: settings),
         ChangeNotifierProvider.value(value: vault),
         ChangeNotifierProvider.value(value: sync),
+        ChangeNotifierProvider.value(value: groups),
       ],
       child: const MagicPasswordApp(),
     ),

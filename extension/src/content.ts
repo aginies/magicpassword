@@ -139,32 +139,57 @@ interface LoginForm {
 // ─── Primitives DOM (traversée des shadow roots, visibilité actée) ─────────────
 
 /**
- * Tous les éléments correspondant au sélecteur, en **descendant dans les shadow
- * roots ouverts**.
+ * Racines ombrées ouvertes déjà découvertes (le document n'y est pas).
  *
- * Les gestionnaires de mots de passe sont aveugles aux formulaires construits en
- * web components : `document.querySelectorAll` s'arrête au host, les champs
- * vivent dans `host.shadowRoot`. On descend donc dans toute racine ouverte
- * (`attachShadow({mode:'closed'})` reste inaccessible — c'est justement le mode
- * du badge, qui ne doit pas être atteignable par la page).
- *
- * Ordre : l'élément, puis son arbre shadow, puis ses enfants light. Une frame
- * sans web component se comporte exactement comme `querySelectorAll`.
+ * Un gestionnaire de mots de passe doit voir les formulaires construits en web
+ * components : `document.querySelectorAll` s'arrête au host, les champs vivent
+ * dans `host.shadowRoot`. On garde donc la liste des racines rencontrées et on
+ * interroge chacune nativement — au lieu de parcourir l'arbre à la main à
+ * chaque rafraîchissement (`attachShadow({mode:'closed'})` reste inaccessible :
+ * c'est justement le mode du badge, qui ne doit pas être atteignable par la
+ * page).
  */
-function queryDeep(selector: string, root: Node = document): Element[] {
-  const out: Element[] = [];
-  const walk = (parent: Node): void => {
-    const children = (parent as ParentNode).children;
-    if (!children) return;
-    for (let i = 0; i < children.length; i++) {
-      const el = children[i];
-      if (typeof el.matches === 'function' && el.matches(selector)) out.push(el);
+const shadowRoots = new Set<ShadowRoot>();
+
+/**
+ * Enregistre les racines ombrées **nouvelles** sous [root] (parcours natif,
+ * donc bien plus rapide qu'une récursion JS sur les enfants) et observe
+ * chacune pour capter ses mutations.
+ *
+ * Appelé au démarrage, puis à chaque rafraîchissement demandé par une mutation
+ * du DOM : une racine apparue tard (composant « upgradé » par un framework) est
+ * donc vue au plus en 150 ms.
+ */
+function discoverShadowRoots(root: ParentNode = document): void {
+  const queue: ParentNode[] = [root];
+  while (queue.length) {
+    const current = queue.pop() as ParentNode;
+    for (const el of current.querySelectorAll('*')) {
       const shadow = (el as Element & { shadowRoot?: ShadowRoot | null }).shadowRoot;
-      if (shadow) walk(shadow);
-      walk(el);
+      if (!shadow || shadowRoots.has(shadow)) continue;
+      shadowRoots.add(shadow);
+      observeRoot(shadow);
+      queue.push(shadow);
     }
-  };
-  walk(root);
+  }
+  // Les racines dont le host a quitté le document ne servent plus à rien :
+  // sans cette purge, la liste grandirait à chaque navigation de SPA.
+  for (const shadow of shadowRoots) {
+    if (!shadow.host.isConnected) shadowRoots.delete(shadow);
+  }
+}
+
+/**
+ * Tous les `<input>` de la page, racines ombrées comprises.
+ *
+ * Une seule passe par rafraîchissement : `findLoginForm`, `findOtpField` et
+ * `findNewPasswordFields` reçoivent la liste au lieu d'en refaire chacun une.
+ */
+function allInputs(): HTMLInputElement[] {
+  const out = Array.from(document.querySelectorAll('input')) as HTMLInputElement[];
+  for (const shadow of shadowRoots) {
+    out.push(...(Array.from(shadow.querySelectorAll('input')) as HTMLInputElement[]));
+  }
   return out;
 }
 
@@ -205,9 +230,11 @@ function isNewPasswordField(el: Element): boolean {
  * passe **nouveau** (jamais un mot de passe existant du coffre — voir
  * [isNewPasswordField]).
  */
-function findNewPasswordFields(): HTMLInputElement[] {
+function findNewPasswordFields(
+  inputs: readonly HTMLInputElement[] = allInputs(),
+): HTMLInputElement[] {
   const out: HTMLInputElement[] = [];
-  for (const el of queryDeep('input') as HTMLInputElement[]) {
+  for (const el of inputs) {
     if (!isPasswordLike(el)) continue;
     const declared = isNewPasswordField(el);
     const named = /new[-_]?pass|confirm|re-?type|repeat/i.test(
@@ -307,8 +334,11 @@ function isFillable(el: HTMLInputElement): boolean {
 }
 
 /** Trouve le champ utilisateur le plus proche d'un champ mot de passe. */
-function findUsernameField(pass: HTMLInputElement): HTMLInputElement | null {
-  const candidates = (queryDeep('input') as HTMLInputElement[]).filter(
+function findUsernameField(
+  pass: HTMLInputElement,
+  inputs: readonly HTMLInputElement[] = allInputs(),
+): HTMLInputElement | null {
+  const candidates = inputs.filter(
     (el) =>
       IDENTIFIER_TYPES.includes((el.type || 'text').toLowerCase()) &&
       !isPasswordLike(el) &&
@@ -415,7 +445,7 @@ function findIdentifierField(inputs: readonly HTMLInputElement[]): HTMLInputElem
 }
 
 function findLoginForm(
-  inputs: readonly HTMLInputElement[] = queryDeep('input') as HTMLInputElement[],
+  inputs: readonly HTMLInputElement[] = allInputs(),
 ): LoginForm | null {
   // 1) Champ mot de passe réellement remplissable. Sont écartés : les champs
   //    masqués (honeypot, modale fermée — le badge reviendra à l'ouverture via
@@ -439,11 +469,11 @@ function findLoginForm(
  * code) ? C'est ce qui décide du badge et du remplissage automatique.
  */
 function hasFillTarget(): boolean {
-  const inputs = queryDeep('input') as HTMLInputElement[];
+  const inputs = allInputs();
   return (
     !!findLoginForm(inputs) ||
     !!findOtpField(inputs) ||
-    findNewPasswordFields().length > 0
+    findNewPasswordFields(inputs).length > 0
   );
 }
 
@@ -467,7 +497,7 @@ const OTP_NAME =
  * suffit pas (un numéro de téléphone dans un formulaire de contact y ressemble).
  */
 function findExplicitOtpField(
-  inputs: readonly HTMLInputElement[] = queryDeep('input') as HTMLInputElement[],
+  inputs: readonly HTMLInputElement[] = allInputs(),
 ): HTMLInputElement | null {
   return (
     inputs.find(
@@ -489,7 +519,7 @@ function findExplicitOtpField(
  * remplissage automatique, lui, passe par [findExplicitOtpField].
  */
 function findOtpField(
-  inputs: readonly HTMLInputElement[] = queryDeep('input') as HTMLInputElement[],
+  inputs: readonly HTMLInputElement[] = allInputs(),
 ): HTMLInputElement | null {
   const explicit = findExplicitOtpField(inputs);
   if (explicit) return explicit;
@@ -761,6 +791,10 @@ panel.style.display = 'none';
 shadow.appendChild(panel);
 
 let currentForm: LoginForm | null = null;
+
+/// Le badge est-il actuellement affiché ? Sert à la sortie rapide de
+/// `refreshBadge` (une SPA mutte le DOM à chaque frappe).
+let badgeShown = false;
 let flashTimer: number | undefined;
 
 /**
@@ -800,12 +834,6 @@ function clearOtpTimer(): void {
 /** Code groupé par trois chiffres : `123 456` se lit plus vite que `123456`. */
 function groupCode(code: string): string {
   return code.replace(/(\d{3})(?=\d)/g, '$1 ');
-}
-
-/** Code TOTP courant de l'entrée, ou `''` si l'entrée n'a pas de secret lisible. */
-function currentCode(entry: KdbxEntry | null): string {
-  const config = otpFromEntry(entry);
-  return config ? groupCode(totpCodeAt(config, Math.floor(Date.now() / 1000))) : '';
 }
 
 /**
@@ -1310,7 +1338,7 @@ async function tryAutofill(): Promise<void> {
   // remplir une page que personne ne regarde n'a aucun intérêt.
   if (document.visibilityState === 'hidden') return;
 
-  const inputs = queryDeep('input') as HTMLInputElement[];
+  const inputs = allInputs();
   const form = findLoginForm(inputs);
   // Page « code de vérification » seule (deuxième étape d'une connexion) : le
   // formulaire d'identifiant a disparu. Seul le signal explicite
@@ -1442,23 +1470,34 @@ browser.runtime.onMessage.addListener(
  */
 function refreshBadge(): void {
   if (!document.body) return; // document sans <body> (XML, about:…)
-  const inputs = queryDeep('input') as HTMLInputElement[];
+  const inputs = allInputs();
   const form = findLoginForm(inputs);
-  currentForm = form;
   // Un champ de **création** de mot de passe compte aussi : le panneau y
   // propose de générer (jamais de remplir depuis le coffre).
   const hasTarget =
-    !!form || !!findOtpField(inputs) || findNewPasswordFields().length > 0;
-  if (hasTarget && isPrimaryFrame) {
+    !!form || !!findOtpField(inputs) || findNewPasswordFields(inputs).length > 0;
+  const shown = hasTarget && isPrimaryFrame;
+  // Sortie rapide : même cible, même formulaire, badge déjà dans le bon état.
+  // Une SPA émet une mutation par frappe au clavier ; sans ce test, on
+  // réécrivait le style du badge à chaque caractère saisi.
+  if (
+    shown === badgeShown &&
+    (!shown ||
+      (form?.pass === currentForm?.pass && form?.user === currentForm?.user))
+  ) {
+    return;
+  }
+  currentForm = form;
+  badgeShown = shown;
+  if (shown) {
     if (!document.body.contains(host)) {
       document.body.appendChild(host);
     }
     host.style.display = 'block';
     void tryAutofill();
-  } else {
-    if (document.body.contains(host)) host.style.display = 'none';
+  } else if (document.body.contains(host)) {
+    host.style.display = 'none';
   }
-  observeShadowRoots();
 }
 
 // ─── Observation du DOM (SPA) ────────────────────────────────────────────────
@@ -1482,6 +1521,9 @@ function scheduleRefresh(): void {
   if (refreshTimer !== undefined) return;
   refreshTimer = window.setTimeout(() => {
     refreshTimer = undefined;
+    // Découverte d'abord : une racine ombrée apparue à cette mutation doit être
+    // dans `allInputs()` pour le rafraîchissement qui suit.
+    discoverShadowRoots();
     refreshBadge();
   }, 150);
 }
@@ -1512,42 +1554,10 @@ function observeRoot(root: Node): void {
   new MutationObserver(scheduleRefresh).observe(root, OBSERVE_OPTIONS);
 }
 
-/**
- * Un formulaire construit en web component vit dans un shadow root : ses
- * mutations n'atteignent pas l'observateur du document. On enregistre donc un
- * observateur par racine ouverte découverte (approche des gestionnaires de
- * mots de passe : Dashlane, Passbolt).
- *
- * `observeRoot` est idempotent, mais le parcours reste un parcours d'arbre : il
- * est donc limité à un par seconde (une racine apparue tard est découverte en
- * moins d'une seconde — le rafraîchissement du badge suit à 150 ms).
- */
-let lastShadowScan = 0;
-
-function observeShadowRoots(root: Node = document): void {
-  const now = Date.now();
-  if (root === document) {
-    if (now - lastShadowScan < 1000) return;
-    lastShadowScan = now;
-  }
-  const children = (root as ParentNode).children;
-  if (!children) return;
-  for (let i = 0; i < children.length; i++) {
-    const el = children[i];
-    const shadow = (el as Element & { shadowRoot?: ShadowRoot | null }).shadowRoot;
-    if (shadow) {
-      observeRoot(shadow);
-      observeShadowRoots(shadow);
-    }
-    observeShadowRoots(el);
-  }
-}
-
 function startObserving(): void {
   // documentElement (jamais remplacé) plutôt que body : couvre tout le
   // document et survit aux SPA qui réécrivent le <body>.
   observeRoot(document.documentElement);
-  observeShadowRoots();
 }
 
 async function init(): Promise<void> {
@@ -1564,8 +1574,12 @@ async function init(): Promise<void> {
     isPrimaryFrame = !resp?.hasForm;
   }
 
-  refreshBadge();
+  // Découverte des racines ombrées avant le premier calcul : un composant
+  // « upgradé » avant l'injection du script est dans le DOM, pas dans un
+  // événement de mutation.
+  discoverShadowRoots();
   startObserving();
+  refreshBadge();
 }
 
 if (document.readyState === 'loading') {

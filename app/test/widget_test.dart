@@ -12,6 +12,8 @@ import 'package:magicpassword/app.dart';
 import 'package:magicpassword/l10n/app_localizations.dart';
 import 'package:magicpassword/l10n/delegates.dart';
 import 'package:magicpassword/lock/auto_lock.dart';
+import 'package:magicpassword/state/group_controller.dart';
+import 'package:magicpassword/state/otp_entry.dart';
 import 'package:magicpassword/state/settings.dart';
 import 'package:magicpassword/state/vault_controller.dart';
 import 'package:magicpassword/sync/sync_service.dart';
@@ -26,11 +28,13 @@ import 'package:magicpassword/app_version.dart';
 import 'package:magicpassword/ui/widgets/strength_meter.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
-/// KDF allégé pour des tests rapides (logique identique au défaut).
+import 'support/temp_dir.dart';
+
+/// Light KDF for fast tests (same logic as the default).
 final _fastConfig = const VaultConfig(kdfMemoryKiB: 16 * 1024);
 
-/// Enveloppe un écran dans un MaterialApp localisé (français par défaut dans
-/// les tests), pour que `AppLocalizations.of(context)` soit disponible.
+/// Wraps a screen in a localized MaterialApp (French by default in the tests),
+/// so that `AppLocalizations.of(context)` is available.
 Widget _app(Widget home) {
   return MaterialApp(
     localizationsDelegates: appLocalizationsDelegates,
@@ -42,7 +46,9 @@ Widget _app(Widget home) {
 
 void main() {
   group('UnlockScreen', () {
-    testWidgets('affiche le numéro de version en bas de l’écran', (tester) async {
+    testWidgets('shows the version number at the bottom of the screen', (
+      tester,
+    ) async {
       SharedPreferences.setMockInitialValues({});
       final settings = await Settings.load();
       final vault = VaultController(vaultPath: 'test-nonexistent.mpvault');
@@ -60,17 +66,17 @@ void main() {
   });
 
   group('StrengthMeterWidget', () {
-    testWidgets('affiche 5 segments et le libellé du niveau', (tester) async {
+    testWidgets('shows 5 segments and the level label', (tester) async {
       await tester.pumpWidget(
         _app(Scaffold(body: StrengthMeterWidget(password: 'a'))),
       );
-      // 5 segments de mètre.
+      // 5 meter segments.
       expect(find.byType(AnimatedContainer), findsNWidgets(5));
-      // Libellé du niveau (très faible pour 'a').
+      // Level label (very weak for 'a').
       expect(find.text('Très faible'), findsOneWidget);
     });
 
-    testWidgets('mot de passe fort → niveau fort', (tester) async {
+    testWidgets('strong password → strong level', (tester) async {
       await tester.pumpWidget(
         _app(
           Scaffold(
@@ -80,7 +86,7 @@ void main() {
           ),
         ),
       );
-      // Un mot de passe aléatoire long doit scorer fort / très fort.
+      // A long random password must score strong / very strong.
       expect(
         find.text('Fort').evaluate().isNotEmpty ||
             find.text('Très fort').evaluate().isNotEmpty,
@@ -88,7 +94,7 @@ void main() {
       );
     });
 
-    testWidgets('visible=false ne rend rien', (tester) async {
+    testWidgets('visible=false renders nothing', (tester) async {
       await tester.pumpWidget(
         _app(
           Scaffold(body: StrengthMeterWidget(password: 'abc', visible: false)),
@@ -99,7 +105,7 @@ void main() {
   });
 
   group('AutoLock', () {
-    test('déclenche onLock après le timeout', () async {
+    test('fires onLock after the timeout', () async {
       var locked = false;
       final al = AutoLock(
         timeout: const Duration(milliseconds: 30),
@@ -111,7 +117,7 @@ void main() {
       expect(locked, isTrue);
     });
 
-    test('reset redémarre la minuterie', () async {
+    test('reset restarts the timer', () async {
       var count = 0;
       final al = AutoLock(
         timeout: const Duration(milliseconds: 40),
@@ -119,15 +125,15 @@ void main() {
       );
       al.reset();
       await Future<void>.delayed(const Duration(milliseconds: 25));
-      al.reset(); // redémarre
+      al.reset(); // restart
       await Future<void>.delayed(const Duration(milliseconds: 25));
-      // Pas encore déclenché (50 ms < 40 ms depuis le reset).
+      // Not fired yet (50 ms > 40 ms since the reset).
       expect(count, 0);
       await Future<void>.delayed(const Duration(milliseconds: 30));
       expect(count, 1);
     });
 
-    test('timeout nul ne déclenche jamais', () async {
+    test('zero timeout never fires', () async {
       var locked = false;
       final al = AutoLock(timeout: Duration.zero, onLock: () => locked = true);
       al.reset();
@@ -137,16 +143,16 @@ void main() {
     });
   });
 
-  group('EntryEditScreen — champs de connexion par type', () {
-    testWidgets('web : utilisateur + mot de passe affichés', (tester) async {
+  group('EntryEditScreen — login fields per type', () {
+    testWidgets('web: username + password shown', (tester) async {
       await tester.pumpWidget(_app(EntryEditScreen()));
       expect(find.text('Utilisateur'), findsOneWidget);
       expect(find.text('Mot de passe'), findsOneWidget);
     });
 
-    testWidgets('carte : utilisateur + mot de passe masqués', (tester) async {
+    testWidgets('card: username + password hidden', (tester) async {
       await tester.pumpWidget(_app(EntryEditScreen()));
-      // Ouvre le dropdown de type et sélectionne « Carte ».
+      // Open the type dropdown and select "Carte".
       await tester.tap(find.byType(DropdownButtonFormField<EntryType>));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Carte'));
@@ -156,11 +162,9 @@ void main() {
       expect(find.text('Numéro'), findsOneWidget);
     });
 
-    testWidgets('identité : utilisateur + mot de passe masqués', (
-      tester,
-    ) async {
+    testWidgets('identity: username + password hidden', (tester) async {
       await tester.pumpWidget(_app(EntryEditScreen()));
-      // Ouvre le dropdown de type et sélectionne « Identité ».
+      // Open the type dropdown and select "Identité".
       await tester.tap(find.byType(DropdownButtonFormField<EntryType>));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Identité'));
@@ -170,9 +174,7 @@ void main() {
       expect(find.text('Nom complet'), findsOneWidget);
     });
 
-    testWidgets('serveur : champs de connexion affichés (nouveaux types)', (
-      tester,
-    ) async {
+    testWidgets('server: login fields shown (new types)', (tester) async {
       await tester.pumpWidget(_app(EntryEditScreen()));
       await tester.tap(find.byType(DropdownButtonFormField<EntryType>));
       await tester.pumpAndSettle();
@@ -182,20 +184,20 @@ void main() {
       expect(find.text('Mot de passe'), findsOneWidget);
     });
 
-    testWidgets('clé API : type de plein droit, secret affiché en premier', (
+    testWidgets('API key: full-fledged type, secret shown first', (
       tester,
     ) async {
       await tester.pumpWidget(_app(EntryEditScreen()));
       await tester.tap(find.byType(DropdownButtonFormField<EntryType>));
       await tester.pumpAndSettle();
-      // Le type « Clé API » figure dans la liste des types (comme Web, Carte…).
+      // The "Clé API" type appears in the type list (like Web, Carte…).
       await tester.tap(find.text('Clé API').last);
       await tester.pumpAndSettle();
 
-      // Le champ secret de la clé passe avant le mot de passe, et les champs
-      // de connexion restent disponibles (endpoint, compte, second secret).
-      // Deux occurrences de « Clé API » : le type sélectionné dans la liste
-      // déroulante et le libellé du champ secret.
+      // The key secret field comes before the password, and the login fields
+      // remain available (endpoint, account, second secret).
+      // Two occurrences of "Clé API": the type selected in the dropdown and
+      // the label of the secret field.
       expect(find.text('Clé API'), findsNWidgets(2));
       expect(find.text('Utilisateur'), findsOneWidget);
       expect(find.text('Mot de passe'), findsOneWidget);
@@ -205,29 +207,29 @@ void main() {
       );
     });
 
-    testWidgets('options de génération masquées jusqu’au clic « Générer »', (
+    testWidgets('generation options hidden until "Générer" is tapped', (
       tester,
     ) async {
       await tester.pumpWidget(_app(EntryEditScreen()));
-      // Par défaut : ni slider de longueur, ni cases de caractères.
+      // By default: no length slider, no character checkboxes.
       expect(find.byType(Slider), findsNothing);
       expect(find.text('minuscules'), findsNothing);
-      // Clic sur « Générer » : un mdp est posé et les options apparaissent.
+      // Tapping "Générer": a password is set and the options appear.
       await tester.tap(find.byTooltip('Générer'));
       await tester.pump();
       expect(find.byType(Slider), findsOneWidget);
       expect(find.text('minuscules'), findsOneWidget);
     });
 
-    testWidgets('champ URI otpauth:// présent (section 2FA)', (tester) async {
+    testWidgets('otpauth:// field present (2FA section)', (tester) async {
       await tester.pumpWidget(_app(EntryEditScreen()));
       expect(find.text('Code 2FA (TOTP)'), findsOneWidget);
       expect(find.text('URI otpauth://'), findsOneWidget);
     });
   });
 
-  group('EntryDetailScreen — bloc mot de passe conditionnel', () {
-    testWidgets('carte sans mdp : pas de bloc mot de passe', (tester) async {
+  group('EntryDetailScreen — conditional password block', () {
+    testWidgets('card without a password: no password block', (tester) async {
       final vault = await VaultFile.create('master', config: _fastConfig);
       final card = vault.rootGroup.createEntry()
         ..title = 'CB'
@@ -242,7 +244,7 @@ void main() {
       expect(find.text('Numéro'), findsOneWidget);
     });
 
-    testWidgets('web avec mdp : bloc mot de passe affiché', (tester) async {
+    testWidgets('web with a password: password block shown', (tester) async {
       final vault = await VaultFile.create('master', config: _fastConfig);
       final web = vault.rootGroup.createEntry()
         ..title = 'GitHub'
@@ -256,7 +258,9 @@ void main() {
       expect(find.byType(StrengthMeterWidget), findsOneWidget);
     });
 
-    testWidgets('identité : numéro passeport et CNI affichés', (tester) async {
+    testWidgets('identity: passport and national ID numbers shown', (
+      tester,
+    ) async {
       final vault = await VaultFile.create('master', config: _fastConfig);
       final id = vault.rootGroup.createEntry()
         ..title = 'Identité'
@@ -275,9 +279,7 @@ void main() {
       expect(find.text('123456789'), findsOneWidget);
     });
 
-    testWidgets('TOTP : code 6 chiffres + compte à rebours affichés', (
-      tester,
-    ) async {
+    testWidgets('TOTP: 6-digit code + countdown shown', (tester) async {
       final vault = await VaultFile.create('master', config: _fastConfig);
       final entry = vault.rootGroup.createEntry()
         ..title = 'GitHub'
@@ -289,9 +291,9 @@ void main() {
           child: _app(EntryDetailScreen(entry: entry)),
         ),
       );
-      // Libellé « Code 2FA ».
+      // "Code 2FA" label.
       expect(find.text('Code 2FA'), findsOneWidget);
-      // Le code est affiché « 123 456 » (6 chiffres, espacés en deux moitiés).
+      // The code is displayed as "123 456" (6 digits, split in two halves).
       final texts = find
           .byType(Text)
           .evaluate()
@@ -299,17 +301,17 @@ void main() {
       expect(
         texts.any((t) => RegExp(r'^\d{3} \d{3}$').hasMatch(t)),
         isTrue,
-        reason: 'code TOTP 6 chiffres attendu, trouvé: $texts',
+        reason: 'expected a 6-digit TOTP code, found: $texts',
       );
-      // Le compte à rebours affiche un nombre de secondes (1..30).
+      // The countdown shows a number of seconds (1..30).
       expect(
         texts.any((t) => RegExp(r'^([1-9]|1\d|2\d|30)$').hasMatch(t)),
         isTrue,
-        reason: 'seconde du compte à rebours attendue, trouvé: $texts',
+        reason: 'expected the countdown seconds, found: $texts',
       );
     });
 
-    testWidgets('sans otpAuth : pas de carte TOTP', (tester) async {
+    testWidgets('without otpAuth: no TOTP card', (tester) async {
       final vault = await VaultFile.create('master', config: _fastConfig);
       final entry = vault.rootGroup.createEntry()
         ..title = 'GitHub'
@@ -324,12 +326,12 @@ void main() {
     });
   });
 
-  group('RootShell — verrouillage détruit les routes poussées', () {
+  group('RootShell — locking destroys the pushed routes', () {
     late VaultController vault;
     late Directory tempDir;
 
     setUp(() async {
-      // Vrai coffre (config KDF rapide) sur un fichier temporaire.
+      // Real vault (fast KDF config) on a temporary file.
       tempDir = await Directory.systemTemp.createTemp('magicpassword-test');
       final file = File(p.join(tempDir.path, 'test.mpvault'));
       final created = await VaultFile.create('master', config: _fastConfig);
@@ -339,62 +341,69 @@ void main() {
     });
 
     tearDown(() async {
-      await tempDir.delete(recursive: true);
+      await deleteTempDir(tempDir);
     });
 
-    /// Pompe l'app complète avec les 3 providers (Settings, VaultController,
-    /// SyncService) — la coquille (IndexedStack) construit aussi Réglages.
+    /// Pumps the whole app with the 3 providers (Settings, VaultController,
+    /// SyncService) — the shell (IndexedStack) also builds Settings.
     Future<void> pumpApp(WidgetTester tester, Settings settings) async {
       final prefs = await SharedPreferences.getInstance();
       final sync = SyncService(vaultPath: vault.vaultPath, prefs: prefs);
+      // Comme `main.dart` : le shell construit tous les onglets d'un coup
+      // (IndexedStack), donc l'onglet « Groupes » a besoin du contrôleur.
+      final groups = GroupController(
+        clientFactory: sync.openGroupClient,
+        selfEmail: () => sync.email,
+      );
+      addTearDown(groups.dispose);
       await tester.pumpWidget(
         MultiProvider(
           providers: [
             ChangeNotifierProvider<Settings>.value(value: settings),
             ChangeNotifierProvider<VaultController>.value(value: vault),
             ChangeNotifierProvider<SyncService>.value(value: sync),
+            ChangeNotifierProvider<GroupController>.value(value: groups),
           ],
           child: const MagicPasswordApp(),
         ),
       );
     }
 
-    testWidgets('pas d’écran d’édition orphelin après verrouillage', (
-      tester,
-    ) async {
+    testWidgets('no orphan edit screen after locking', (tester) async {
       SharedPreferences.setMockInitialValues({});
       final settings = await Settings.load();
-      settings.autoLockMinutes = 0; // auto-lock désactivé (verrouillage manuel)
+      settings.autoLockMinutes = 0; // auto-lock off (manual locking)
       settings.locale = const Locale('fr');
 
       await pumpApp(tester, settings);
 
-      // Coffre déverrouillé → coquille avec le bouton d'ajout.
-      expect(find.byType(FloatingActionButton), findsOneWidget);
+      // Vault unlocked → shell with the add button: a "+" icon (tooltip =
+      // label), with no text in the button.
+      expect(find.byTooltip('Nouvelle entrée'), findsOneWidget);
 
-      // On pousse l'écran d'édition (sur le sous-navigateur du coffre).
-      await tester.tap(find.byType(FloatingActionButton));
+      // Push the edit screen (on the vault's sub-navigator).
+      await tester.tap(find.byIcon(Icons.add));
       await tester.pumpAndSettle();
       expect(find.text('Nouvelle entrée'), findsOneWidget);
 
-      // Verrouillage : le sous-navigateur (et l'écran d'édition) est détruit,
-      // on retombe sur l'écran de déblocage.
+      // Locking: the sub-navigator (and the edit screen) is destroyed, we fall
+      // back to the unlock screen.
       vault.lock();
       await tester.pumpAndSettle();
       expect(find.text('Nouvelle entrée'), findsNothing);
       expect(find.text('Mot de passe maître'), findsOneWidget);
     });
 
-    testWidgets('le verrouillage referme les dialogues ouverts', (tester) async {
+    testWidgets('locking closes the open dialogs', (tester) async {
       SharedPreferences.setMockInitialValues({});
       final settings = await Settings.load();
-      settings.autoLockMinutes = 0; // verrouillage manuel, pas de minuterie
+      settings.autoLockMinutes = 0; // manual locking, no timer
       settings.locale = const Locale('fr');
 
       await pumpApp(tester, settings);
 
-      // Comme tout `showDialog` de l'app : la route est poussée sur le
-      // navigateur RACINE, donc au-dessus de la coquille.
+      // Like every `showDialog` in the app: the route is pushed on the ROOT
+      // navigator, hence above the shell.
       showDialog<void>(
         context: tester.element(find.byType(VaultScreen)),
         builder: (_) => const AlertDialog(title: Text('Dialogue de test')),
@@ -402,8 +411,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Dialogue de test'), findsOneWidget);
 
-      // Auto-verrouillage (ou bouton « verrouiller ») : le dialogue ne doit pas
-      // rester affiché par-dessus la demande de mot de passe.
+      // Auto-lock (or the "lock" button): the dialog must not stay on top of
+      // the password prompt.
       vault.lock();
       await tester.pumpAndSettle();
 
@@ -412,9 +421,7 @@ void main() {
       expect(find.text('Mot de passe maître'), findsOneWidget);
     });
 
-    testWidgets('le verrouillage referme aussi une feuille modale', (
-      tester,
-    ) async {
+    testWidgets('locking also closes a modal sheet', (tester) async {
       SharedPreferences.setMockInitialValues({});
       final settings = await Settings.load();
       settings.autoLockMinutes = 0;
@@ -439,7 +446,7 @@ void main() {
       expect(find.text('Mot de passe maître'), findsOneWidget);
     });
 
-    testWidgets('verrouiller sans dialogue ne casse rien', (tester) async {
+    testWidgets('locking without any dialog breaks nothing', (tester) async {
       SharedPreferences.setMockInitialValues({});
       final settings = await Settings.load();
       settings.autoLockMinutes = 0;
@@ -453,9 +460,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('bascule d’onglet fonctionne (scaffold du sous-navigateur)', (
-      tester,
-    ) async {
+    testWidgets('tab switching works (sub-navigator scaffold)', (tester) async {
       SharedPreferences.setMockInitialValues({});
       final settings = await Settings.load();
       settings.autoLockMinutes = 0;
@@ -463,10 +468,10 @@ void main() {
 
       await pumpApp(tester, settings);
 
-      // Onglet Coffre par défaut : pas de contenu Réglages.
+      // Vault tab by default: no Settings content.
       expect(find.text('Auto-verrouillage'), findsNothing);
 
-      // On bascule sur l'onglet Réglages (destination de la NavigationBar).
+      // Switch to the Settings tab (NavigationBar destination).
       await tester.tap(
         find.descendant(
           of: find.byType(NavigationBar),
@@ -477,7 +482,39 @@ void main() {
       expect(find.text('Auto-verrouillage'), findsOneWidget);
     });
 
-    testWidgets('onglet « À propos » (barre du bas) ouvre la page', (
+    testWidgets('Groupes : onglet entre Coffre et Réglages', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final settings = await Settings.load();
+      settings.autoLockMinutes = 0;
+      settings.locale = const Locale('fr');
+
+      await pumpApp(tester, settings);
+
+      // Position : vault, groups, settings, about (de gauche à droite).
+      double cx(String label) => tester
+          .getCenter(
+            find.descendant(
+              of: find.byType(NavigationBar),
+              matching: find.text(label),
+            ),
+          )
+          .dx;
+      expect(cx('Coffre'), lessThan(cx('Groupes')));
+      expect(cx('Groupes'), lessThan(cx('Réglages')));
+
+      // L'onglet ouvre la gestion des groupes (l'écran, pas une route).
+      await tester.tap(
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text('Groupes'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Groupes de partage'), findsOneWidget);
+      expect(find.byType(NavigationBar), findsOneWidget);
+    });
+
+    testWidgets('Groupes : glyphe lisible une fois l\'onglet ouvert', (
       tester,
     ) async {
       SharedPreferences.setMockInitialValues({});
@@ -487,14 +524,96 @@ void main() {
 
       await pumpApp(tester, settings);
 
-      // L'onglet « À propos » est présent dans la barre du bas (à droite).
+      await tester.tap(
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.text('Groupes'),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Onglet ouvert comme fermé, la barre garde l'icône « outlined » : le
+      // glyphe plein `Icons.groups` se réduit à une barre verticale à 24 px
+      // (les deux personnages latéraux disparaissent).
+      expect(
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.byIcon(Icons.groups_outlined),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(NavigationBar),
+          matching: find.byIcon(Icons.groups),
+        ),
+        findsNothing,
+      );
+    });
+
+    testWidgets('compact bottom bar: icons only, labels hidden', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues({});
+      final settings = await Settings.load();
+      settings.autoLockMinutes = 0;
+      settings.locale = const Locale('fr');
+
+      await pumpApp(tester, settings);
+
+      // No more text under the icons: the bar no longer takes half of the
+      // screen height.
+      final bar = tester.widget<NavigationBar>(find.byType(NavigationBar));
+      expect(bar.labelBehavior, NavigationDestinationLabelBehavior.alwaysHide);
+      expect(tester.getSize(find.byType(NavigationBar)).height, 64);
+
+      // The labels stay in the tree (tooltip + screen readers) but are faded
+      // to zero: "Coffre", "Groupes", "Réglages", "À propos" do not show.
+      for (final label in ['Coffre', 'Groupes', 'Réglages', 'À propos']) {
+        final fade = tester.widget<FadeTransition>(
+          find
+              .ancestor(
+                of: find.descendant(
+                  of: find.byType(NavigationBar),
+                  matching: find.text(label),
+                ),
+                matching: find.byType(FadeTransition),
+              )
+              .first,
+        );
+        expect(fade.opacity.value, 0, reason: label);
+      }
+      // Accessibility kept: each destination keeps its label, for the long-press
+      // tooltip and for screen readers.
+      final tips = tester
+          .widgetList<Tooltip>(
+            find.descendant(
+              of: find.byType(NavigationBar),
+              matching: find.byType(Tooltip),
+            ),
+          )
+          .map((t) => t.message)
+          .toList();
+      // Order: vault, groups, settings, about.
+      expect(tips, ['Coffre', 'Groupes', 'Réglages', 'À propos']);
+    });
+
+    testWidgets('"À propos" tab (bottom bar) opens the page', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final settings = await Settings.load();
+      settings.autoLockMinutes = 0;
+      settings.locale = const Locale('fr');
+
+      await pumpApp(tester, settings);
+
+      // The "À propos" tab is present in the bottom bar (on the right).
       final aboutTab = find.descendant(
         of: find.byType(NavigationBar),
         matching: find.text('À propos'),
       );
       expect(aboutTab, findsOneWidget);
 
-      // On l'ouvre : la page À propos s'affiche.
+      // Open it: the About page is shown.
       await tester.tap(aboutTab);
       await tester.pumpAndSettle();
       expect(find.text('À propos de MagicPassword'), findsOneWidget);
@@ -502,9 +621,7 @@ void main() {
       expect(find.text('Antoine Giniès'), findsOneWidget);
     });
 
-    testWidgets('changement de langue (EN) met à jour l’interface', (
-      tester,
-    ) async {
+    testWidgets('language switch (EN) updates the interface', (tester) async {
       SharedPreferences.setMockInitialValues({});
       final settings = await Settings.load();
       settings.autoLockMinutes = 0;
@@ -512,21 +629,20 @@ void main() {
 
       await pumpApp(tester, settings);
 
-      // Français par défaut : FAB « Nouvelle entrée ».
-      expect(find.text('Nouvelle entrée'), findsOneWidget);
+      // French by default: the "+" carries the label as a tooltip (the button
+      // no longer displays any text).
+      expect(find.byTooltip('Nouvelle entrée'), findsOneWidget);
 
-      // Bascule sur l'anglais : l'interface se met à jour.
+      // Switch to English: the interface updates.
       settings.locale = const Locale('en');
       await tester.pumpAndSettle();
-      expect(find.text('New entry'), findsOneWidget);
-      expect(find.text('Nouvelle entrée'), findsNothing);
+      expect(find.byTooltip('New entry'), findsOneWidget);
+      expect(find.byTooltip('Nouvelle entrée'), findsNothing);
     });
   });
 
-  group('ShareScreen — partage de secret par QR', () {
-    testWidgets('envoyer : collage d’une clé du destinataire → QR chiffré', (
-      tester,
-    ) async {
+  group('ShareScreen — secret sharing over QR', () {
+    testWidgets('send: pasting a recipient key → encrypted QR', (tester) async {
       final vault = await VaultFile.create('master', config: _fastConfig);
       final entry = vault.rootGroup.createEntry()
         ..title = 'GitHub'
@@ -539,26 +655,26 @@ void main() {
         ),
       );
 
-      // Mode Envoyer par défaut : sélecteur de secret + scan/coller.
+      // Send mode by default: secret picker + scan/paste.
       expect(find.text('Secret à partager'), findsOneWidget);
 
-      // Génère une clé de destinataire valide (keyPayload en base64).
+      // Generate a valid recipient key (keyPayload in base64).
       final (pk, _) = QrShare.newIdentity();
       final keyB64 = base64.encode(QrShare.keyPayload(pk));
 
-      // Ouvre le repli « Coller », colle la clé, valide.
+      // Open the "Coller" expansion, paste the key, validate.
       await tester.tap(find.byType(ExpansionTile));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), keyB64);
       await tester.tap(find.widgetWithText(FilledButton, 'Coller'));
       await tester.pumpAndSettle();
 
-      // Le QR chiffré apparaît.
+      // The encrypted QR appears.
       expect(find.text('QR à faire scanner au destinataire'), findsOneWidget);
       expect(find.byType(QrImageView), findsOneWidget);
     });
 
-    testWidgets('recevoir : clé publique affichée + scan/coller', (tester) async {
+    testWidgets('receive: public key shown + scan/paste', (tester) async {
       final vault = await VaultFile.create('master', config: _fastConfig);
       final entry = vault.rootGroup.createEntry()
         ..title = 'GitHub'
@@ -571,7 +687,7 @@ void main() {
         ),
       );
 
-      // Bascule sur Recevoir : notre clé publique est affichée.
+      // Switch to Receive: our public key is shown.
       await tester.tap(find.text('Recevoir'));
       await tester.pumpAndSettle();
       expect(find.text('Votre clé publique'), findsOneWidget);
@@ -580,7 +696,7 @@ void main() {
     });
   });
 
-  group('VaultScreen — logo dans la barre (responsive)', () {
+  group('VaultScreen — logo in the app bar (responsive)', () {
     late VaultController vault;
     late Directory tempDir;
 
@@ -599,7 +715,7 @@ void main() {
     });
 
     tearDown(() async {
-      await tempDir.delete(recursive: true);
+      await deleteTempDir(tempDir);
     });
 
     Future<void> pumpVault(WidgetTester tester) async {
@@ -619,13 +735,13 @@ void main() {
     }
 
     Finder logo() => find.byWidgetPredicate(
-          (w) =>
-              w is Image &&
-              w.image is AssetImage &&
-              (w.image as AssetImage).assetName == 'assets/logo.png',
-        );
+      (w) =>
+          w is Image &&
+          w.image is AssetImage &&
+          (w.image as AssetImage).assetName == 'assets/logo.png',
+    );
 
-    testWidgets('étroit (smartphone) : logo seul, titre masqué', (tester) async {
+    testWidgets('narrow (smartphone): logo only, title hidden', (tester) async {
       tester.view.physicalSize = const Size(400, 800);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -635,7 +751,7 @@ void main() {
       expect(tester.widget<AppBar>(find.byType(AppBar)).title, isNull);
     });
 
-    testWidgets('large (tablette/bureau) : logo + titre', (tester) async {
+    testWidgets('wide (tablet/desktop): logo + title', (tester) async {
       tester.view.physicalSize = const Size(900, 700);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -646,12 +762,13 @@ void main() {
     });
   });
 
-  group('VaultScreen — filtre par type à droite de la recherche', () {
+  group('VaultScreen — type filter to the right of the search', () {
     late VaultController vault;
     late Directory tempDir;
 
     setUp(() async {
-      // Trois entrées de types différents (dont un type sans champ distinctif).
+      // Three entries of different types (including a type without a
+      // distinctive field).
       tempDir = await Directory.systemTemp.createTemp('magicpassword-test');
       final file = File(p.join(tempDir.path, 'test.mpvault'));
       final created = await VaultFile.create('master', config: _fastConfig);
@@ -671,10 +788,13 @@ void main() {
       await file.writeAsBytes(await created.save(), flush: true);
       vault = VaultController(vaultPath: file.path);
       await vault.unlock('master');
+      // The screen opens on "Favoris" by default; this group tests the type
+      // filter, so we start on "Tout".
+      vault.setFilter(EntryFilter.all);
     });
 
     tearDown(() async {
-      await tempDir.delete(recursive: true);
+      await deleteTempDir(tempDir);
     });
 
     Future<void> pumpVault(WidgetTester tester) async {
@@ -693,7 +813,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('défaut « tous les types » : tout est listé', (tester) async {
+    testWidgets('default "all types": everything is listed', (tester) async {
       await pumpVault(tester);
 
       expect(find.byType(EntryTypeFilterButton), findsOneWidget);
@@ -701,12 +821,12 @@ void main() {
       expect(find.byType(EntryTile), findsNWidgets(3));
     });
 
-    testWidgets('sélectionner un type restreint la liste', (tester) async {
+    testWidgets('selecting a type restricts the list', (tester) async {
       await pumpVault(tester);
 
       await tester.tap(find.byType(EntryTypeFilterButton));
       await tester.pumpAndSettle();
-      // Menu : l'entrée « Tous les types » + un item par type.
+      // Menu: the "Tous les types" item + one item per type.
       expect(find.text('Tous les types'), findsOneWidget);
 
       await tester.tap(find.text('Serveur'));
@@ -717,7 +837,7 @@ void main() {
       expect(find.text('Serveur prod'), findsOneWidget);
       expect(find.text('GitHub'), findsNothing);
 
-      // Retour à « Tous les types ».
+      // Back to "Tous les types".
       await tester.tap(find.byType(EntryTypeFilterButton));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Tous les types'));
@@ -727,12 +847,10 @@ void main() {
       expect(find.byType(EntryTile), findsNWidgets(3));
     });
 
-    testWidgets('le filtre par type se combine avec la recherche', (
-      tester,
-    ) async {
+    testWidgets('the type filter combines with the search', (tester) async {
       await pumpVault(tester);
 
-      vault.setSearchQuery('prod'); // ne matche que « Serveur prod »
+      vault.setSearchQuery('prod'); // only matches "Serveur prod"
       vault.setTypeFilter(EntryType.identity);
       await tester.pumpAndSettle();
       expect(find.byType(EntryTile), findsNothing);
@@ -744,7 +862,7 @@ void main() {
     });
   });
 
-  group('VaultScreen — compteur sur la puce « Tous »', () {
+  group('VaultScreen — counter on the "Tous" chip', () {
     late VaultController vault;
     late Directory tempDir;
 
@@ -766,11 +884,12 @@ void main() {
     });
 
     tearDown(() async {
-      await tempDir.delete(recursive: true);
+      await deleteTempDir(tempDir);
     });
 
-    testWidgets('affiche le nombre total d’entrées entre parenthèses',
-        (tester) async {
+    testWidgets('shows the total number of entries in parentheses', (
+      tester,
+    ) async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
       final sync = SyncService(vaultPath: vault.vaultPath, prefs: prefs);
@@ -788,8 +907,9 @@ void main() {
       expect(find.text('Tous (2)'), findsOneWidget);
     });
 
-    testWidgets('recherche active : « Filtrés (N) » au lieu du total',
-        (tester) async {
+    testWidgets('active search: "Filtrés (N)" instead of the total', (
+      tester,
+    ) async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
       final sync = SyncService(vaultPath: vault.vaultPath, prefs: prefs);
@@ -806,26 +926,67 @@ void main() {
 
       expect(find.text('Tous (2)'), findsOneWidget);
 
-      // « github » ne matche que l'entrée GitHub.
+      // "github" only matches the GitHub entry.
       await tester.enterText(find.byType(EditableText), 'github');
       await tester.pumpAndSettle();
 
       expect(find.text('Filtrés (1)'), findsOneWidget);
       expect(find.text('Tous (2)'), findsNothing);
 
-      // Le X de la barre de recherche restaure le total.
+      // The X in the search bar restores the total.
       await tester.tap(find.byIcon(Icons.clear));
       await tester.pumpAndSettle();
       expect(find.text('Tous (2)'), findsOneWidget);
     });
+
+    testWidgets('typing a search switches to the "Tous" tab', (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final sync = SyncService(vaultPath: vault.vaultPath, prefs: prefs);
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<VaultController>.value(value: vault),
+            ChangeNotifierProvider<SyncService>.value(value: sync),
+          ],
+          child: _app(const VaultScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Screen opened on "Favoris": neither entry belongs to it, the list is
+      // empty.
+      expect(vault.filter, EntryFilter.favorites);
+      expect(find.byType(EntryTile), findsNothing);
+
+      await tester.enterText(find.byType(EditableText), 'github');
+      await tester.pumpAndSettle();
+
+      // The search is no longer bound to the current tab: it switches to "Tous"
+      // and finds the entry.
+      expect(vault.filter, EntryFilter.all);
+      expect(
+        tester
+            .widget<FilterChip>(find.widgetWithText(FilterChip, 'Favoris'))
+            .selected,
+        isFalse,
+      );
+      expect(
+        tester
+            .widget<FilterChip>(find.widgetWithText(FilterChip, 'Filtrés (1)'))
+            .selected,
+        isTrue,
+      );
+      expect(find.text('GitHub'), findsOneWidget);
+    });
   });
 
-  group('VaultScreen — filtre par tag', () {
+  group('VaultScreen — tag filter', () {
     late VaultController vault;
     late Directory tempDir;
 
     setUp(() async {
-      // Quatre entrées : tags multiples, tag unique, tag commun, sans tag.
+      // Four entries: multiple tags, single tag, shared tag, no tag.
       tempDir = await Directory.systemTemp.createTemp('magicpassword-test');
       final file = File(p.join(tempDir.path, 'test.mpvault'));
       final created = await VaultFile.create('master', config: _fastConfig);
@@ -851,10 +1012,12 @@ void main() {
       await file.writeAsBytes(await created.save(), flush: true);
       vault = VaultController(vaultPath: file.path);
       await vault.unlock('master');
+      // Default "Favoris"; this group tests the tag filter → "Tout".
+      vault.setFilter(EntryFilter.all);
     });
 
     tearDown(() async {
-      await tempDir.delete(recursive: true);
+      await deleteTempDir(tempDir);
     });
 
     Future<void> pumpVault(WidgetTester tester) async {
@@ -873,36 +1036,56 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    test('allTags : distincts et triés', () {
+    test('allTags: distinct and sorted', () {
       expect(vault.allTags, ['banque', 'import', 'travail']);
     });
 
-    test('setTagFilter restreint la liste visible', () {
+    test('setTagFilter restricts the visible list', () {
       expect(vault.visibleEntries, hasLength(4));
       vault.setTagFilter('travail');
-      expect(
-        vault.visibleEntries.map((e) => e.title),
-        ['GitHub', 'Serveur prod'],
-      );
+      expect(vault.visibleEntries.map((e) => e.title), [
+        'GitHub',
+        'Serveur prod',
+      ]);
       vault.setTagFilter('');
       expect(vault.visibleEntries, hasLength(4));
     });
 
-    testWidgets('défaut « Tag » : tout est listé', (tester) async {
+    testWidgets('default "Tag": everything is listed', (tester) async {
       await pumpVault(tester);
 
       expect(vault.tagFilter, isEmpty);
-      // Le dropdown affiche son libellé par défaut.
+      // The dropdown shows its default label.
       expect(find.text('Tag'), findsOneWidget);
       expect(find.byType(EntryTile), findsNWidgets(4));
     });
 
-    testWidgets('sélectionner un tag restreint la liste', (tester) async {
+    testWidgets(
+      'the tag filter is at the end of the row (after "Réutilisés")',
+      (tester) async {
+        await pumpVault(tester);
+
+        double x(Finder f) => tester.getTopLeft(f).dx;
+        final favorites = find.widgetWithText(FilterChip, 'Favoris');
+        final all = find.widgetWithText(FilterChip, 'Tous (4)');
+        final reused = find.widgetWithText(FilterChip, 'Réutilisés (0)');
+        final tag = find.byType(DropdownButton<String>);
+        expect(reused, findsOneWidget);
+        expect(tag, findsOneWidget);
+
+        // Row order: Favoris, Tous, Réutilisés, then the tag.
+        expect(x(favorites), lessThan(x(all)));
+        expect(x(all), lessThan(x(reused)));
+        expect(x(reused), lessThan(x(tag)));
+      },
+    );
+
+    testWidgets('selecting a tag restricts the list', (tester) async {
       await pumpVault(tester);
 
       await tester.tap(find.text('Tag'));
       await tester.pumpAndSettle();
-      // Menu : l'item « Tag » + un item par tag distinct.
+      // Menu: the "Tag" item + one item per distinct tag.
       expect(find.text('import'), findsOneWidget);
       expect(find.text('travail'), findsOneWidget);
       expect(find.text('banque'), findsOneWidget);
@@ -917,8 +1100,8 @@ void main() {
       expect(find.text('Banque'), findsNothing);
       expect(find.text('Sans tag'), findsNothing);
 
-      // Retour à « Tag » : rouvrir le menu (le bouton affiche le tag
-      // sélectionné), puis choisir l'item « Tag ».
+      // Back to "Tag": reopen the menu (the button shows the selected tag),
+      // then pick the "Tag" item.
       await tester.tap(find.text('travail').first);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Tag'));
@@ -928,12 +1111,10 @@ void main() {
       expect(find.byType(EntryTile), findsNWidgets(4));
     });
 
-    testWidgets('le filtre par tag se combine avec la recherche', (
-      tester,
-    ) async {
+    testWidgets('the tag filter combines with the search', (tester) async {
       await pumpVault(tester);
 
-      vault.setSearchQuery('prod'); // ne matche que « Serveur prod »
+      vault.setSearchQuery('prod'); // only matches "Serveur prod"
       vault.setTagFilter('banque');
       await tester.pumpAndSettle();
       expect(find.byType(EntryTile), findsNothing);
@@ -945,7 +1126,7 @@ void main() {
     });
   });
 
-  group('VaultScreen — sélection (appui long) + suppression en lot', () {
+  group('VaultScreen — selection (long press) + bulk delete', () {
     late VaultController vault;
     late Directory tempDir;
 
@@ -968,10 +1149,12 @@ void main() {
       await file.writeAsBytes(await created.save(), flush: true);
       vault = VaultController(vaultPath: file.path);
       await vault.unlock('master');
+      // Default "Favoris"; this group tests the selection → "Tout".
+      vault.setFilter(EntryFilter.all);
     });
 
     tearDown(() async {
-      await tempDir.delete(recursive: true);
+      await deleteTempDir(tempDir);
     });
 
     Future<void> pumpVault(WidgetTester tester) async {
@@ -990,14 +1173,16 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('appui long → mode sélection (cases + barre)', (tester) async {
+    testWidgets('long press → selection mode (checkboxes + bar)', (
+      tester,
+    ) async {
       await pumpVault(tester);
       expect(find.byType(Checkbox), findsNothing);
 
       await tester.longPress(find.text('GitHub'));
       await tester.pumpAndSettle();
 
-      // Mode sélection : une case par entrée, compteur à 1, GitHub cochée.
+      // Selection mode: one checkbox per entry, counter at 1, GitHub checked.
       expect(find.byType(Checkbox), findsNWidgets(3));
       expect(find.text('1 sélectionnée'), findsOneWidget);
       final ghBox = find.descendant(
@@ -1007,20 +1192,20 @@ void main() {
       expect(tester.widget<Checkbox>(ghBox).value, isTrue);
     });
 
-    testWidgets('sélection multiple puis suppression avec confirmation', (
+    testWidgets('multiple selection then delete with confirmation', (
       tester,
     ) async {
       await pumpVault(tester);
       expect(vault.allEntries, hasLength(3));
 
-      // GitHub (appui long) + Banque (tap) → 2 sélectionnées.
+      // GitHub (long press) + Banque (tap) → 2 selected.
       await tester.longPress(find.text('GitHub'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Banque'));
       await tester.pumpAndSettle();
       expect(find.text('2 sélectionnées'), findsOneWidget);
 
-      // Supprimer → boîte de confirmation.
+      // Delete → confirmation dialog.
       await tester.tap(find.byTooltip('Supprimer'));
       await tester.pumpAndSettle();
       expect(
@@ -1032,9 +1217,9 @@ void main() {
         findsOneWidget,
       );
 
-      // Confirmer : les 2 entrées partent à la corbeille, mode sélection fini.
-      // La sortie du mode sélection est synchrone (avant le save) : après
-      // pumpAndSettle, plus de cases à cocher et la liste reflète la suppression.
+      // Confirm: both entries go to the recycle bin, selection mode ends.
+      // Leaving selection mode is synchronous (before the save): after
+      // pumpAndSettle, no more checkboxes and the list reflects the deletion.
       await tester.tap(find.text('Supprimer'));
       await tester.pumpAndSettle();
       expect(vault.allEntries, hasLength(1));
@@ -1043,7 +1228,7 @@ void main() {
       expect(find.text('2 sélectionnées'), findsNothing);
     });
 
-    testWidgets('« Terminé » quitte le mode sélection sans supprimer', (
+    testWidgets('"Terminé" leaves selection mode without deleting', (
       tester,
     ) async {
       await pumpVault(tester);
@@ -1058,7 +1243,9 @@ void main() {
       expect(vault.allEntries, hasLength(3));
     });
 
-    testWidgets('« Tout sélectionner » coche puis décoche tout', (tester) async {
+    testWidgets('"Tout sélectionner" checks then unchecks everything', (
+      tester,
+    ) async {
       await pumpVault(tester);
       await tester.longPress(find.text('GitHub'));
       await tester.pumpAndSettle();
@@ -1067,10 +1254,215 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('3 sélectionnées'), findsOneWidget);
 
-      // Re-tap : tout désélectionner → retour au mode normal.
+      // Tap again: deselect everything → back to normal mode.
       await tester.tap(find.byTooltip('Tout désélectionner'));
       await tester.pumpAndSettle();
       expect(find.byType(Checkbox), findsNothing);
+    });
+  });
+
+  group('VaultScreen — "Réutilisés" tab (grouping)', () {
+    late VaultController vault;
+    late Directory tempDir;
+
+    setUp(() async {
+      tempDir = await Directory.systemTemp.createTemp('magicpassword-test');
+      final file = File(p.join(tempDir.path, 'test.mpvault'));
+      final created = await VaultFile.create('master', config: _fastConfig);
+      // Three entries sharing the same password (in reverse alphabetical order)
+      // and one unique entry: only the first ones must form a group.
+      for (final title in ['GitHub', 'Banque', 'Zulu']) {
+        created.rootGroup.createEntry()
+          ..title = title
+          ..url = 'https://${title.toLowerCase()}.com'
+          ..password = 'mot-de-passe-partage';
+      }
+      created.rootGroup.createEntry()
+        ..title = 'Serveur'
+        ..url = 'https://srv.com'
+        ..password = 'mot-de-passe-unique';
+      await file.writeAsBytes(await created.save(), flush: true);
+      vault = VaultController(vaultPath: file.path);
+      await vault.unlock('master');
+    });
+
+    tearDown(() async {
+      await deleteTempDir(tempDir);
+    });
+
+    Future<void> pumpVault(WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final sync = SyncService(vaultPath: vault.vaultPath, prefs: prefs);
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<VaultController>.value(value: vault),
+            ChangeNotifierProvider<SyncService>.value(value: sync),
+          ],
+          child: _app(const VaultScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    /// Vertical position of the [finder] widget in the list.
+    double dy(WidgetTester tester, Finder finder) =>
+        tester.getTopLeft(finder).dy;
+
+    testWidgets('entries sharing a password → one group, side by side', (
+      tester,
+    ) async {
+      await pumpVault(tester);
+      await tester.tap(find.text('Réutilisés (3)'));
+      await tester.pumpAndSettle();
+
+      expect(vault.filter, EntryFilter.reused);
+      // A single header: the group of 3 ("Serveur" is unique, hence absent).
+      expect(find.text('Mot de passe partagé par 3 entrées'), findsOneWidget);
+      expect(find.byType(EntryTile), findsNWidgets(3));
+
+      // Members are adjacent and sorted by title, right under the header (not
+      // in vault order).
+      final header = find.text('Mot de passe partagé par 3 entrées');
+      expect(dy(tester, header), lessThan(dy(tester, find.text('Banque'))));
+      expect(
+        dy(tester, find.text('Banque')),
+        lessThan(dy(tester, find.text('GitHub'))),
+      );
+      expect(
+        dy(tester, find.text('GitHub')),
+        lessThan(dy(tester, find.text('Zulu'))),
+      );
+    });
+
+    testWidgets('a search isolating one member removes the header', (
+      tester,
+    ) async {
+      await pumpVault(tester);
+      await tester.tap(find.text('Réutilisés (3)'));
+      await tester.pumpAndSettle();
+      expect(find.text('Mot de passe partagé par 3 entrées'), findsOneWidget);
+
+      await tester.enterText(find.byType(TextField).first, 'zulu');
+      await tester.pumpAndSettle();
+
+      // A single visible member: nothing left to report, but the entry is still
+      // listed.
+      expect(find.text('Mot de passe partagé par 3 entrées'), findsNothing);
+      expect(find.byType(EntryTile), findsOneWidget);
+      expect(find.text('Zulu'), findsOneWidget);
+    });
+  });
+
+  group('VaultScreen — add buttons ("+" and 2FA QR)', () {
+    late Directory tempDir;
+    late VaultController vault;
+
+    setUp(() async {
+      tempDir = await Directory.systemTemp.createTemp('mp-add');
+      final file = File(p.join(tempDir.path, 'v.mpvault'));
+      final created = await VaultFile.create('master', config: _fastConfig);
+      created.rootGroup.createEntry()
+        ..title = 'GitHub'
+        ..password = 'pw-1234';
+      await file.writeAsBytes(await created.save(), flush: true);
+      vault = VaultController(vaultPath: file.path);
+      await vault.unlock('master');
+    });
+
+    tearDown(() async => deleteTempDir(tempDir));
+
+    Future<void> pumpVault(WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final sync = SyncService(vaultPath: vault.vaultPath, prefs: prefs);
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<VaultController>.value(value: vault),
+            ChangeNotifierProvider<SyncService>.value(value: sync),
+          ],
+          child: _app(const VaultScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the add button is a plain "+" icon', (tester) async {
+      await pumpVault(tester);
+
+      // No more extended FAB: the label is no longer displayed, only the icon
+      // is left (and the label as a tooltip, for accessibility/hover).
+      final fab = find.ancestor(
+        of: find.byIcon(Icons.add),
+        matching: find.byType(FloatingActionButton),
+      );
+      expect(fab, findsOneWidget);
+      expect(
+        find.descendant(of: fab, matching: find.byType(Text)),
+        findsNothing,
+      );
+      expect(find.byTooltip('Nouvelle entrée'), findsOneWidget);
+      expect(
+        find.widgetWithText(FloatingActionButton, 'Nouvelle entrée'),
+        findsNothing,
+      );
+    });
+
+    testWidgets('the 2FA QR button is present (platform with a camera)', (
+      tester,
+    ) async {
+      await pumpVault(tester);
+
+      // `flutter test` simulates Android → `hasCamera` is true, the QR button
+      // is offered above the "+".
+      expect(find.byIcon(Icons.qr_code_scanner), findsOneWidget);
+      expect(find.byTooltip('Ajouter depuis un QR code 2FA'), findsOneWidget);
+      expect(find.byType(FloatingActionButton), findsNWidgets(2));
+    });
+
+    testWidgets('tapping the "+" opens the creation form', (tester) async {
+      await pumpVault(tester);
+      await tester.tap(find.byIcon(Icons.add));
+      await tester.pumpAndSettle();
+      expect(find.byType(EntryEditScreen), findsOneWidget);
+      // The creation form opens, the title is mandatory and comes first.
+      expect(find.text('Titre *'), findsOneWidget);
+    });
+  });
+
+  group('EntryEditScreen — creation pre-filled from a 2FA QR', () {
+    testWidgets('title, username, URL and OTP URI are filled', (tester) async {
+      final draft = draftFromOtpAuthUri(
+        'otpauth://totp/GitHub:alice@github.com'
+        '?secret=JBSWY3DPEHPK3PXP&issuer=GitHub',
+      );
+      expect(draft, isNotNull);
+      await tester.pumpWidget(_app(EntryEditScreen(draft: draft)));
+
+      // Form fields pre-filled (the user only has to type the password, absent
+      // from the QR code).
+      expect(find.text('GitHub'), findsWidgets); // title + dropdown item
+      expect(find.text('alice@github.com'), findsOneWidget);
+      expect(find.text('https://github.com'), findsOneWidget);
+      expect(
+        find.textContaining('otpauth://totp/GitHub:alice@github.com'),
+        findsOneWidget,
+      );
+      // "Web" type selected, login fields shown.
+      expect(find.text('Web'), findsOneWidget);
+      expect(find.text('Utilisateur'), findsOneWidget);
+      expect(find.text('Mot de passe'), findsOneWidget);
+    });
+
+    testWidgets('a draft with entry= is rejected (assert)', (tester) async {
+      final vault = await VaultFile.create('master', config: _fastConfig);
+      final entry = vault.rootGroup.createEntry()..title = 'X';
+      expect(
+        () => EntryEditScreen(entry: entry, draft: EntryDraft()),
+        throwsAssertionError,
+      );
     });
   });
 }

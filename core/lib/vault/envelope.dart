@@ -110,12 +110,22 @@ class Envelope {
   static const int currentVersion = 1;
   static const int saltLength = 32;
 
+  // Bornes des paramètres KDF **acceptés à l'ouverture**.
+  //
+  // Le KDF est dérivé *avant* toute authentification (il produit la clé qui
+  // vérifie le mot de passe) : un fichier hostile peut donc choisir la facture.
+  // Avec les plafonds d'origine (1 GiB, 100 itérations, 64 fils) un coffre
+  // forgé coûtait des minutes de CPU et 1 GiB de RAM — un déni de service
+  // gratuit — alors que l'app crée ses coffres à 128 MiB / 2 / 1. On plafonne
+  // donc à ~2× les valeurs les plus dures qu'un utilisateur peut vouloir
+  // (512 MiB, 10 itérations, 4 fils) : au-delà, c'est un fichier corrompu ou
+  // malveillant, pas un coffre.
   static const int minKdfMemoryKiB = 8 * 1024; // 8 MiB minimum
-  static const int maxKdfMemoryKiB = 1024 * 1024; // 1 GiB maximum
+  static const int maxKdfMemoryKiB = 512 * 1024; // 512 MiB maximum
   static const int minKdfIterations = 1;
-  static const int maxKdfIterations = 100;
+  static const int maxKdfIterations = 10;
   static const int minKdfParallelism = 1;
-  static const int maxKdfParallelism = 64;
+  static const int maxKdfParallelism = 4;
 
   static const int expectedKemPkLen = 1216; // HybridKem.publicKeyLen
   static const int expectedKemCtLen = 1120; // HybridKem.ciphertextLen

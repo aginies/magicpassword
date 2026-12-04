@@ -1,8 +1,11 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 
-/// Accès SQLite du serveur : tables `users`, `sessions`, `vaults`.
+/// Accès SQLite du serveur : tables `users`, `sessions`, `vaults` et les
+/// tables des groupes de partage (`groups`, `group_members`, `group_vaults`).
 ///
 /// Le serveur ne stocke que du chiffré (E2E) : le blob `vaults.blob` est le
 /// coffre déjà encapsulé PQC côté client. Aucune donnée en clair (ni mot de
@@ -21,6 +24,17 @@ class Db {
         : sqlite.sqlite3.open(path);
     db.execute('PRAGMA journal_mode = WAL;');
     db.execute('PRAGMA foreign_keys = ON;');
+    // `NORMAL` en WAL : le fichier WAL n'est synchronisé qu'aux points de
+    // contrôle, donc une écriture ne coûte plus un fsync par transaction (le
+    // coût dominant d'une requête `PUT`). La durabilité reste acquise contre un
+    // crash du processus ou de l'application ; seule une coupure d'alimentation
+    // peut perdre les dernières transactions — acceptable pour un miroir de
+    // coffres, dont la source de vérité est l'appareil du client (et dont le
+    // client renvoie l'état complet à la version suivante).
+    db.execute('PRAGMA synchronous = NORMAL;');
+    // Deux requêtes concurrentes (deux isolates, un `VACUUM` de maintenance) ne
+    // doivent pas échouer immédiatement sur `SQLITE_BUSY`.
+    db.execute('PRAGMA busy_timeout = 5000;');
     final d = Db._(db);
     d._migrate();
     return d;
@@ -49,14 +63,20 @@ class Db {
       _db.execute(
           'UPDATE users SET last_access_at = created_at WHERE last_access_at = 0');
     }
-    _db.execute('''
-      CREATE TABLE IF NOT EXISTS sessions (
-        token TEXT PRIMARY KEY,
-        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        created_at INTEGER NOT NULL,
-        expires_at INTEGER NOT NULL
-      );
-    ''');
+    // --- sessions ---------------------------------------------------------
+    // Seule l'empreinte SHA-256 du jeton est stockée (colonnes `token_hash`) :
+    // une fuite de la base (sauvegarde, dump de maintenance, disque volé) ne
+    // fournit donc aucune session utilisable. Un simple SHA-256 suffit : le
+    // jeton est un aléa de 256 bits (aucune entropie à deviner), contrairement à
+    // un mot de passe.
+    final sessionCols = _db
+        .select('PRAGMA table_info(sessions)')
+        .map((r) => r['name'] as String)
+        .toSet();
+    if (sessionCols.contains('token')) {
+      _migratePlaintextSessions();
+    }
+    _createSessionsTable();
     _db.execute('''
       CREATE TABLE IF NOT EXISTS vaults (
         user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -67,6 +87,101 @@ class Db {
         updated_at INTEGER NOT NULL
       );
     ''');
+    // --- groupes de partage (plan « partage v2 », coffre KDBX partagé) -----
+    //
+    // Un groupe **est** un coffre : mêmes colonnes que `vaults`, mêmes
+    // invariants (version/timestamp/checksum), donc même API et même gestion
+    // de conflit. Le nom de table `groups` n'est pas un mot-clé réservé en
+    // SQLite (GROUPS est un keyword de trame de fenêtre, utilisable comme
+    // identifiant).
+    _db.execute('''
+      CREATE TABLE IF NOT EXISTS groups (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT NOT NULL,
+        key_version INTEGER NOT NULL DEFAULT 1,
+        created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at INTEGER NOT NULL,
+        last_activity_at INTEGER NOT NULL
+      );
+    ''');
+    _db.execute('''
+      CREATE TABLE IF NOT EXISTS group_members (
+        group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        role TEXT NOT NULL,
+        added_at INTEGER NOT NULL,
+        PRIMARY KEY (group_id, user_id)
+      );
+    ''');
+    _db.execute('''
+      CREATE TABLE IF NOT EXISTS group_vaults (
+        group_id INTEGER PRIMARY KEY REFERENCES groups(id) ON DELETE CASCADE,
+        blob BLOB NOT NULL,
+        version INTEGER NOT NULL,
+        timestamp INTEGER NOT NULL,
+        checksum TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+    ''');
+    _db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_members_user ON group_members(user_id)');
+  }
+
+  void _createSessionsTable() => _db.execute('''
+      CREATE TABLE IF NOT EXISTS sessions (
+        token_hash TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        created_at INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL
+      );
+    ''');
+
+  /// Convertit une table `sessions` historique (colonnes `token`, jeton en
+  /// clair) vers le schéma `token_hash`.
+  ///
+  /// Les sessions vivantes sont conservées (l'utilisateur reste connecté) : le
+  /// jeton en clair n'étant plus nécessaire pour les retrouver, il est remplacé
+  /// par son empreinte, puis la table d'origine est supprimée.
+  void _migratePlaintextSessions() {
+    _tx(() {
+      _db.execute('ALTER TABLE sessions RENAME TO sessions_plaintext');
+      _createSessionsTable();
+      for (final row in _db.select('SELECT token, user_id, created_at, expires_at '
+          'FROM sessions_plaintext')) {
+        _db.execute(
+          'INSERT OR REPLACE INTO sessions (token_hash, user_id, created_at, '
+          'expires_at) VALUES (?, ?, ?, ?)',
+          [
+            hashToken(row['token'] as String),
+            row['user_id'],
+            row['created_at'],
+            row['expires_at'],
+          ],
+        );
+      }
+      _db.execute('DROP TABLE sessions_plaintext');
+    });
+  }
+
+  /// Empreinte stockée en base à la place d'un jeton de session :
+  /// `sha256(token)` en hexadécimal.
+  ///
+  /// Le jeton lui-même n'est **jamais** écrit sur disque : seule cette valeur
+  /// y figure, et elle ne permet pas de reconstituer le jeton (256 bits
+  /// aléatoires, sans structure à deviner).
+  static String hashToken(String token) =>
+      sha256.convert(utf8.encode(token)).toString();
+
+  /// Exécute [body] dans une transaction (rollback si elle lève).
+  void _tx(void Function() body) {
+    _db.execute('BEGIN IMMEDIATE');
+    try {
+      body();
+      _db.execute('COMMIT');
+    } catch (_) {
+      _db.execute('ROLLBACK');
+      rethrow;
+    }
   }
 
   // --- users -------------------------------------------------------------
@@ -147,13 +262,41 @@ class Db {
     return rs.first['email'] as String;
   }
 
-  /// Supprime l'utilisateur (et, par cascade, sa session et son coffre).
-  void deleteUser(int userId) => _db.execute('DELETE FROM users WHERE id = ?', [userId]);
+  /// Supprime l'utilisateur (et, par cascade, sa session, son coffre et ses
+  /// appartenances aux groupes). Un groupe qui n'a plus aucun membre est
+  /// supprimé dans la foulée (avec son blob) : un groupe orphelin n'aurait plus
+  /// personne pour le reprendre.
+  void deleteUser(int userId) => _tx(() {
+        _db.execute('DELETE FROM users WHERE id = ?', [userId]);
+        purgeEmptyGroups();
+      });
+
+  /// Granularité du suivi d'activité (1 h) : voir [touchUser].
+  static const int activityGranularityMs = 3600 * 1000;
 
   /// Met à jour `last_access_at` de l'utilisateur [userId] (suivi d'activité,
-  /// pour la purge des comptes orphelins).
+  /// pour la purge des comptes orphelins), au plus une fois par
+  /// [activityGranularityMs].
+  ///
+  /// Appelé à **chaque** requête authentifiée : sans ce garde-fou, lire ses
+  /// entrées déclenchait une transaction SQLite par appel, pour une information
+  /// dont la purge n'a besoin qu'à l'heure près. Le `WHERE` porte la condition :
+  /// aucune lecture préalable, et rien n'est écrit quand la valeur est déjà
+  /// fraîche.
   void touchUser(int userId, int nowMs) {
-    _db.execute('UPDATE users SET last_access_at = ? WHERE id = ?', [nowMs, userId]);
+    _db.execute(
+      'UPDATE users SET last_access_at = ? WHERE id = ? AND last_access_at < ?',
+      [nowMs, userId, nowMs - activityGranularityMs],
+    );
+  }
+
+  /// Force `last_access_at` de [userId] (maintenance).
+  ///
+  /// Échappe au garde-fou de [touchUser] : sert à vieillir un compte sciemment
+  /// (outil de maintenance, tests de purge). Le suivi d'activité ordinaire ne
+  /// doit pas passer par ici.
+  void setLastAccessAt(int userId, int ms) {
+    _db.execute('UPDATE users SET last_access_at = ? WHERE id = ?', [ms, userId]);
   }
 
   /// Met à jour le mot de passe (hash + sel) de l'utilisateur [userId].
@@ -169,8 +312,15 @@ class Db {
   /// Supprime les utilisateurs dont `last_access_at` est antérieur à
   /// [thresholdMs] (comptes orphelins / inactifs). Renvoie le nombre supprimé.
   int purgeStaleUsers(int thresholdMs) {
-    _db.execute('DELETE FROM users WHERE last_access_at < ?', [thresholdMs]);
-    return _db.select('SELECT changes()').first.values.first as int;
+    late int purged;
+    _tx(() {
+      _db.execute('DELETE FROM users WHERE last_access_at < ?', [thresholdMs]);
+      purged = _db.select('SELECT changes()').first.values.first as int;
+      // Les appartenances sont parties en cascade : les groupes devenus vides
+      // suivent (sinon leur blob resterait orphelin, sans aucun ayant droit).
+      purgeEmptyGroups();
+    });
+    return purged;
   }
 
   // --- sessions ----------------------------------------------------------
@@ -181,27 +331,29 @@ class Db {
   static const int maxSessionsPerUser = 5;
 
   void createSession(String token, int userId, int nowMs, int expiresAtMs) {
+    final tokenHash = hashToken(token);
     // Purge des sessions expirées à la création d'une nouvelle session (login /
     // register) plutôt qu'à chaque requête authentifiée, qui est un chemin de
     // lecture : on évite ainsi une écriture (DELETE) sur chaque GET/PUT /vault.
     _db.execute('DELETE FROM sessions WHERE expires_at <= ?', [nowMs]);
     _db.execute(
-      'INSERT INTO sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)',
-      [token, userId, nowMs, expiresAtMs],
+      'INSERT INTO sessions (token_hash, user_id, created_at, expires_at) '
+      'VALUES (?, ?, ?, ?)',
+      [tokenHash, userId, nowMs, expiresAtMs],
     );
     // Ne garde que les [maxSessionsPerUser] sessions les plus récentes de
     // l'utilisateur (la courante n'est jamais supprimée).
     _db.execute('''
       DELETE FROM sessions
       WHERE user_id = ?
-        AND token <> ?
+        AND token_hash <> ?
         AND rowid IN (
           SELECT rowid FROM sessions
           WHERE user_id = ?
-          ORDER BY created_at DESC, token DESC
+          ORDER BY created_at DESC, token_hash DESC
           LIMIT -1 OFFSET ?
         )
-    ''', [userId, token, userId, maxSessionsPerUser]);
+    ''', [userId, tokenHash, userId, maxSessionsPerUser]);
   }
 
   /// Renvoie l'id utilisateur du [token] s'il est valide (non expiré), sinon
@@ -209,8 +361,9 @@ class Db {
   /// (voir [createSession]), pas ici.
   int? userIdForToken(String token) {
     final now = DateTime.now().millisecondsSinceEpoch;
-    final rs =
-        _db.select('SELECT user_id FROM sessions WHERE token = ? AND expires_at > ?', [token, now]);
+    final rs = _db.select(
+        'SELECT user_id FROM sessions WHERE token_hash = ? AND expires_at > ?',
+        [hashToken(token), now]);
     if (rs.isEmpty) return null;
     return rs.first['user_id'] as int;
   }
@@ -220,12 +373,46 @@ class Db {
   /// déconnectés, l'appareil à l'origine du changement reste connecté.
   void deleteSessionsExcept(int userId, String keepToken) {
     _db.execute(
-      'DELETE FROM sessions WHERE user_id = ? AND token <> ?',
-      [userId, keepToken],
+      'DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?',
+      [userId, hashToken(keepToken)],
+    );
+  }
+
+  /// Supprime la session portée par [token] (déconnexion explicite).
+  ///
+  /// Sans effet si le jeton est inconnu ou déjà expiré : la déconnexion est
+  /// idempotente, un client peut la rejouer après une coupure réseau.
+  void deleteSession(String token) {
+    _db.execute(
+      'DELETE FROM sessions WHERE token_hash = ?',
+      [hashToken(token)],
     );
   }
 
   // --- vaults ------------------------------------------------------------
+
+  /// État du coffre stocké **sans le blob** (`null` s'il n'y en a pas).
+  ///
+  /// Sert à `GET /api/vault/meta` : le client compare [timestamp] au sien et
+  /// ne télécharge l'enveloppe que si le serveur est plus récent. `size` est la
+  /// taille réelle du blob, sans le lire en mémoire (`length()` côté SQLite).
+  ({int version, int timestamp, String checksum, int size})? vaultMeta(
+    int userId,
+  ) {
+    final rs = _db.select(
+      'SELECT version, timestamp, checksum, length(blob) AS size '
+      'FROM vaults WHERE user_id = ?',
+      [userId],
+    );
+    if (rs.isEmpty) return null;
+    final row = rs.first;
+    return (
+      version: row['version'] as int,
+      timestamp: row['timestamp'] as int,
+      checksum: row['checksum'] as String,
+      size: (row['size'] as int?) ?? 0,
+    );
+  }
 
   /// Renvoie le coffre stocké `(blob, version, timestamp, checksum)` ou `null`.
   (Uint8List, int, int, String)? getVault(int userId) {
@@ -239,27 +426,245 @@ class Db {
         row['checksum'] as String);
   }
 
-  /// Stocke le coffre si [timestamp] >= le timestamp déjà stocké
-  /// (« la plus récente gagne »).
+  /// Stocke le coffre et renvoie le timestamp **assigné par le serveur**.
   ///
-  /// Renvoie `true` si le blob a été stocké, `false` si le coffre déjà présent
-  /// est plus récent (le client doit alors faire un pull). L'opération est
-  /// atomique (upsert conditionnel).
-  bool putVault(int userId, Uint8List blob, int version, int timestamp, String checksum,
-      int nowMs) {
+  /// L'horloge du client n'est pas fiable : un appareil dont l'horloge est en
+  /// retard sur le timestamp déjà stocké (posé par un autre appareil à l'heure
+  /// juste) se voyait rejeter son push (409), et l'app supprimait alors le
+  /// changement en silence — une suppression faite sur un téléphone en retard
+  /// n'atteignait jamais le serveur, alors que la même opération depuis un
+  /// poste à l'heure juste fonctionnait. Le serveur assigne donc lui-même le
+  /// timestamp : son propre horodatage, et monotone même si son horloge est
+  /// reculée (`max(now, stocké + 1)`). L'upsert est inconditionnel : le
+  /// dernier push reçu gagne (« last write wins », ordonné par le serveur).
+  int putVault(int userId, Uint8List blob, int version, String checksum, int nowMs) {
     _db.execute('''
       INSERT INTO vaults (user_id, blob, version, timestamp, checksum, updated_at)
       VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT(user_id) DO UPDATE SET
         blob = excluded.blob,
         version = excluded.version,
-        timestamp = excluded.timestamp,
+        timestamp = MAX(excluded.timestamp, vaults.timestamp + 1),
         checksum = excluded.checksum,
         updated_at = excluded.updated_at
-      WHERE vaults.timestamp <= excluded.timestamp
-    ''', [userId, blob, version, timestamp, checksum, nowMs]);
-    final changes = _db.select('SELECT changes()').first.values.first as int;
-    return changes > 0;
+    ''', [userId, blob, version, nowMs, checksum, nowMs]);
+    return vaultMeta(userId)!.timestamp;
+  }
+
+  // --- groupes de partage ------------------------------------------------
+
+  /// Crée un groupe nommé [name] et y inscrit [ownerId] comme `owner`.
+  /// Renvoie l'id du groupe. Transactionnel : un groupe sans propriétaire
+  /// n'existe jamais, même si l'insertion du membre échoue.
+  int createGroup(String name, int ownerId, int nowMs) {
+    late int groupId;
+    _tx(() {
+      final rs = _db.select(
+        'INSERT INTO groups (name, key_version, created_by, created_at, '
+        'last_activity_at) VALUES (?, 1, ?, ?, ?) RETURNING id',
+        [name, ownerId, nowMs, nowMs],
+      );
+      groupId = rs.first['id'] as int;
+      _db.execute(
+        'INSERT INTO group_members (group_id, user_id, role, added_at) '
+        'VALUES (?, ?, ?, ?)',
+        [groupId, ownerId, 'owner', nowMs],
+      );
+    });
+    return groupId;
+  }
+
+  /// Groupes dont [userId] est membre, du plus récemment actif au plus ancien.
+  List<({int id, String name, int keyVersion, String role})> groupsForUser(
+      int userId) {
+    final rs = _db.select(
+      'SELECT g.id, g.name, g.key_version, m.role FROM groups g '
+      'JOIN group_members m ON m.group_id = g.id '
+      'WHERE m.user_id = ? ORDER BY g.last_activity_at DESC, g.id DESC',
+      [userId],
+    );
+    return rs
+        .map((row) => (
+              id: row['id'] as int,
+              name: row['name'] as String,
+              keyVersion: row['key_version'] as int,
+              role: row['role'] as String,
+            ))
+        .toList();
+  }
+
+  /// Métadonnées d'un groupe, ou `null` s'il n'existe pas.
+  ({int id, String name, int keyVersion, int createdBy})? groupById(
+      int groupId) {
+    final rs = _db.select(
+      'SELECT id, name, key_version, created_by FROM groups WHERE id = ?',
+      [groupId],
+    );
+    if (rs.isEmpty) return null;
+    final row = rs.first;
+    return (
+      id: row['id'] as int,
+      name: row['name'] as String,
+      keyVersion: row['key_version'] as int,
+      createdBy: (row['created_by'] as int?) ?? 0,
+    );
+  }
+
+  /// Rôle (`owner` / `member`) de [userId] dans [groupId], ou `null` s'il n'en
+  /// est pas membre (ou si le groupe n'existe pas).
+  String? memberRole(int groupId, int userId) {
+    final rs = _db.select(
+      'SELECT role FROM group_members WHERE group_id = ? AND user_id = ?',
+      [groupId, userId],
+    );
+    if (rs.isEmpty) return null;
+    return rs.first['role'] as String;
+  }
+
+  /// Membres du groupe (`userId`, `email`, `role`), triés par email.
+  List<({int userId, String email, String role})> groupMembers(int groupId) {
+    final rs = _db.select(
+      'SELECT m.user_id, u.email, m.role FROM group_members m '
+      'JOIN users u ON u.id = m.user_id WHERE m.group_id = ? '
+      'ORDER BY u.email',
+      [groupId],
+    );
+    return rs
+        .map((row) => (
+              userId: row['user_id'] as int,
+              email: row['email'] as String,
+              role: row['role'] as String,
+            ))
+        .toList();
+  }
+
+  /// Inscrit [userId] dans [groupId] avec [role]. Idempotent : un membre déjà
+  /// présent n'est ni dupliqué ni changé (le premier inscrit reste `owner`).
+  void addGroupMember(int groupId, int userId, String role, int nowMs) {
+    _db.execute(
+      'INSERT OR IGNORE INTO group_members (group_id, user_id, role, added_at) '
+      'VALUES (?, ?, ?, ?)',
+      [groupId, userId, role, nowMs],
+    );
+    _touchGroup(groupId, nowMs);
+  }
+
+  /// Retire [userId] du groupe et **incrémente `key_version`** : la clé de
+  /// groupe (K_g) doit être changée par le propriétaire, sinon le partant en
+  /// garderait une copie utilisable du blob.
+  ///
+  /// Si plus aucun membre ne reste, le groupe et son blob sont supprimés.
+  /// Renvoie `true` si l'appartenance existait.
+  bool removeGroupMember(int groupId, int userId, int nowMs) {
+    var removed = false;
+    _tx(() {
+      _db.execute(
+        'DELETE FROM group_members WHERE group_id = ? AND user_id = ?',
+        [groupId, userId],
+      );
+      removed = (_db.select('SELECT changes()').first.values.first as int) > 0;
+      if (!removed) return;
+      _db.execute(
+        'UPDATE groups SET key_version = key_version + 1, last_activity_at = ? '
+        'WHERE id = ?',
+        [nowMs, groupId],
+      );
+      // Un groupe sans membre n'a plus d'ayant droit : il disparaît (cascade
+      // sur les appartenances et le blob).
+      _db.execute('DELETE FROM groups WHERE id = ? AND NOT EXISTS '
+          '(SELECT 1 FROM group_members WHERE group_id = groups.id)', [groupId]);
+    });
+    return removed;
+  }
+
+  /// Supprime le groupe (blob et appartenances en cascade).
+  void deleteGroup(int groupId) =>
+      _db.execute('DELETE FROM groups WHERE id = ?', [groupId]);
+
+  /// Supprime les groupes qui n'ont plus aucun membre. Renvoie le nombre
+  /// supprimé. Appelé après la suppression d'un compte (cascade).
+  int purgeEmptyGroups() {
+    _db.execute('DELETE FROM groups WHERE NOT EXISTS '
+        '(SELECT 1 FROM group_members WHERE group_id = groups.id)');
+    return _db.select('SELECT changes()').first.values.first as int;
+  }
+
+  /// Purge les groupes dont la dernière activité est antérieure à
+  /// [thresholdMs] (même politique que les comptes : `--stale-days`).
+  /// Renvoie le nombre de groupes supprimés.
+  int purgeStaleGroups(int thresholdMs) {
+    _db.execute('DELETE FROM groups WHERE last_activity_at < ?',
+        [thresholdMs]);
+    return _db.select('SELECT changes()').first.values.first as int;
+  }
+
+  void _touchGroup(int groupId, int nowMs) {
+    _db.execute('UPDATE groups SET last_activity_at = ? WHERE id = ?',
+        [nowMs, groupId]);
+  }
+
+  /// Change le rôle d'un membre (`owner` / `member`). Sert à la promotion
+  /// automatique quand le dernier `owner` quitte un groupe encore habité.
+  void setGroupMemberRole(int groupId, int userId, String role) {
+    _db.execute(
+      'UPDATE group_members SET role = ? WHERE group_id = ? AND user_id = ?',
+      [role, groupId, userId],
+    );
+  }
+
+  /// Blob du groupe « `(blob, version, timestamp, checksum)` » ou `null`.
+  ({int version, int timestamp, String checksum, int size})? groupVaultMeta(
+    int groupId,
+  ) {
+    final rs = _db.select(
+      'SELECT version, timestamp, checksum, length(blob) AS size '
+      'FROM group_vaults WHERE group_id = ?',
+      [groupId],
+    );
+    if (rs.isEmpty) return null;
+    final row = rs.first;
+    return (
+      version: row['version'] as int,
+      timestamp: row['timestamp'] as int,
+      checksum: row['checksum'] as String,
+      size: (row['size'] as int?) ?? 0,
+    );
+  }
+
+  /// Blob du groupe `(blob, version, timestamp, checksum)` ou `null`.
+  (Uint8List, int, int, String)? getGroupVault(int groupId) {
+    final rs = _db.select(
+      'SELECT blob, version, timestamp, checksum FROM group_vaults '
+      'WHERE group_id = ?',
+      [groupId],
+    );
+    if (rs.isEmpty) return null;
+    final row = rs.first;
+    return (
+      row['blob'] as Uint8List,
+      row['version'] as int,
+      row['timestamp'] as int,
+      row['checksum'] as String,
+    );
+  }
+
+  /// Stocke le blob du groupe et renvoie le timestamp **assigné par le
+  /// serveur** (même règle que [putVault] : horloge serveur, monotone —
+  /// l'horloge des membres n'est pas fiable).
+  int putGroupVault(int groupId, Uint8List blob, int version, String checksum,
+      int nowMs) {
+    _db.execute('''
+      INSERT INTO group_vaults (group_id, blob, version, timestamp, checksum, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(group_id) DO UPDATE SET
+        blob = excluded.blob,
+        version = excluded.version,
+        timestamp = MAX(excluded.timestamp, group_vaults.timestamp + 1),
+        checksum = excluded.checksum,
+        updated_at = excluded.updated_at
+    ''', [groupId, blob, version, nowMs, checksum, nowMs]);
+    _touchGroup(groupId, nowMs);
+    return groupVaultMeta(groupId)!.timestamp;
   }
 
   /// Ferme la base.

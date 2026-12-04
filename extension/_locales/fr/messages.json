@@ -153,6 +153,9 @@
   "emptyVault": {
     "message": "Coffre vide."
   },
+  "moreResults": {
+    "message": "Affinez la recherche pour voir les autres entrées."
+  },
   "untitledEntry": {
     "message": "(sans titre)"
   },

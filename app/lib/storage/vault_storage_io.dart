@@ -1,0 +1,159 @@
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+import 'vault_storage_base.dart';
+
+/// Nom du fichier du coffre.
+const vaultFileName = 'magicpassword.mpvault';
+
+/// Sous-répertoire du coffre dans le dossier de données de l'utilisateur.
+const _appDirName = 'magicpassword';
+
+VaultStorage createVaultStorage() => _IoVaultStorage();
+
+/// Dossier de données de l'app sous Linux, selon la XDG Base Directory
+/// Specification : `$XDG_DATA_HOME/magicpassword` (défaut
+/// `~/.local/share/magicpassword`).
+///
+/// [XDG_DATA_HOME] relatif est ignoré (la spec l'interdit) ; `null` si HOME
+/// manque ou n'est pas absolu.
+///
+/// Les chemins sont assemblés avec le contexte **POSIX** et non celui de
+/// l'hôte : XDG est une spécification Unix, et cette fonction est aussi
+/// exécutée là où Linux n'est pas la plateforme courante (tests unitaires sous
+/// Windows, où `p.join` produirait `\data\alice\magicpassword`).
+String? linuxDataDirFrom(Map<String, String> env) {
+  final posix = p.posix;
+  final xdgDataHome = env['XDG_DATA_HOME'];
+  if (xdgDataHome != null &&
+      xdgDataHome.isNotEmpty &&
+      posix.isAbsolute(xdgDataHome)) {
+    return posix.join(xdgDataHome, _appDirName);
+  }
+  final home = env['HOME'];
+  if (home == null || home.isEmpty || !posix.isAbsolute(home)) return null;
+  return posix.join(home, '.local', 'share', _appDirName);
+}
+
+/// Déplace le coffre hérité de [from] vers [to].
+///
+/// No-op (et `false`) si [from] est absent ou si [to] existe déjà : on
+/// n'écrase jamais un coffre existant. Le répertoire cible est créé au besoin.
+/// Renvoie `true` si le fichier a été déplacé.
+bool moveVaultFile(String from, String to) {
+  if (p.equals(from, to)) return false;
+  final source = File(from);
+  final target = File(to);
+  if (!source.existsSync() || target.existsSync()) return false;
+  try {
+    target.parent.createSync(recursive: true);
+  } catch (_) {
+    return false;
+  }
+  try {
+    // Même volume : simple renommage (atomique, conserve les droits).
+    source.renameSync(to);
+    return true;
+  } on FileSystemException {
+    // Volumes différents (EXDEV) : copie puis suppression de la source.
+  }
+  try {
+    target.writeAsBytesSync(source.readAsBytesSync(), flush: true);
+  } catch (_) {
+    return false;
+  }
+  try {
+    source.deleteSync();
+  } catch (_) {
+    // Copie réussie : la source reste, sans conséquence pour le coffre.
+  }
+  return true;
+}
+
+/// Implémentation disque (desktop / mobile).
+class _IoVaultStorage implements VaultStorage {
+  String? _dir;
+
+  @override
+  Future<void> init() async {
+    // Sous Linux le coffre vit dans le dossier de données de l'app
+    // (`~/.local/share/magicpassword`), pas dans `~/Documents` : Documents est
+    // un dossier *utilisateur* (cloud, sauvegardes, partage) où un blob
+    // chiffré n'a rien à faire, et path_provider y résolvait
+    // `getApplicationDocumentsDirectory()` — il créait même un `~/Documents`
+    // vide quand il n'existait pas.
+    //
+    // Ailleurs (Android/iOS/Windows/macOS) on garde le comportement
+    // historique : le répertoire Documents de l'application.
+    final candidates = <String>[
+      if (Platform.isLinux) ?linuxDataDirFrom(Platform.environment),
+      ?await _documentsDirPath(),
+      Directory.current.path,
+    ];
+
+    for (final dir in candidates) {
+      try {
+        Directory(dir).createSync(recursive: true);
+        _dir = dir;
+        break;
+      } catch (_) {
+        // Répertoire non créable → candidat suivant.
+      }
+    }
+    _dir ??= Directory.current.path;
+
+    await _migrateLegacyVault();
+  }
+
+  /// Ancien emplacement du coffre (<= 0.9.5 sous Linux) : le répertoire
+  /// Documents de l'utilisateur. `null` s'il n'est pas résolvable.
+  Future<String?> _documentsDirPath() async {
+    try {
+      return (await getApplicationDocumentsDirectory()).path;
+    } catch (_) {
+      // path_provider_linux >= 2.2 résout Documents via l'exécutable
+      // `xdg-user-dir` (paquet xdg-user-dirs). S'il est absent,
+      // getApplicationDocumentsDirectory() lève
+      // MissingPlatformDirectoryException (aucun fallback ~/Documents,
+      // contrairement aux versions antérieures). Repli ~/Documents, sans le
+      // créer : on ne fabrique pas un dossier utilisateur.
+      final home = Platform.environment['HOME'];
+      if (home == null || home.isEmpty) return null;
+      return p.join(home, 'Documents');
+    }
+  }
+
+  /// Déplace un coffre resté dans Documents vers son emplacement actuel
+  /// (`defaultVaultPath`), une seule fois : dès que la cible existe, plus rien
+  /// ne bouge.
+  Future<void> _migrateLegacyVault() async {
+    final docs = await _documentsDirPath();
+    if (docs == null) return;
+    moveVaultFile(p.join(docs, vaultFileName), defaultVaultPath);
+  }
+
+  @override
+  String get defaultVaultPath =>
+      p.join(_dir ?? Directory.current.path, vaultFileName);
+
+  @override
+  bool exists(String path) => File(path).existsSync();
+
+  @override
+  Uint8List readBytes(String path) =>
+      Uint8List.fromList(File(path).readAsBytesSync());
+
+  @override
+  Future<void> writeBytes(String path, Uint8List bytes) async {
+    await File(path).writeAsBytes(bytes, flush: true);
+  }
+
+  @override
+  Future<void> delete(String path) async {
+    final file = File(path);
+    if (file.existsSync()) await file.delete();
+  }
+}

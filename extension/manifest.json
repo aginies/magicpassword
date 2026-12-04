@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "MagicPassword",
-  "version": "0.7.5",
+  "version": "0.9.6",
   "default_locale": "fr",
   "description": "__MSG_extDescription__",
   "browser_specific_settings": {
@@ -25,7 +25,7 @@
     "https://*/*"
   ],
   "content_security_policy": {
-    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+    "extension_pages": "script-src 'self'; object-src 'self'"
   },
   "background": {
     "scripts": ["background.js"],

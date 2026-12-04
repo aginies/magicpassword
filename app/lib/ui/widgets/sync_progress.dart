@@ -23,6 +23,7 @@ class SyncProgressGate extends StatelessWidget {
   Widget build(BuildContext context) {
     final sync = context.watch<SyncService>();
     final l10n = AppLocalizations.of(context);
+    final scheme = Theme.of(context).colorScheme;
     // [child] est TOUJOURS au même endroit dans l'arbre (premier enfant du
     // Stack) : l'apparition/disparition du voile n'ajoute/retire que les
     // éléments superposés. Si child changeait de position (enfant direct vs
@@ -39,6 +40,12 @@ class SyncProgressGate extends StatelessWidget {
           const ModalBarrier(dismissible: false, color: Colors.black45),
           Center(
             child: Card(
+              // Couleur explicite : en thème AMOLED la carte par défaut
+              // (#0A0A0A, élévation 0 par le thème) posée sur le fond noir
+              // — lui-même assombri par la barrière — devient invisible :
+              // on croyait à un écran noir figé plutôt qu'à un sync en
+              // cours. `surfaceContainerHigh` garde le panneau lisible.
+              color: scheme.surfaceContainerHigh,
               elevation: 8,
               child: Padding(
                 padding: const EdgeInsets.symmetric(

@@ -73,6 +73,7 @@ const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as 
 const lockedView = $('lockedView');
 const unlockedView = $('unlockedView');
 const lockBtn = $('lockBtn');
+const headerConfigBtn = $('headerConfigBtn') as HTMLButtonElement;
 const fileInput = $('fileInput') as HTMLInputElement;
 const fileRow = $('fileRow');
 const fileName = $('fileName');
@@ -128,6 +129,15 @@ let email = '';
 /** Clé `storage.local` du remplissage automatique (lue aussi par `content.ts`). */
 const AUTOFILL_KEY = 'autofillOnLoad';
 
+/**
+ * Nombre maximal de lignes rendues dans la liste principale du popup.
+ *
+ * Le popup s'ouvre sur **tout** le coffre : 2000 entrées = 2000 `<li>` et leurs
+ * boutons, à chaque frappe. Au-delà du plafond, on invite à affiner — le
+ * filtrage, lui, reste complet (le total cherché ne change pas).
+ */
+const MAX_ROWS = 50;
+
 // ─── Utilitaires base64 ──────────────────────────────────────────────────────
 
 function bytesToB64(bytes: Uint8Array): string {
@@ -162,10 +172,23 @@ function renderEntries(): void {
   // peut apparaître deux fois (liste principale + section Favoris).
   totpCodeEls = [];
 
-  // Liste principale : toutes les entrées, filtrées par la recherche.
+  // Liste principale : les entrées filtrées, plafonnées. Un coffre de plusieurs
+  // milliers d'entrées reconstruisait autant de lignes DOM à chaque frappe ;
+  // au-delà de [MAX_ROWS], on invite à affiner (la recherche, elle, porte sur
+  // tout le coffre).
   entryList.innerHTML = '';
-  for (const entry of filtered) {
+  const shown = filtered.slice(0, MAX_ROWS);
+  for (const entry of shown) {
     entryList.appendChild(makeEntryLi(entry));
+  }
+  if (filtered.length > shown.length) {
+    const li = document.createElement('li');
+    li.className = 'hint';
+    li.textContent = t(
+      'moreResults',
+      'Affinez la recherche pour voir les autres entrées.',
+    );
+    entryList.appendChild(li);
   }
   if (filtered.length === 0) {
     const li = document.createElement('li');
@@ -186,8 +209,13 @@ function renderEntries(): void {
   favSection.hidden = favorites.length === 0;
 
   // (Re)démarre le rafraîchissement des codes 2FA (une passe, sans reconstruire).
-  paintTotpCodes();
-  startTotpTicker();
+  // Rien à peindre pour un coffre sans OTP : on ne lance ni la passe ni le timer.
+  if (totpCodeEls.length > 0) {
+    paintTotpCodes();
+    startTotpTicker();
+  } else {
+    stopTotpTicker();
+  }
 }
 
 /**
@@ -390,17 +418,29 @@ function makeCopyBtn(value: string, label: string, icon: SVGElement, isSecret = 
 // ─── Vues ────────────────────────────────────────────────────────────────────
 
 function showLocked(): void {
+  // En-tête orange : le coffre est verrouillé, il faut ressaisir le mot de
+  // passe maître. Le HTML part déjà avec `body.locked` (pas de clignotement
+  // bleu avant le premier `refresh()`).
+  document.body.classList.add('locked');
   lockedView.hidden = false;
   unlockedView.hidden = true;
   lockBtn.hidden = true;
+  // L'engrenage reste accessible ici : c'est la seule façon de changer de
+  // serveur (ou d'URL/email) sans déverrouiller un coffre d'abord.
+  headerConfigBtn.hidden = false;
   stopTotpTicker();
   renderMode();
 }
 
 function showUnlocked(name: string): void {
+  // En-tête bleu nuit : état normal, coffre ouvert.
+  document.body.classList.remove('locked');
   lockedView.hidden = true;
   unlockedView.hidden = false;
   lockBtn.hidden = false;
+  // Déverrouillé, l'engrenage vit dans la barre du coffre (à côté du nom) :
+  // pas de doublon dans l'en-tête.
+  headerConfigBtn.hidden = true;
   vaultName.textContent = `${name} (${entries.length})`;
   // Section Favoris repliée à chaque ouverture du coffre.
   favSection.open = false;
@@ -716,8 +756,10 @@ modeOnlineBtn.addEventListener('click', () => void setMode('online'));
 openBtn.addEventListener('click', openVault);
 openWindowBtn.addEventListener('click', () => void openVaultWindow());
 onlineUnlockBtn.addEventListener('click', onlineUnlock);
-// Serveur non configuré : la configuration doit être accessible ICI (vue
-// verrouillée) — le bouton ⚙️ de l'en-tête n'existe qu'une fois déverrouillé.
+// Configuration accessible aussi VERROUILLÉ (en-tête) : changer de serveur,
+// d'URL/email ou d'auto-lock ne doit pas exiger un coffre déverrouillé.
+headerConfigBtn.addEventListener('click', () => void openConfig());
+// Serveur non configuré : le message de la vue verrouillée renvoie aussi ici.
 onlineConfigBtn.addEventListener('click', () => void openConfig());
 configBtn.addEventListener('click', () => void openConfig());
 passwordInput.addEventListener('keydown', (e) => {
@@ -733,9 +775,10 @@ lockBtn.addEventListener('click', async () => {
   await sendRequest({ type: 'LOCK' });
   entries = [];
   pendingB64 = null;
-  // « Rester connecté » : le jeton persisté survit au verrouillage (le mot de
-  // passe maître reste la seule porte du contenu). On recharge l'état réel
-  // plutôt que de forcer la re-saisie du mot de passe serveur.
+  // Le verrouillage purge le jeton de session, et il n'existe aucune copie
+  // persistée : on recharge donc l'état réel et le mot de passe serveur sera
+  // redemandé à la prochaine ouverture (seul le mot de passe maître était
+  // demandé auparavant, au prix d'un Bearer de 24 h écrit en clair).
   await loadSettings();
   passwordInput.value = '';
   onlineServerPassword.value = '';
@@ -750,14 +793,40 @@ lockBtn.addEventListener('click', async () => {
   }
   showLocked();
 });
+/**
+ * Debounce de la recherche (150 ms, comme le rafraîchissement du badge in-page).
+ *
+ * `renderEntries` jette et reconstruit toutes les lignes : le faire par frappe
+ * rendait la saisie saccadée sur un gros coffre, pour un résultat intermédiaire
+ * que personne n'a le temps de lire.
+ */
+let searchTimer: number | null = null;
+
+function renderEntriesSoon(): void {
+  if (searchTimer !== null) window.clearTimeout(searchTimer);
+  searchTimer = window.setTimeout(() => {
+    searchTimer = null;
+    renderEntries();
+  }, 150);
+}
+
+/** Rend immédiatement (effacement de la recherche : action explicite). */
+function renderEntriesNow(): void {
+  if (searchTimer !== null) {
+    window.clearTimeout(searchTimer);
+    searchTimer = null;
+  }
+  renderEntries();
+}
+
 searchInput.addEventListener('input', () => {
   updateSearchClear();
-  renderEntries();
+  renderEntriesSoon();
 });
 searchClearBtn.addEventListener('click', () => {
   searchInput.value = '';
   updateSearchClear();
-  renderEntries();
+  renderEntriesNow();
   searchInput.focus();
 });
 generateBtn.addEventListener('click', async () => {

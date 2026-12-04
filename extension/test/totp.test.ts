@@ -1,18 +1,17 @@
 /**
- * Tests TOTP (`src/totp.ts`) : calcul des codes et lecture des champs du coffre.
+ * TOTP tests (`src/totp.ts`): code computation and vault field reading.
  *
- * Ce qui est verrouillé ici :
- * 1. les codes sont **exacts** — vecteurs de la RFC 6238 (SHA1, SHA256, SHA512) :
- *    un code faux fait échouer la connexion et donne l'impression que le
- *    gestionnaire est cassé ;
- * 2. les trois conventions de stockage du coffre sont lues (URI `otpauth://`
- *    complète, secret Base32 nu, entrée KeePassXC historique recomposée par le
- *    parser en URI) ;
- * 3. tout ce qui n'est pas un secret exploitable renvoie `null` — mieux vaut
- *    laisser le champ vide que saisir n'importe quoi ;
- * 4. HOTP (codes à compteur) est refusé : il ne peut pas être rejoué.
+ * What is locked here:
+ * 1. the codes are **exact** — RFC 6238 vectors (SHA1, SHA256, SHA512): a wrong
+ *    code makes the sign-in fail and gives the impression that the manager is
+ *    broken;
+ * 2. the three vault storage conventions are read (full `otpauth://` URI, bare
+ *    Base32 secret, legacy KeePassXC entry recomposed into a URI by the parser);
+ * 3. anything that is not a usable secret returns `null` — better an empty
+ *    field than anything typed in;
+ * 4. HOTP (counter codes) is refused: it cannot be replayed.
  *
- * Usage : npx tsx test/totp.test.ts
+ * Usage: npx tsx test/totp.test.ts
  */
 
 import {
@@ -39,10 +38,10 @@ function eq<T>(actual: T, expected: T, label: string): void {
   const a = JSON.stringify(actual);
   const e = JSON.stringify(expected);
   if (a === e) ok(`${label} = ${e}`);
-  else fail(`${label} : attendu ${e}, obtenu ${a}`);
+  else fail(`${label}: expected ${e}, got ${a}`);
 }
 
-/** Base32 des secrets de la RFC 6238 (annexe B). */
+/** Base32 of the RFC 6238 secrets (annex B). */
 const SEEDS: Record<OtpAlgorithm, string> = {
   SHA1: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ',
   SHA256: 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZA',
@@ -50,7 +49,7 @@ const SEEDS: Record<OtpAlgorithm, string> = {
     'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQGEZDGNA',
 };
 
-/** Vecteurs publiés (8 chiffres), mêmes instants pour les trois algorithmes. */
+/** Published vectors (8 digits), same instants for the three algorithms. */
 const VECTORS: Array<[number, Record<OtpAlgorithm, string>]> = [
   [59, { SHA1: '94287082', SHA256: '46119246', SHA512: '90693936' }],
   [1111111109, { SHA1: '07081804', SHA256: '68084774', SHA512: '25091201' }],
@@ -60,103 +59,103 @@ const VECTORS: Array<[number, Record<OtpAlgorithm, string>]> = [
   [20000000000, { SHA1: '65353130', SHA256: '77737706', SHA512: '47863826' }],
 ];
 
-console.log('vecteurs RFC 6238 :');
+console.log('RFC 6238 vectors:');
 for (const algorithm of ['SHA1', 'SHA256', 'SHA512'] as OtpAlgorithm[]) {
   for (const [time, expected] of VECTORS) {
     const config = parseOtp(
       `otpauth://totp/Test?secret=${SEEDS[algorithm]}&algorithm=${algorithm}&digits=8&period=30`,
     );
     if (!config) {
-      fail(`${algorithm} : URI non analysée`);
+      fail(`${algorithm}: URI not parsed`);
       continue;
     }
     eq(totpCodeAt(config, time), expected[algorithm], `${algorithm} T=${time}`);
   }
 }
 
-console.log('lecture d’une URI otpauth:// :');
+console.log('reading an otpauth:// URI:');
 {
   const config = parseOtp(
-    'otpauth://totp/Banque%3Amoi%40exemple.fr?secret=JBSWY3DPEHPK3PXP&issuer=Banque&digits=6&period=60&algorithm=SHA256',
+    'otpauth://totp/Bank%3Ame%40example.fr?secret=JBSWY3DPEHPK3PXP&issuer=Bank&digits=6&period=60&algorithm=SHA256',
   );
-  eq(config?.label, 'Banque:moi@exemple.fr', 'libellé décodé');
-  eq(config?.period, 60, 'période');
-  eq(config?.digits, 6, 'chiffres');
-  eq(config?.algorithm, 'SHA256', 'algorithme');
-  eq(config?.secret.length, 10, 'secret décodé (octets)');
+  eq(config?.label, 'Bank:me@example.fr', 'decoded label');
+  eq(config?.period, 60, 'period');
+  eq(config?.digits, 6, 'digits');
+  eq(config?.algorithm, 'SHA256', 'algorithm');
+  eq(config?.secret.length, 10, 'decoded secret (bytes)');
 
-  // Paramètres absents : défauts de l'écosystème.
+  // Missing parameters: ecosystem defaults.
   const defaults = parseOtp('otpauth://totp/X?secret=JBSWY3DPEHPK3PXP');
-  eq(defaults?.digits, 6, 'chiffres par défaut');
-  eq(defaults?.period, 30, 'période par défaut');
-  eq(defaults?.algorithm, 'SHA1', 'algorithme par défaut');
+  eq(defaults?.digits, 6, 'default digits');
+  eq(defaults?.period, 30, 'default period');
+  eq(defaults?.algorithm, 'SHA1', 'default algorithm');
 
-  // Paramètres fantaisistes : on retombe sur les défauts plutôt que de produire
-  // un code qui n'aura aucune chance d'être accepté.
+  // Wild parameters: fall back to the defaults rather than produce a code that
+  // has no chance of being accepted.
   const wild = parseOtp('otpauth://totp/X?secret=JBSWY3DPEHPK3PXP&digits=99&period=0');
-  eq(wild?.digits, 6, 'chiffres hors bornes → défaut');
-  eq(wild?.period, 30, 'période hors bornes → défaut');
+  eq(wild?.digits, 6, 'out-of-range digits → default');
+  eq(wild?.period, 30, 'out-of-range period → default');
 }
 
-console.log('secret Base32 nu (KeePassXC historique) :');
+console.log('bare Base32 secret (legacy KeePassXC):');
 {
   const config = parseOtp('JBSW Y3DP EHPK 3PXP');
-  eq(config?.digits, 6, 'chiffres');
-  eq(config?.period, 30, 'période');
-  eq(config?.secret.length, 10, 'espaces ignorés');
+  eq(config?.digits, 6, 'digits');
+  eq(config?.period, 30, 'period');
+  eq(config?.secret.length, 10, 'spaces ignored');
 
-  // Le parser recompose les champs `TOTP Seed` + `TOTP Settings` en URI.
+  // The parser recomposes the `TOTP Seed` + `TOTP Settings` fields into a URI.
   const legacy = parseOtp(
     'otpauth://totp/?secret=JBSWY3DPEHPK3PXP&period=60&digits=8&algorithm=SHA256',
   );
-  eq(legacy?.period, 60, 'réglages repris (période)');
-  eq(legacy?.digits, 8, 'réglages repris (chiffres)');
+  eq(legacy?.period, 60, 'settings carried over (period)');
+  eq(legacy?.digits, 8, 'settings carried over (digits)');
 }
 
-console.log('entrées du coffre :');
+console.log('vault entries:');
 {
   const withUri = {
-    otp: 'otpauth://totp/Banque?secret=JBSWY3DPEHPK3PXP',
+    otp: 'otpauth://totp/Bank?secret=JBSWY3DPEHPK3PXP',
   };
-  eq(otpFromEntry(withUri)?.digits, 6, 'entrée avec URI');
-  eq(otpFromEntry({ otp: '' }), null, 'entrée sans 2FA');
-  eq(otpFromEntry({ otp: '   ' }), null, 'champ vide');
-  eq(otpFromEntry(null), null, 'entrée absente');
+  eq(otpFromEntry(withUri)?.digits, 6, 'entry with a URI');
+  eq(otpFromEntry({ otp: '' }), null, 'entry without 2FA');
+  eq(otpFromEntry({ otp: '   ' }), null, 'empty field');
+  eq(otpFromEntry(null), null, 'entry missing');
 }
 
-console.log('entrées refusées (jamais de code au hasard) :');
+console.log('refused inputs (never a random code):');
 {
-  eq(parseOtp(''), null, 'chaîne vide');
-  eq(parseOtp('ceci n’est pas un secret'), null, 'texte libre');
-  eq(parseOtp('otpauth://totp/X'), null, 'URI sans secret');
-  eq(parseOtp('otpauth://totp/X?secret=!!!!'), null, 'secret Base32 invalide');
-  eq(parseOtp('otpauth://hotp/X?secret=JBSWY3DPEHPK3PXP&counter=1'), null, 'HOTP refusé');
-  eq(parseOtp('https://exemple.fr/otpauth'), null, 'autre protocole');
-  eq(base32Decode(''), null, 'base32 vide');
-  eq(base32Decode('0189'), null, 'base32 hors alphabet');
+  eq(parseOtp(''), null, 'empty string');
+  eq(parseOtp('this is not a secret.'), null, 'free text');
+  eq(parseOtp('otpauth://totp/X'), null, 'URI without a secret');
+  eq(parseOtp('otpauth://totp/X?secret=!!!!'), null, 'invalid Base32 secret');
+  eq(parseOtp('otpauth://hotp/X?secret=JBSWY3DPEHPK3PXP&counter=1'), null, 'HOTP refused');
+  eq(parseOtp('https://example.fr/otpauth'), null, 'other protocol');
+  eq(base32Decode(''), null, 'empty base32');
+  eq(base32Decode('0189'), null, 'base32 outside the alphabet');
 }
 
-console.log('compte à rebours :');
+console.log('countdown:');
 {
   const config = parseOtp('otpauth://totp/X?secret=JBSWY3DPEHPK3PXP&period=30');
-  if (!config) fail('config absente');
+  if (!config) fail('missing config');
   else {
-    eq(totpSecondsLeft(config, 0), 30, 'début de période');
-    eq(totpSecondsLeft(config, 29), 1, 'fin de période');
-    eq(totpSecondsLeft(config, 30), 30, 'période suivante');
-    // Deux instants d'une même fenêtre donnent le même code ; le suivant non.
-    eq(totpCodeAt(config, 1) === totpCodeAt(config, 29), true, 'code stable sur la fenêtre');
-    eq(totpCodeAt(config, 1) === totpCodeAt(config, 31), false, 'code renouvelé');
-    // Le code d'une entrée à 8 chiffres fait bien 8 caractères zéro-comblés.
+    eq(totpSecondsLeft(config, 0), 30, 'start of period');
+    eq(totpSecondsLeft(config, 29), 1, 'end of period');
+    eq(totpSecondsLeft(config, 30), 30, 'next period');
+    // Two instants of the same window give the same code; the next one does not.
+    eq(totpCodeAt(config, 1) === totpCodeAt(config, 29), true, 'code stable over the window');
+    eq(totpCodeAt(config, 1) === totpCodeAt(config, 31), false, 'code renewed');
+    // The code of an 8-digit entry is indeed 8 zero-padded characters.
     const eight = parseOtp(
       'otpauth://totp/X?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&digits=8',
     );
-    if (eight) eq(totpCodeAt(eight, 59), '94287082', '8 chiffres');
+    if (eight) eq(totpCodeAt(eight, 59), '94287082', '8 digits');
   }
 }
 
 if (failures > 0) {
-  console.error(`\n✗ ${failures} test(s) TOTP en échec`);
+  console.error(`\n✗ ${failures} failing TOTP test(s)`);
   process.exit(1);
 }
 console.log('\n✓ TOTP OK');

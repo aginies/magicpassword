@@ -16,6 +16,9 @@ import 'package:magicpassword_server/server.dart';
 ///                      (sinon `STALE_DAYS`, défaut 360 ; `0` désactive).
 /// - `--registration-token T` : exiger ce jeton pour créer un compte
 ///                      (sinon `REGISTRATION_TOKEN`, défaut vide = inscription ouverte).
+/// - `--trust-proxy`  : faire confiance à `X-Forwarded-For` (sinon `TRUST_PROXY=1`).
+///                      À n'activer que derrière un reverse proxy maîtrisé :
+///                      sinon n'importe quel client choisit son IP de rate limit.
 /// - `--version`      : afficher la version du serveur et quitter.
 /// - `-h`, `--help`   : afficher l'aide.
 ///
@@ -26,6 +29,7 @@ Future<void> main(List<String> args) async {
   int? portArg;
   int? staleDaysArg;
   String? registrationToken;
+  bool? trustProxyArg;
 
   void usage() {
     stdout.writeln(
@@ -36,6 +40,7 @@ Future<void> main(List<String> args) async {
       '  --port N         port d\'écoute (PORT, défaut 8888)\n'
       '  --stale-days N   purger les comptes inactifs depuis plus de N jours (STALE_DAYS, défaut 360 ; 0 désactive)\n'
       '  --registration-token T  exiger ce jeton pour créer un compte (REGISTRATION_TOKEN, défaut : inscription ouverte)\n'
+      '  --trust-proxy    lire X-Forwarded-For, à n\'utiliser que derrière un proxy de confiance (TRUST_PROXY=1)\n'
       '  --version        afficher la version du serveur et quitter\n'
       '  -h, --help       afficher cette aide\n',
     );
@@ -89,6 +94,9 @@ Future<void> main(List<String> args) async {
         }
         registrationToken = args[++i];
         break;
+      case '--trust-proxy':
+        trustProxyArg = true;
+        break;
       default:
         stderr.writeln('Erreur : option inconnue « $a ».');
         usage();
@@ -101,6 +109,10 @@ Future<void> main(List<String> args) async {
   final port = portArg ?? int.tryParse(Platform.environment['PORT'] ?? '') ?? 8888;
   final staleDays = staleDaysArg ?? int.tryParse(Platform.environment['STALE_DAYS'] ?? '') ?? 360;
   final regToken = registrationToken ?? Platform.environment['REGISTRATION_TOKEN'] ?? '';
+  // Un booléen d'environnement : seule une valeur affirmative active le mode.
+  final trustProxy = trustProxyArg ??
+      const {'1', 'true', 'yes', 'on'}
+          .contains((Platform.environment['TRUST_PROXY'] ?? '').trim().toLowerCase());
 
   final db = _openDb(dbPath);
 
@@ -108,6 +120,11 @@ Future<void> main(List<String> args) async {
   // au démarrage puis une fois par jour. Un compte est « actif » s'il a été
   // utilisé (login / pull / push) récemment ; sinon il est considéré orphelin
   // (app désinstallée, données locales effacées, …) et supprimé.
+  //
+  // Même politique pour les groupes de partage : une activité = création,
+  // ajout d'un membre ou push du blob. Un groupe que plus personne n'ouvre
+  // depuis [staleDays] jours (et dont les membres ont donc aussi des comptes
+  // inactifs) part avec son blob.
   if (staleDays > 0) {
     void purge() {
       final threshold = DateTime.now().millisecondsSinceEpoch -
@@ -117,17 +134,27 @@ Future<void> main(List<String> args) async {
         stdout.writeln(
             'Nettoyage : $purged compte(s) inactif(s) depuis > $staleDays j supprimé(s).');
       }
+      final purgedGroups = db.purgeStaleGroups(threshold);
+      if (purgedGroups > 0) {
+        stdout.writeln(
+            'Nettoyage : $purgedGroups groupe(s) inactif(s) depuis > $staleDays j supprimé(s).');
+      }
     }
 
     purge();
     Timer.periodic(const Duration(days: 1), (_) => purge());
   }
 
-  final server = SyncServer(db, null, const Duration(hours: 24), null, regToken);
+  final server = SyncServer(
+      db, null, const Duration(hours: 24), null, regToken, null, 4, trustProxy);
 
   final s = await io.serve(server.handler, '0.0.0.0', port);
   stdout.writeln(
       'MagicPassword sync server → http://${s.address.host}:${s.port} (db: $dbPath)');
+  if (trustProxy) {
+    stdout.writeln(
+        'X-Forwarded-For : pris en compte (proxy de confiance déclaré).');
+  }
   stdout.writeln('Le canal doit être TLS en production (reverse proxy).');
 }
 

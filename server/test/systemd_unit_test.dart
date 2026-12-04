@@ -2,24 +2,25 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 
-/// Vérifie l'unité systemd livrée avec le serveur ([systemd/magicpassword-sync.service]).
+/// Checks the systemd unit shipped with the server
+/// ([systemd/magicpassword-sync.service]).
 ///
-/// Une unité casse silencieusement au déploiement : on la « teste » donc en
-/// vérifiant que ses valeurs restent cohérentes avec le reste du dépôt (nom du
-/// binaire produit par `build.sh`, répertoire d'état, variables d'environnement
-/// documentées). L'unité elle-même est validée syntaxiquement par
-/// `systemd-analyze verify` (voir INSTALL.md).
+/// A unit fails silently at deployment: it is therefore "tested" here by
+/// checking that its values stay consistent with the rest of the repository
+/// (binary name produced by `build.sh`, state directory, documented environment
+/// variables). The unit itself is validated syntactically by
+/// `systemd-analyze verify` (see INSTALL.md).
 void main() {
   final serviceFile = File('systemd/magicpassword-sync.service');
 
-  /// section → clé → valeur (dernière valeur gagnante, comme systemd).
+  /// section → key → value (last value wins, like systemd).
   final unit = <String, Map<String, String>>{};
 
   String? value(String section, String key) => unit[section]?[key];
 
   setUpAll(() {
     expect(serviceFile.existsSync(), isTrue,
-        reason: 'unité systemd absente : ${serviceFile.path}');
+        reason: 'systemd unit missing: ${serviceFile.path}');
     var section = '';
     for (final raw in serviceFile.readAsLinesSync()) {
       final line = raw.trim();
@@ -38,63 +39,63 @@ void main() {
     }
   });
 
-  test('l’unité est activable au démarrage de la machine', () {
+  test('the unit can be enabled at boot', () {
     expect(value('Install', 'WantedBy'), 'multi-user.target');
     expect(value('Unit', 'After'), contains('network-online.target'));
     expect(value('Unit', 'Description'), isNotEmpty);
     expect(value('Service', 'Type'), 'simple');
   });
 
-  test('ExecStart lance le binaire produit par build.sh', () {
+  test('ExecStart runs the binary produced by build.sh', () {
     final exec = value('Service', 'ExecStart');
     expect(exec, isNotNull);
-    expect(exec, startsWith('/'), reason: 'chemin absolu obligatoire');
+    expect(exec, startsWith('/'), reason: 'absolute path required');
     expect(exec, isNot(contains(' ')),
-        reason: 'pas d’argument : tout passe par l’environnement');
+        reason: 'no argument: everything goes through the environment');
     expect(exec!.split('/').last, 'magicpassword-sync-server');
 
     final build = File('../build.sh').readAsStringSync();
     expect(build, contains('magicpassword-sync-server'),
-        reason: 'build.sh doit produire le binaire référencé par l’unité');
+        reason: 'build.sh must produce the binary referenced by the unit');
   });
 
-  test('le service tourne sous un compte système dédié, sans privilège', () {
+  test('the service runs under a dedicated system account, unprivileged', () {
     expect(value('Service', 'User'), 'magicpassword');
     expect(value('Service', 'Group'), 'magicpassword');
     expect(value('Service', 'User'), isNot(anyOf('root', '0')));
     expect(value('Service', 'NoNewPrivileges'), 'yes');
   });
 
-  test('la base SQLite vit dans le StateDirectory (accessible en écriture)', () {
+  test('the SQLite database lives in the StateDirectory (writable)', () {
     final state = value('Service', 'StateDirectory');
     expect(state, 'magicpassword');
     expect(value('Service', 'StateDirectoryMode'), '0700');
     expect(value('Service', 'ProtectSystem'), 'strict',
-        reason: 'strict rend /usr et /etc en lecture seule');
+        reason: 'strict makes /usr and /etc read-only');
 
     final dbPath = _env('DB_PATH');
     expect(dbPath, isNotNull);
     final dir = dbPath!.substring(0, dbPath.lastIndexOf('/'));
     expect(dir, '/var/lib/$state',
-        reason: 'sinon le serveur ne peut pas écrire sa base');
+        reason: 'otherwise the server cannot write its database');
   });
 
-  test('les variables du serveur sont surchargeables par un fichier local', () {
+  test('the server variables can be overridden by a local file', () {
     for (final key in ['PORT', 'DB_PATH', 'STALE_DAYS']) {
-      expect(_env(key), isNotNull, reason: '$key doit avoir une valeur par défaut');
+      expect(_env(key), isNotNull, reason: '$key must have a default value');
     }
     final envFile = value('Service', 'EnvironmentFile');
     expect(envFile, isNotNull);
     expect(envFile, startsWith('-'),
-        reason: 'le fichier doit rester facultatif (sinon démarrage en échec)');
+        reason: 'the file must stay optional (otherwise startup fails)');
   });
 
-  test('redémarrage automatique en cas d’échec', () {
+  test('automatic restart on failure', () {
     expect(value('Service', 'Restart'), 'on-failure');
     expect(value('Service', 'RestartSec'), isNotNull);
   });
 
-  test('durcissement : sandbox minimale et sockets Unix pour journald', () {
+  test('hardening: minimal sandbox and Unix sockets for journald', () {
     const hardened = {
       'PrivateTmp': 'yes',
       'ProtectHome': 'yes',
@@ -110,25 +111,25 @@ void main() {
       'UMask': '0077',
     };
     hardened.forEach((key, expected) {
-      expect(value('Service', key), expected, reason: '$key attendu à $expected');
+      expect(value('Service', key), expected, reason: '$key expected at $expected');
     });
 
     final families = value('Service', 'RestrictAddressFamilies')!.split(' ');
     expect(families, contains('AF_UNIX'),
-        reason: 'journald et NSS passent par des sockets Unix');
+        reason: 'journald and NSS go through Unix sockets');
     expect(families, containsAll(['AF_INET', 'AF_INET6']));
     expect(families, isNot(contains('AF_PACKET')));
   });
 
-  test('la documentation d’installation cite l’unité', () {
+  test('the installation documentation mentions the unit', () {
     for (final doc in ['../INSTALL.md', '../INSTALL.fr.md']) {
       expect(File(doc).readAsStringSync(), contains('magicpassword-sync.service'),
-          reason: '$doc doit expliquer comment installer l’unité');
+          reason: '$doc must explain how to install the unit');
     }
   });
 }
 
-/// Valeur d'une variable `Environment=CLÉ=valeur` de l'unité.
+/// Value of an `Environment=KEY=value` variable of the unit.
 String? _env(String key) {
   final file = File('systemd/magicpassword-sync.service');
   for (final raw in file.readAsLinesSync()) {
