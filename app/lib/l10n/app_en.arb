@@ -338,6 +338,8 @@
   "vaultHistoryRestored": "Version restored",
   "vaultHistoryRestoreFailed": "Restore failed.",
 
+  "devices": "Devices",
+
   "yourDevices": "Your devices",
   "yourDevicesHint": "Sessions signed in to your sync account.",
   "deviceCurrent": "This device",

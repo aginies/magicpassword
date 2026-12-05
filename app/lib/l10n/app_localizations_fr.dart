@@ -1111,6 +1111,9 @@ class AppLocalizationsFr extends AppLocalizations {
   String get vaultHistoryRestoreFailed => 'Restauration impossible.';
 
   @override
+  String get devices => 'Appareils';
+
+  @override
   String get yourDevices => 'Vos appareils';
 
   @override

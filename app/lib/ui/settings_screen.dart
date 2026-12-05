@@ -184,17 +184,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ),
         ),
-        // « Vos appareils » : sessions du compte, révocables une par une.
-        ListTile(
-          leading: const Icon(Icons.devices_other),
-          title: Text(l10n.yourDevices),
-          subtitle: Text(l10n.yourDevicesHint),
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => const DevicesScreen(),
-            ),
-          ),
-        ),
         ListTile(
           leading: const Icon(Icons.person_remove, color: Colors.red),
           title: Text(l10n.syncDeleteAccount),
@@ -901,6 +890,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
             children: _buildSyncTiles(context),
           ),
           const SizedBox(height: 12),
+
+          // Appareils : sessions du compte de sync (renommage, révocation) —
+          // groupe dédié, sorti de la section Sync. Masqué sans session
+          // active : sans connexion, il n'y a rien à gérer.
+          if (sync.isAuthenticated) ...[
+            _SectionCard(
+              title: l10n.devices,
+              icon: Icons.devices_other,
+              children: [
+                ListTile(
+                  leading: const Icon(Icons.devices_other),
+                  title: Text(l10n.yourDevices),
+                  subtitle: Text(l10n.yourDevicesHint),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const DevicesScreen(),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
 
           // Données
           _SectionCard(

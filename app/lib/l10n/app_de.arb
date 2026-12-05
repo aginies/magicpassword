@@ -338,6 +338,8 @@
   "vaultHistoryRestored": "Version wiederhergestellt",
   "vaultHistoryRestoreFailed": "Wiederherstellung fehlgeschlagen.",
 
+  "devices": "Geräte",
+
   "yourDevices": "Ihre Geräte",
   "yourDevicesHint": "Mit Ihrem Sync-Konto angemeldete Sitzungen.",
   "deviceCurrent": "Dieses Gerät",

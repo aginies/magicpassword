@@ -1975,6 +1975,12 @@ abstract class AppLocalizations {
   /// **'Restauration impossible.'**
   String get vaultHistoryRestoreFailed;
 
+  /// No description provided for @devices.
+  ///
+  /// In fr, this message translates to:
+  /// **'Appareils'**
+  String get devices;
+
   /// No description provided for @yourDevices.
   ///
   /// In fr, this message translates to:

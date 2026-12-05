@@ -1103,6 +1103,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get vaultHistoryRestoreFailed => 'Wiederherstellung fehlgeschlagen.';
 
   @override
+  String get devices => 'Geräte';
+
+  @override
   String get yourDevices => 'Ihre Geräte';
 
   @override

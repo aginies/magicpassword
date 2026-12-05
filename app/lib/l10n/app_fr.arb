@@ -354,6 +354,8 @@
   "vaultHistoryRestored": "Version restaurée",
   "vaultHistoryRestoreFailed": "Restauration impossible.",
 
+  "devices": "Appareils",
+
   "yourDevices": "Vos appareils",
   "yourDevicesHint": "Sessions connectées à votre compte de synchronisation.",
   "deviceCurrent": "Cet appareil",
