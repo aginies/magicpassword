@@ -224,14 +224,79 @@ class _VaultScreenState extends State<VaultScreen> {
 
   /// Tile d'une entrée (partagée par la liste simple et la liste groupée
   /// « Réutilisés »).
+  ///
+  /// Glisser latéralement (vers la droite comme vers la gauche) = supprimer
+  /// vers la corbeille, **avec confirmation** — même geste que la feuille de
+  /// détail d'un groupe. Désactivé en mode sélection : le tap y bascule la
+  /// sélection, pas l'ouverture du détail.
   Widget _buildEntryTile(Entry e, VaultController vault) {
-    return EntryTile(
-      entry: e,
-      selecting: _selecting,
-      selected: _selected.contains(e),
-      onTap: () => _selecting ? _toggleSelect(e) : _openDetail(e),
-      onLongPress: () => _onLongPress(e),
-      onFavorite: () => vault.toggleFavorite(e),
+    return Dismissible(
+      key: ObjectKey(e),
+      direction:
+          _selecting ? DismissDirection.none : DismissDirection.horizontal,
+      // Les deux sens : le fond rouge apparaît du côté libéré (même style
+      // que la feuille de détail d'un groupe).
+      background: _swipeDeleteBackground(context, leading: false),
+      secondaryBackground: _swipeDeleteBackground(context, leading: true),
+      // La suppression réelle est faite ici et `false` est renvoyé : c'est le
+      // contrôleur (notifyListeners après la sauvegarde) qui fait disparaître
+      // la ligne — si l'écriture du coffre échoue, l'entrée reste à sa place.
+      confirmDismiss: (_) => _confirmSwipeDelete(e, vault),
+      child: EntryTile(
+        entry: e,
+        selecting: _selecting,
+        selected: _selected.contains(e),
+        onTap: () => _selecting ? _toggleSelect(e) : _openDetail(e),
+        onLongPress: () => _onLongPress(e),
+        onFavorite: () => vault.toggleFavorite(e),
+      ),
+    );
+  }
+
+  /// Confirmation du glissement (« sera déplacée vers la corbeille »), puis
+  /// suppression. Renvoie **toujours** `false` : le [Dismissible] ne doit pas
+  /// retirer lui-même la ligne — seule une sauvegarde réussie la fait
+  /// disparaître (via notifyListeners).
+  Future<bool> _confirmSwipeDelete(Entry e, VaultController vault) async {
+    final l10n = AppLocalizations.of(context);
+    final confirmed = await confirmDialog(
+      context,
+      title: l10n.deleteEntryTitle,
+      content: Text(
+        l10n.deleteEntryMsg(e.title.isNotEmpty ? e.title : l10n.noTitle),
+      ),
+      confirmLabel: l10n.delete,
+    );
+    if (!confirmed || !mounted || !vault.isUnlocked) return false;
+    await vault.deleteEntry(e);
+    return false;
+  }
+
+  /// Fond rouge du geste « supprimer » (même style que la feuille de détail
+  /// d'un groupe) : [leading] aligne à gauche (glissement vers la droite) ou
+  /// à droite (glissement vers la gauche).
+  Widget _swipeDeleteBackground(
+    BuildContext context, {
+    required bool leading,
+  }) {
+    final l10n = AppLocalizations.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      alignment: leading ? Alignment.centerLeft : Alignment.centerRight,
+      decoration: BoxDecoration(
+        color: scheme.errorContainer,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.delete_outline, color: scheme.onErrorContainer),
+          const SizedBox(width: 8),
+          Text(l10n.delete, style: TextStyle(color: scheme.onErrorContainer)),
+        ],
+      ),
     );
   }
 
