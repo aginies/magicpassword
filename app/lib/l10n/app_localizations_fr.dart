@@ -125,6 +125,20 @@ class AppLocalizationsFr extends AppLocalizations {
   String get open => 'Ouvrir';
 
   @override
+  String get undo => 'Annuler';
+
+  @override
+  String entryDeleted(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count entrées supprimées',
+      one: 'Entrée supprimée',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get edit => 'Modifier';
 
   @override

@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:magicpassword_core/magicpassword_core.dart';
 import 'package:provider/provider.dart';
@@ -56,6 +59,7 @@ class TrashScreen extends StatelessWidget {
     final vault = context.read<VaultController>();
     final count = vault.trashCount;
 
+    unawaited(HapticFeedback.mediumImpact());
     final confirmed = await confirmDialog(
       context,
       title: l10n.trashEmptyAction,
@@ -89,39 +93,113 @@ class _TrashTile extends StatelessWidget {
     final title = entry.title.isNotEmpty ? entry.title : l10n.noTitle;
     final originalGroup = vault.trashOriginalPath(entry);
 
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      child: ListTile(
-        leading: CircleAvatar(
-          backgroundColor: scheme.errorContainer,
-          child: Icon(typeIcon, color: scheme.onErrorContainer, size: 22),
-        ),
-        title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
-        subtitle: originalGroup.isNotEmpty
-            ? Text(
-                l10n.trashWasIn(originalGroup),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              )
-            : null,
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            IconButton(
-              icon: const Icon(Icons.restore_from_trash_outlined),
-              tooltip: l10n.trashRestore,
-              onPressed: () => _restore(context),
-            ),
-            IconButton(
-              icon: Icon(
-                Icons.delete_forever_outlined,
-                color: scheme.error,
+    return Dismissible(
+      key: ValueKey(entry.kdbxEntry.uuid),
+      direction: DismissDirection.horizontal,
+      // mêmes gestes latéraux que la vue principale : vers la droite
+      //(startToEnd) = destructif (suppression définitive, confirmée), vers la
+      //gauche (endToStart) = restaurer (immédiat, réversible).
+      background: _swipeBackground(context, destructive: false),
+      secondaryBackground: _swipeBackground(context, destructive: true),
+      // Les deux gestes renvoient toujours `false` : c'est la sauvegarde du
+      // contrôleur (notifyListeners) qui fait disparaître la ligne.
+      confirmDismiss: (direction) =>
+          direction == DismissDirection.startToEnd
+              ? _swipeDeleteForever(context)
+              : _swipeRestore(context),
+      child: Card(
+        margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        child: ListTile(
+          leading: CircleAvatar(
+            backgroundColor: scheme.errorContainer,
+            child: Icon(typeIcon, color: scheme.onErrorContainer, size: 22),
+          ),
+          title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+          subtitle: originalGroup.isNotEmpty
+              ? Text(
+                  l10n.trashWasIn(originalGroup),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                )
+              : null,
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                icon: const Icon(Icons.restore_from_trash_outlined),
+                tooltip: l10n.trashRestore,
+                onPressed: () => _restore(context),
               ),
-              tooltip: l10n.trashDeleteForever,
-              onPressed: () => _confirmDeleteForever(context),
-            ),
-          ],
+              IconButton(
+                icon: Icon(
+                  Icons.delete_forever_outlined,
+                  color: scheme.error,
+                ),
+                tooltip: l10n.trashDeleteForever,
+                onPressed: () => _confirmDeleteForever(context),
+              ),
+            ],
+          ),
         ),
+      ),
+    );
+  }
+
+  /// Glissement vers la gauche : restaure l'entrée (immédiat, réversible).
+  /// Renvoie toujours `false` — la reconstruction du contrôleur fait
+  /// disparaître la ligne.
+  Future<bool> _swipeRestore(BuildContext context) async {
+    await _restore(context);
+    return false;
+  }
+
+  /// Glissement vers la droite : suppression définitive (confirmée).
+  /// Renvoie toujours `false`, comme [_swipeRestore].
+  Future<bool> _swipeDeleteForever(BuildContext context) async {
+    await _confirmDeleteForever(context);
+    return false;
+  }
+
+  /// Fond d'un geste de la corbeille : rouge (suppression définitive, à
+  /// gauche) ou couleur d'action (restaurer, à droite) — même mise en forme
+  /// que la vue principale.
+  Widget _swipeBackground(BuildContext context, {required bool destructive}) {
+    final l10n = AppLocalizations.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final color =
+        destructive ? scheme.errorContainer : scheme.primaryContainer;
+    final onColor = destructive
+        ? scheme.onErrorContainer
+        : scheme.onPrimaryContainer;
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      alignment: destructive ? Alignment.centerLeft : Alignment.centerRight,
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            destructive
+                ? Icons.delete_forever_outlined
+                : Icons.restore_from_trash_outlined,
+            color: onColor,
+          ),
+          const SizedBox(width: 8),
+          // « Supprimer définitivement » est long : Flexible + ellipse pour
+          // les écrans étroits (débordage RenderFlex sinon).
+          Flexible(
+            child: Text(
+              destructive ? l10n.trashDeleteForever : l10n.trashRestore,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: onColor),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -130,12 +208,12 @@ class _TrashTile extends StatelessWidget {
   Future<void> _restore(BuildContext context) async {
     final vault = context.read<VaultController>();
     final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    unawaited(HapticFeedback.selectionClick());
     await vault.restoreEntry(entry);
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.trashRestored)),
-      );
-    }
+    // Le messenger est celui de l'app (racine) : il survit au retrait de la
+    // tuile — le glissement la fait disparaître dès la frame suivante.
+    messenger.showSnackBar(SnackBar(content: Text(l10n.trashRestored)));
   }
 
   /// Confirmation avant suppression définitive (irréversible).
@@ -143,7 +221,11 @@ class _TrashTile extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final vault = context.read<VaultController>();
     final title = entry.title.isNotEmpty ? entry.title : l10n.noTitle;
+    // Messenger capté avant tout await : la tuile disparaît à la frame
+    // suivante de la sauvegarde (même raison que dans [_restore]).
+    final messenger = ScaffoldMessenger.of(context);
 
+    unawaited(HapticFeedback.mediumImpact());
     final confirmed = await confirmDialog(
       context,
       title: l10n.trashDeleteForever,
@@ -153,10 +235,6 @@ class _TrashTile extends StatelessWidget {
     );
     if (!confirmed) return;
     await vault.deleteEntryPermanently(entry);
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.trashDeleted)),
-      );
-    }
+    messenger.showSnackBar(SnackBar(content: Text(l10n.trashDeleted)));
   }
 }

@@ -295,6 +295,18 @@ abstract class AppLocalizations {
   /// **'Ouvrir'**
   String get open;
 
+  /// No description provided for @undo.
+  ///
+  /// In fr, this message translates to:
+  /// **'Annuler'**
+  String get undo;
+
+  /// No description provided for @entryDeleted.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count, plural, =1{Entrée supprimée} other{{count} entrées supprimées}}'**
+  String entryDeleted(int count);
+
   /// No description provided for @edit.
   ///
   /// In fr, this message translates to:

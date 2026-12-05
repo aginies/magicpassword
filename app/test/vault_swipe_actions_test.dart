@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:magicpassword_core/magicpassword_core.dart';
@@ -14,9 +15,11 @@ import 'support/temp_dir.dart';
 
 /// Vue principale du coffre : glissement latéral — **vers la gauche** =
 /// dupliquer (sans confirmation, snackbar « Ouvrir »), **vers la droite** =
-/// supprimer vers la corbeille (avec confirmation). Le mode sélection
-/// désactive les deux gestes ; le menu du détail offre « Dupliquer »
-/// (accessibilité : le geste n'a pas d'équivalent sémantique).
+/// supprimer vers la corbeille (avec confirmation, snackbar « Annuler »).
+/// La suppression par lot et le détail partagent la même boucle
+/// supprimer ↔ annuler. Le mode sélection désactive les gestes ; le menu du
+/// détail offre « Dupliquer » (accessibilité : le geste n'a pas d'équivalent
+/// sémantique).
 void main() {
   late Directory tempDir;
   late VaultController vault;
@@ -41,6 +44,16 @@ void main() {
   });
 
   tearDown(() async => deleteTempDir(tempDir));
+
+  setUp(() {
+    // Retour haptique (flutter/platform) : sans gestionnaire, il lèverait
+    // MissingPluginException dans les tests de widget. No-op global pour ce
+    // fichier uniquement — le config global ne touche pas au binding (il
+    // casserait `http_transport_test`, dont le HttpOverrides renvoie 400).
+    TestWidgetsFlutterBinding.ensureInitialized();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(SystemChannels.platform, (_) async => null);
+  });
 
   /// Laisse le **vrai** event loop tourner par petits pas jusqu'à ce que
   /// [finder] corresponde (ou non, selon [present]) : dupliquer/supprimer
@@ -120,6 +133,10 @@ void main() {
       of: find.byType(AlertDialog),
       matching: find.text('Supprimer'),
     ));
+    // Le pop du dialogue doit se terminer (temps simulé) : sinon son
+    // bouton « Annuler » reste dans l'arbre et entre en conflit avec celui
+    // du snackbar.
+    await tester.pumpAndSettle();
 
     // L'entrée ne disparaît qu'après l'enregistrement réel (corbeille +
     // sauvegarde du coffre), pas au simple pumpAndSettle.
@@ -128,6 +145,61 @@ void main() {
     expect(find.text('Mail'), findsOneWidget);
     expect(vault.trashCount, 1);
     expect(vault.allEntries.length, 1); // Mail reste ; GitHub est à la corbeille.
+
+    // La suppression s'accompagne du snackbar « Annuler » (retour arrière).
+    await pumpUntil(tester, find.text('Entrée supprimée'));
+    expect(find.text('Entrée supprimée'), findsOneWidget);
+    expect(find.text('Annuler'), findsOneWidget);
+  });
+
+  testWidgets('« Annuler » après la suppression ramène l\'entrée', (tester) async {
+    await pump(tester);
+
+    await tester.fling(find.text('GitHub'), const Offset(400, 0), 1000);
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.text('Supprimer'),
+    ));
+    await tester.pumpAndSettle(); // pop du dialogue (cf. test précédent).
+    await pumpUntil(tester, find.text('Entrée supprimée'));
+    // L'animation d'entrée du snackbar doit finir (temps simulé), sinon il
+    // est encore hors écran et le tap le raterait.
+    await tester.pumpAndSettle();
+
+    // Fenêtre de retour arrière : l'entrée revient, la corbeille est vide.
+    await tester.tap(find.text('Annuler'));
+    await pumpUntil(tester, find.text('GitHub'));
+    expect(vault.trashCount, 0);
+    expect(vault.allEntries.length, 2);
+  });
+
+  testWidgets('suppression par lot : snackbar pluriel et « Annuler » tout restaure', (tester) async {
+    await pump(tester);
+
+    // Appui long → mode sélection (GitHub) ; le tap ajoute Mail.
+    await tester.longPress(find.text('GitHub'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Mail'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.widgetWithIcon(IconButton, Icons.delete_outline));
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.text('Supprimer'),
+    ));
+    await tester.pumpAndSettle(); // pop du dialogue (cf. plus haut).
+
+    // Pluriel (2 entrées), puis « Annuler » restaure les deux (snackbar
+    // d'abord settled, sinon le tap tombe à côté — cf. test « Annuler »).
+    await pumpUntil(tester, find.text('2 entrées supprimées'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Annuler'));
+    await pumpUntil(tester, find.text('GitHub'));
+    await pumpUntil(tester, find.text('Mail'));
+    expect(vault.trashCount, 0);
+    expect(vault.allEntries.length, 2);
   });
 
   testWidgets('le mode sélection désactive les deux gestes', (tester) async {

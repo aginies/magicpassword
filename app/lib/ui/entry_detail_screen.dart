@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:magicpassword_core/magicpassword_core.dart';
 import 'package:provider/provider.dart';
@@ -62,6 +63,7 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
       titleSuffix: l10n.titleCopySuffix,
     );
     if (copy == null || !mounted) return;
+    unawaited(HapticFeedback.selectionClick());
     messenger.showSnackBar(SnackBar(
       content: Text(l10n.entryDuplicated),
       action: SnackBarAction(
@@ -78,6 +80,7 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
   Future<void> _delete() async {
     final vault = context.read<VaultController>();
     final l10n = AppLocalizations.of(context);
+    unawaited(HapticFeedback.mediumImpact());
     final confirmed = await confirmDialog(
       context,
       title: l10n.deleteEntryTitle,
@@ -86,8 +89,27 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
     );
     if (!confirmed || !mounted) return;
     if (!vault.isUnlocked) return;
-    await vault.deleteEntry(widget.entry);
+    final messenger = ScaffoldMessenger.of(context);
+    final entry = widget.entry;
+    await vault.deleteEntry(entry);
     if (mounted) Navigator.of(context).pop();
+    // « Annuler » pendant la durée du snackbar : le messenger est celui de
+    // l'app (racine), il survit au pop de cet écran. Purée définitive
+    // entre-temps ? l'action ne fait rien, silencieusement.
+    messenger.showSnackBar(SnackBar(
+      content: Text(l10n.entryDeleted(1)),
+      action: SnackBarAction(
+        label: l10n.undo,
+        onPressed: () async {
+          if (!vault.isUnlocked) return;
+          try {
+            await vault.restoreEntry(entry);
+          } on ArgumentError {
+            // Purée définitive entre-temps : on passe.
+          }
+        },
+      ),
+    ));
   }
 
   /// Favori : coffre personnel, ou sauvegarde du coffre partagé en mode groupe.

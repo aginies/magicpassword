@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:magicpassword_core/magicpassword_core.dart';
 import 'package:provider/provider.dart';
@@ -160,6 +163,7 @@ class _VaultScreenState extends State<VaultScreen> {
     final count = _selected.length;
     if (count == 0) return;
     final l10n = AppLocalizations.of(context);
+    unawaited(HapticFeedback.mediumImpact());
     final confirmed = await confirmDialog(
       context,
       title: l10n.deleteSelectedTitle,
@@ -175,6 +179,32 @@ class _VaultScreenState extends State<VaultScreen> {
     final toDelete = Set.of(_selected);
     _exitSelection();
     await vault.deleteEntries(toDelete);
+    if (mounted) _showUndoDelete(vault, toDelete.toList());
+  }
+
+  /// SnackBar « N entrées supprimées » + **Annuler** : rend [entries] à la
+  /// corbeille pendant toute la durée d'affichage du snackbar — la seule
+  /// fenêtre de retour arrière. Si elles ont déjà été supprimées
+  /// définitivement entre-temps (corbeille vidée), l'action ne fait rien,
+  /// silencieusement.
+  void _showUndoDelete(VaultController vault, List<Entry> entries) {
+    final l10n = AppLocalizations.of(context);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(l10n.entryDeleted(entries.length)),
+      action: SnackBarAction(
+        label: l10n.undo,
+        onPressed: () async {
+          if (!vault.isUnlocked) return;
+          for (final entry in entries) {
+            try {
+              await vault.restoreEntry(entry);
+            } on ArgumentError {
+              // Purée définitive entre-temps : on passe.
+            }
+          }
+        },
+      ),
+    ));
   }
 
   /// Barre d'actions de la sélection : compteur, tout sélectionner, supprimer,
@@ -269,6 +299,7 @@ class _VaultScreenState extends State<VaultScreen> {
     final copy =
         await vault.duplicateEntry(e, titleSuffix: l10n.titleCopySuffix);
     if (copy == null || !mounted) return false;
+    unawaited(HapticFeedback.selectionClick());
     messenger.showSnackBar(SnackBar(
       content: Text(l10n.entryDuplicated),
       action: SnackBarAction(
@@ -314,6 +345,7 @@ class _VaultScreenState extends State<VaultScreen> {
   /// sauvegarde réussie la fait disparaître (via notifyListeners).
   Future<bool> _confirmSwipeDelete(Entry e, VaultController vault) async {
     final l10n = AppLocalizations.of(context);
+    unawaited(HapticFeedback.mediumImpact());
     final confirmed = await confirmDialog(
       context,
       title: l10n.deleteEntryTitle,
@@ -324,6 +356,7 @@ class _VaultScreenState extends State<VaultScreen> {
     );
     if (!confirmed || !mounted || !vault.isUnlocked) return false;
     await vault.deleteEntry(e);
+    if (mounted) _showUndoDelete(vault, [e]);
     return false;
   }
 
