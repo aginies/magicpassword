@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../platform/device_label.dart';
 import '../storage/vault_storage.dart';
 import 'group_client.dart';
 import 'sync_client.dart';
@@ -62,7 +63,12 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     GroupClient Function(String serverUrl, String token)? groupClientFactory,
   }) : _clientFactory = clientFactory ?? _defaultClientFactory,
        _credentials = credentials ?? SyncCredentials(),
-       _groupClientFactory = groupClientFactory ?? _defaultGroupClientFactory;
+       _groupClientFactory = groupClientFactory ?? _defaultGroupClientFactory {
+    // Pré-résout le nom d'appareil (canal natif Android / `/etc/os-release`
+    // Linux) pour que la première connexion l'ait déjà en cache : le login
+    // lit [resolveDeviceLabelSync], qui n'attend jamais cette résolution.
+    unawaited(resolveDeviceLabel());
+  }
 
   static SyncClient _defaultClientFactory(String url) => SyncClient(url);
 
@@ -343,10 +349,11 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
       // le dialogue de connexion, y compris après une déconnexion.
       await _prefs.setString(_kLastUrl, serverUrl);
       await _prefs.setString(_kLastEmail, email);
+      final label = resolveDeviceLabelSync();
       final token = register
           ? await client.register(email, password,
-              registrationToken: registrationToken, deviceLabel: deviceLabel)
-          : await client.login(email, password, deviceLabel: deviceLabel);
+              registrationToken: registrationToken, deviceLabel: label)
+          : await client.login(email, password, deviceLabel: label);
       _client = client;
       _token = token;
       await _prefs.setString(_kServerUrl, serverUrl);
@@ -395,8 +402,8 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     _setBusy(true);
     try {
       final client = _clientFactory(url);
-      final token =
-          await client.login(email, password, deviceLabel: deviceLabel);
+      final token = await client.login(
+          email, password, deviceLabel: resolveDeviceLabelSync());
       _client = client;
       _token = token;
       await _prefs.setString(_kToken, token);
@@ -534,18 +541,6 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   // --- historique du coffre & sessions (« Vos appareils ») ------------------
-
-  /// Nom d'appareil envoyé au serveur à la connexion/reconnexion, affiché par
-  /// « Vos appareils ». Cosmétique : le nom de la plateforme suffit (pas de
-  /// permission supplémentaire pour un nom de modèle).
-  static String get deviceLabel => switch (defaultTargetPlatform) {
-    TargetPlatform.android => 'Android',
-    TargetPlatform.iOS => 'iOS',
-    TargetPlatform.macOS => 'macOS',
-    TargetPlatform.windows => 'Windows',
-    TargetPlatform.linux => 'Linux',
-    _ => 'Appareil',
-  };
 
   /// Historique des versions du coffre serveur (du plus récent au plus
   /// ancien), **ou `null` si le serveur ne prend pas en charge l'historique**
