@@ -76,11 +76,11 @@ void main() {
       expect(response.statusCode, 413);
     });
 
-    test('le body d\'un endpoint de contrôle peut dépasser le plafond du blob',
+    test('un endpoint de contrôle refuse un body au-delà de son plafond',
         () async {
-      // 24 Mio est le plafond du body de blob ; un endpoint de contrôle garde
-      // les 50 Mio génériques. On vérifie ici qu'aucun plafond parasite ne
-      // s'applique à `/api/password` (qui répond 400, pas 413).
+      // Les endpoints de contrôle (compte, groupes, session) ont leur propre
+      // plafond (64 Ko) : annoncé 24 Mio, `/api/password` doit refuser tôt
+      // (413) au lieu de buffer le body générique de 50 Mo.
       final token = await h.register('a@b.com', 'secret123');
       final response = await h.server.handler(Request(
         'POST',
@@ -91,6 +91,51 @@ void main() {
           'content-length': '${24 * 1024 * 1024}',
         },
         body: Stream.value(utf8.encode('{}')),
+      ));
+      expect(response.statusCode, 413);
+    });
+
+    test('les routes à payload minuscule refusent tôt (413)', () async {
+      final token = await h.register('a@b.com', 'secret123');
+      // Renommage de session : label ≤ 64 → plafond 4 Ko.
+      final rename = await h.server.handler(Request(
+        'PUT',
+        Uri.parse('http://localhost/api/sessions/1'),
+        headers: {
+          'content-type': 'application/json',
+          'authorization': 'Bearer $token',
+          'content-length': '${5 * 1024}',
+        },
+        body: Stream.value(utf8.encode('{}')),
+      ));
+      expect(rename.statusCode, 413);
+      // Création de groupe : nom déjà plafonné → plafond 64 Ko.
+      final group = await h.server.handler(Request(
+        'POST',
+        Uri.parse('http://localhost/api/groups'),
+        headers: {
+          'content-type': 'application/json',
+          'authorization': 'Bearer $token',
+          'content-length': '${70 * 1024}',
+        },
+        body: Stream.value(utf8.encode('{}')),
+      ));
+      expect(group.statusCode, 413);
+    });
+
+    test('un petit body légitime passe les plafonds des petites routes',
+        () async {
+      // Le plafond ne doit pas être parasite : `{}` sur `/api/password` (body
+      // de 2 octets) répond 400 (champ manquant), pas 413.
+      final token = await h.register('a@b.com', 'secret123');
+      final response = await h.server.handler(Request(
+        'POST',
+        Uri.parse('http://localhost/api/password'),
+        headers: {
+          'content-type': 'application/json',
+          'authorization': 'Bearer $token',
+        },
+        body: utf8.encode('{}'),
       ));
       expect(response.statusCode, 400);
     });

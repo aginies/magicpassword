@@ -37,8 +37,11 @@ class Harness {
 
   /// Ouvre la base et construit le serveur. À appeler dans `setUp` : chaque
   /// test repart d'une base vide — et d'un journal d'audit vide.
-  void start() {
-    _db = Db.open(':memory:');
+  ///
+  /// [historyBytesQuota] surcharge le quota binaire d'historique par
+  /// utilisateur (tests du plafond en octets).
+  void start({int? historyBytesQuota}) {
+    _db = Db.open(':memory:', historyBytesQuota: historyBytesQuota);
     auditLines.clear();
     _server = SyncServer(_db!, null, sessionTtl, auditLines.add);
   }

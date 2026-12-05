@@ -60,9 +60,11 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     required this._prefs,
     SyncClient Function(String serverUrl)? clientFactory,
     SyncCredentials? credentials,
+    SyncTokenStore? tokens,
     GroupClient Function(String serverUrl, String token)? groupClientFactory,
   }) : _clientFactory = clientFactory ?? _defaultClientFactory,
        _credentials = credentials ?? SyncCredentials(),
+       _tokens = tokens ?? SyncTokenStore(),
        _groupClientFactory = groupClientFactory ?? _defaultGroupClientFactory {
     // Pré-résout le nom d'appareil (canal natif Android / `/etc/os-release`
     // Linux) pour que la première connexion l'ait déjà en cache : le login
@@ -83,6 +85,10 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   static const _kVersion = 'sync.version';
   static const _kTimestamp = 'sync.timestamp';
   static const _kLastSyncAt = 'sync.lastSyncAt';
+  // Legacy (avant 12/2026) : le jeton de session était stocké en clair ici
+  // (XML lisible sur Android). Il vit désormais dans le trousseau
+  // ([SyncTokenStore]) ; cette clé n'est plus qu'un relais de migration, relu
+  // une dernière fois par [restoreSession] puis supprimée.
   static const _kToken = 'sync.token';
   // Dernière adresse/email saisies dans le dialogue de connexion : pré-remplissent
   // le dialogue suivant, même après une déconnexion (on ne re-saisit que le mot
@@ -103,6 +109,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   final SharedPreferences _prefs;
   final SyncClient Function(String serverUrl) _clientFactory;
   final SyncCredentials _credentials;
+  final SyncTokenStore _tokens;
   final GroupClient Function(String serverUrl, String token) _groupClientFactory;
 
   /// Callback appelé quand un pull a **remplacé le fichier local** par une
@@ -358,7 +365,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
       _token = token;
       await _prefs.setString(_kServerUrl, serverUrl);
       await _prefs.setString(_kEmail, email);
-      await _prefs.setString(_kToken, token);
+      await _rememberToken(serverUrl, email, token);
       await _rememberPassword(password);
       _error = null;
       _serverNewer = false;
@@ -406,7 +413,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
           email, password, deviceLabel: resolveDeviceLabelSync());
       _client = client;
       _token = token;
-      await _prefs.setString(_kToken, token);
+      await _rememberToken(url, email, token);
       await _rememberPassword(password);
       _error = null;
       _serverNewer = false;
@@ -507,6 +514,19 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     } catch (_) {
       // Ignoré (y compris les `Error` du plugin : binding absent en test) : la
       // biométrie ne proposera simplement pas de reconnexion.
+    }
+  }
+
+  /// Mémorise le jeton de session dans le trousseau (et plus dans
+  /// `SharedPreferences`, clair sur Android). Best effort, même politique que
+  /// [_rememberPassword] : un keystore indisponible ne doit pas faire échouer
+  /// une connexion déjà acceptée par le serveur — la session vit en mémoire,
+  /// et au prochain démarrage l'app redemandera simplement le mot de passe.
+  Future<void> _rememberToken(String url, String mail, String token) async {
+    try {
+      await _tokens.save(serverUrl: url, email: mail, token: token);
+    } catch (_) {
+      // Ignoré (y compris les `Error` du plugin : binding absent en test).
     }
   }
 
@@ -658,6 +678,9 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     _token = null;
     _lastPushedChecksum = null;
     _stopAutoSyncTimer();
+    // Jeton : trousseau (emplacement courant) + ancienne clé prefs (machines
+    // migrées, ou migration échouée : la valeur legacy ne survit pas ici).
+    await _tokens.clear();
     await _prefs.remove(_kToken);
   }
 
@@ -740,9 +763,32 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Restaure la session depuis le stockage (au démarrage). Renvoie `true` si
   /// une session a été restaurée.
+  ///
+  /// Le jeton vit dans le trousseau ([SyncTokenStore]). Les installations
+  /// anciennes l'avaient dans `SharedPreferences` en clair : la valeur legacy
+  /// est migrée ici (réécriture sécurisée + suppression de l'ancienne clé).
+  /// Si le trousseau est indisponible, la valeur legacy est **conservée** —
+  /// la migration sera réessayée au lancement suivant, mieux vaut un jeton
+  /// encore en prefs qu'une session perdue.
   Future<bool> restoreSession() async {
     final url = serverUrl;
-    final token = _prefs.getString(_kToken);
+    final mail = email;
+    final configured =
+        url != null && url.isNotEmpty && mail != null && mail.isNotEmpty;
+    var token =
+        configured ? await _tokens.read(serverUrl: url, email: mail) : null;
+    if (token == null && configured) {
+      final legacy = _prefs.getString(_kToken);
+      if (legacy != null && legacy.isNotEmpty) {
+        token = legacy;
+        try {
+          await _tokens.save(serverUrl: url, email: mail, token: legacy);
+          await _prefs.remove(_kToken);
+        } catch (_) {
+          // Trousseau indisponible : on garde la valeur legacy (cf. doc).
+        }
+      }
+    }
     if (url == null || url.isEmpty || token == null || token.isEmpty) return false;
     _client = _clientFactory(url);
     _token = token;

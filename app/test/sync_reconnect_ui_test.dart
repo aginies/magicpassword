@@ -99,6 +99,7 @@ void main() {
       prefs: await SharedPreferences.getInstance(),
       clientFactory: (url) => SyncClient(url, httpClient: mockClient()),
       credentials: SyncCredentials(store: store),
+      tokens: SyncTokenStore(store: store),
     );
     await tester.pumpWidget(
       ChangeNotifierProvider<SyncService>.value(
@@ -141,6 +142,15 @@ void main() {
     await sync.restoreSession();
     await tester.pumpAndSettle();
     expect(sync.isAuthenticated, true);
+    // Le jeton legacy (prefs en clair) a été migré vers le trousseau, et
+    // l'ancienne clé prefs supprimée.
+    expect(
+      await SyncTokenStore(store: store)
+          .read(serverUrl: 'https://srv', email: 'a@b.com'),
+      'tok',
+    );
+    final sp = await SharedPreferences.getInstance();
+    expect(sp.getString('sync.token'), isNull);
 
     await tester.tap(find.byType(SyncStatusIndicator));
     await tester.pumpAndSettle();

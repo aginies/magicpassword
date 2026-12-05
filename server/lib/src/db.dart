@@ -11,14 +11,19 @@ import 'package:sqlite3/sqlite3.dart' as sqlite;
 /// coffre déjà encapsulé PQC côté client. Aucune donnée en clair (ni mot de
 /// passe maître, ni clé de déchiffrement, ni contenu).
 class Db {
-  Db._(this._db);
+  Db._(this._db, this.historyBytesQuota);
 
   final sqlite.Database _db;
 
+  /// Somme maximale des blobs d'historique par utilisateur (voir
+  /// [maxVaultHistoryBytesPerUser]). Paramétrable pour les tests.
+  final int historyBytesQuota;
+
   /// Ouvre (et initialise) la base au chemin [path].
   ///
-  /// Utiliser `:memory:` pour les tests.
-  factory Db.open(String path) {
+  /// Utiliser `:memory:` pour les tests. [historyBytesQuota] surcharge le
+  /// quota binaire d'historique par utilisateur (tests uniquement).
+  factory Db.open(String path, {int? historyBytesQuota}) {
     final db = path == ':memory:'
         ? sqlite.sqlite3.openInMemory()
         : sqlite.sqlite3.open(path);
@@ -35,7 +40,7 @@ class Db {
     // Deux requêtes concurrentes (deux isolates, un `VACUUM` de maintenance) ne
     // doivent pas échouer immédiatement sur `SQLITE_BUSY`.
     db.execute('PRAGMA busy_timeout = 5000;');
-    final d = Db._(db);
+    final d = Db._(db, historyBytesQuota ?? maxVaultHistoryBytesPerUser);
     d._migrate();
     return d;
   }
@@ -561,9 +566,17 @@ class Db {
 
   /// Nombre maximal de versions conservées par utilisateur dans
   /// `vault_history` : au-delà, les plus anciennes sont purgées à chaque ajout.
-  /// 20 versions couvvent des mois d'éditions quotidiennes tout en bornant le
+  /// 20 versions couvrent des mois d'éditions quotidiennes tout en bornant le
   /// disque (un blob de 300 Ko × 20 ≈ 6 Mo par compte).
   static const int maxVaultHistoryPerUser = 20;
+
+  /// Quota binaire de l'historique par utilisateur : la **somme** des blobs ne
+  /// doit pas le dépasser — au-delà, les plus anciennes versions sont purgées à
+  /// chaque ajout, en complément du plafond en nombre
+  /// [maxVaultHistoryPerUser]. Sans ce garde-fou, 20 blobs au plafond du body
+  /// (24 Mo chacun) représentent ≈ 480 Mo par compte ; avec l'inscription
+  /// ouverte, le disque du serveur serait remplissable par n'importe qui.
+  static const int maxVaultHistoryBytesPerUser = 200 * 1024 * 1024;
 
   /// Ajoute le blob venant d'être poussé à l'historique (append-only) et purge
   /// les versions au-delà de [maxVaultHistoryPerUser].
@@ -599,6 +612,35 @@ class Db {
       'ORDER BY id DESC LIMIT ?)',
       [userId, userId, maxVaultHistoryPerUser],
     );
+    _purgeHistoryOverQuota(userId);
+  }
+
+  /// Purge les plus anciennes versions tant que la somme des blobs dépasse
+  /// [historyBytesQuota] — en conservant **toujours** la plus récente : un
+  /// blob unique plus gros que le quota viderait sinon l'historique d'un coup.
+  ///
+  /// Le plafond en nombre ([maxVaultHistoryPerUser]) borne le disque au cas
+  /// typique ; celui-ci borne le cas hostile (gros blobs poussés en boucle).
+  /// Boucle en Dart plutôt qu'en SQL : le total courant conditionne chaque
+  /// suppression, et en pratique il s'agit d'un à deux tours au plus par push.
+  void _purgeHistoryOverQuota(int userId) {
+    while (true) {
+      final row = _db
+          .select(
+            'SELECT COALESCE(SUM(LENGTH(blob)), 0) AS total, COUNT(*) AS n '
+            'FROM vault_history WHERE user_id = ?',
+            [userId],
+          )
+          .first;
+      final total = row['total'] as int;
+      final count = row['n'] as int;
+      if (total <= historyBytesQuota || count <= 1) return;
+      _db.execute(
+        'DELETE FROM vault_history WHERE user_id = ? '
+        'AND id = (SELECT MIN(id) FROM vault_history WHERE user_id = ?)',
+        [userId, userId],
+      );
+    }
   }
 
   /// Versions stockées pour [userId], de la plus récente à la plus ancienne,

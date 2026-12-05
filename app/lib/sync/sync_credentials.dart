@@ -132,3 +132,92 @@ class SyncCredentials {
     }
   }
 }
+
+/// Jeton de session (Bearer) du compte de sync, mémorisé pour restaurer la
+/// session au démarrage.
+///
+/// Vit dans le même trousseau que le mot de passe ([SyncCredentials] /
+/// `flutter_secure_storage`) et **plus dans `SharedPreferences`** : sur Android,
+/// ces préférences sont un XML en clair dans l'espace privé de l'app — un jeton
+/// y survivrait à un vol de fichier (sauvegarde, root) et resterait valable 24 h.
+///
+/// Le jeton est lié au serveur et à l'e-mail comme le mot de passe : un jeton
+/// mémorisé pour un compte n'est jamais restauré silencieusement pour un autre.
+class SyncTokenStore {
+  /// [timeout] borne chaque appel au keystore, comme pour [SyncCredentials]
+  /// (un trousseau verrouillé sans agent de déverrouillage peut ne jamais
+  /// répondre — une session ne doit pas pouvoir figer le démarrage pour ça).
+  SyncTokenStore({SecretStore? store, this.timeout = const Duration(seconds: 5)})
+    : _store = store ?? const KeystoreSecretStore();
+
+  static const _key = 'sync_token';
+
+  final SecretStore _store;
+
+  /// Durée maximale d'un aller-retour avec le keystore.
+  final Duration timeout;
+
+  /// Mémorise [token] pour le compte ([serverUrl], [email]).
+  Future<void> save({
+    required String serverUrl,
+    required String email,
+    required String token,
+  }) =>
+      _store
+          .write(
+            _key,
+            jsonEncode({
+              'serverUrl': serverUrl,
+              'email': email,
+              'token': token,
+            }),
+          )
+          .timeout(timeout);
+
+  /// Jeton mémorisé pour ce compte, ou `null` s'il n'y en a pas (jamais
+  /// mémorisé, autre serveur/e-mail, entrée illisible ou keystore indisponible
+  /// — même politique que [SyncCredentials.read]).
+  Future<String?> read({
+    required String serverUrl,
+    required String email,
+  }) async {
+    final String? raw;
+    try {
+      raw = await _store.read(_key).timeout(timeout);
+    } catch (_) {
+      // Keystore cassé / verrouillé / plugin absent (tests, plateforme non
+      // couverte) : traité comme « pas de jeton » plutôt que de faire échouer
+      // le démarrage. On attrape large (`Object`) : le keystore natif remonte
+      // aussi des `Error` (binding non initialisé).
+      return null;
+    }
+    if (raw == null || raw.isEmpty) return null;
+    final Map<String, dynamic> json;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return null;
+      json = decoded;
+    } on FormatException {
+      // Entrée corrompue (format changé, écriture partielle) : ignorée.
+      return null;
+    }
+    final url = json['serverUrl'];
+    final mail = json['email'];
+    final token = json['token'];
+    if (url != serverUrl || mail != email) return null;
+    return token is String && token.isNotEmpty ? token : null;
+  }
+
+  /// Oublie le jeton (déconnexion, session expirée/révoquée, compte supprimé).
+  ///
+  /// N'échoue pas : l'effacement est une précaution, il ne doit pas faire
+  /// échouer la déconnexion.
+  Future<void> clear() async {
+    try {
+      await _store.delete(_key).timeout(timeout);
+    } catch (_) {
+      // Rien à faire : le jeton restera illisible pour un autre compte, et
+      // sera écrasé à la prochaine connexion.
+    }
+  }
+}

@@ -23,6 +23,9 @@ void main() {
   late Directory tempDir;
   late String vaultPath;
   late SharedPreferences prefs;
+  // Simulated keystore for session tokens, shared by every service of a test:
+  // services must see the same persisted session, exactly like `prefs`.
+  late FakeSecretStore tokenStore;
 
   http.Response json(dynamic body, [int status = 200]) => http.Response(
     jsonEncode(body),
@@ -110,6 +113,7 @@ void main() {
     // Simulated keystore: the real plugin does not exist under
     // `flutter test`.
     credentials: SyncCredentials(store: FakeSecretStore()),
+    tokens: SyncTokenStore(store: tokenStore),
   );
 
   /// Waits until [condition] becomes true (fails after [timeout]).
@@ -136,6 +140,7 @@ void main() {
     state = {};
     tempDir = await Directory.systemTemp.createTemp('sync_test');
     vaultPath = '${tempDir.path}/vault.mpvault';
+    tokenStore = FakeSecretStore();
     SharedPreferences.setMockInitialValues({});
     prefs = await SharedPreferences.getInstance();
   });
@@ -211,6 +216,54 @@ void main() {
     final s2 = makeService();
     expect(await s2.restoreSession(), true);
     expect(s2.isConfigured, true);
+  });
+
+  test('connect stores the session token in the keystore, not in prefs',
+      () async {
+    final s = makeService();
+    await s.connect('https://x', 'a@b.com', 'pw', register: true);
+    // SharedPreferences (clair sur Android) ne doit plus contenir le jeton…
+    expect(prefs.getString('sync.token'), isNull);
+    // …le trousseau oui, lié au serveur et à l'e-mail.
+    expect(
+      await SyncTokenStore(store: tokenStore)
+          .read(serverUrl: 'https://x', email: 'a@b.com'),
+      'tok',
+    );
+    // Un jeton mémorisé pour un autre compte n'est jamais restauré.
+    expect(
+      await SyncTokenStore(store: tokenStore)
+          .read(serverUrl: 'https://y', email: 'a@b.com'),
+      isNull,
+    );
+  });
+
+  test('legacy prefs token is migrated to the keystore on restoreSession',
+      () async {
+    // Installation ancienne : jeton en clair dans SharedPreferences.
+    await prefs.setString('sync.serverUrl', 'https://x');
+    await prefs.setString('sync.email', 'a@b.com');
+    await prefs.setString('sync.token', 'legacy-tok');
+    final s = makeService();
+    expect(await s.restoreSession(), true);
+    expect(s.isAuthenticated, true);
+    // La session vient du trousseau ; l'ancienne clé prefs a été supprimée.
+    expect(prefs.getString('sync.token'), isNull);
+    expect(
+      await SyncTokenStore(store: tokenStore)
+          .read(serverUrl: 'https://x', email: 'a@b.com'),
+      'legacy-tok',
+    );
+  });
+
+  test('disconnect forgets the keystore token (restart → no session)',
+      () async {
+    final s = makeService();
+    await s.connect('https://x', 'a@b.com', 'pw', register: true);
+    await s.disconnect();
+    final s2 = makeService();
+    expect(await s2.restoreSession(), false);
+    expect(s2.isConfigured, false);
   });
 
   test('pullIfNeeded (newer server) → replaces the local file', () async {

@@ -188,8 +188,10 @@ class _AsyncSemaphore {
 /// Le blob est le coffre déjà encapsulé PQC côté client ; le serveur ne voit
 /// que du chiffré. En production le canal est TLS.
 ///
-/// Limites anti-abus : tailles de body (50 Mo), longueurs de champs
-/// (email/mot de passe/checksum), sessions plafonnées par utilisateur
+/// Limites anti-abus : tailles de body par route (4 Ko rename, 64 Ko
+/// compte/groupes, 24 Mo blobs — plus de défaut à 50 Mo), longueurs de champs
+/// (email/mot de passe/checksum), quota binaire d'historique par utilisateur
+/// (voir [Db.maxVaultHistoryBytesPerUser]), sessions plafonnées par utilisateur
 /// (voir [Db.maxSessionsPerUser]), jeton d'inscription optionnel.
 ///
 /// ## Adresse cliente et proxy
@@ -323,6 +325,14 @@ class SyncServer {
   /// deux routes refusent tôt (voir [_body]) au lieu de lire 50 Mo.
   static const int _maxVaultBodyBytes = 24 * 1024 * 1024;
   static const int _maxGroupBodyBytes = 12 * 1024 * 1024;
+
+  /// Plafonds des routes à payload **minuscule** : le défaut générique
+  /// ([_maxBodyBytes], 50 Mo) n'a pas de sens pour un JSON de quelques octets —
+  /// le buffer serait lu en entier avant le premier refus. Champs déjà
+  /// plafonnés individuellement (email 254, mot de passe 256, label 64, nom de
+  /// groupe), ces routes n'ont besoin que de la marge de l'encodage JSON.
+  static const int _maxSessionBodyBytes = 4 * 1024; // renommage : label ≤ 64
+  static const int _maxAccountBodyBytes = 64 * 1024; // register/login/password/groupes
 
   /// Longueurs maximales des champs stockés en base (anti-déni de service :
   /// pas de lignes de plusieurs Mo dans SQLite).
@@ -475,7 +485,7 @@ class SyncServer {
       _audit('REGISTER', ip, '429 registration rate limit exceeded');
       throw _ApiError('too many registration attempts, please retry later', 429);
     }
-    final body = await _body(request);
+    final body = await _body(request, maxBytes: _maxAccountBodyBytes);
     final email = (body['email'] as String?)?.trim().toLowerCase();
     final password = body['password'] as String?;
     if (email == null || email.isEmpty || password == null || password.isEmpty) {
@@ -513,7 +523,7 @@ class SyncServer {
       _audit('LOGIN', ip, '429 rate limit exceeded');
       throw _ApiError('too many attempts, please retry later', 429);
     }
-    final body = await _body(request);
+    final body = await _body(request, maxBytes: _maxAccountBodyBytes);
     final email = (body['email'] as String?)?.trim().toLowerCase();
     final password = body['password'] as String?;
     if (email == null || password == null) {
@@ -762,7 +772,7 @@ class SyncServer {
         // avant de le révoquer. Même garde `WHERE user_id` (voir
         // [Db.renameSession]) : un rowid inconnu (ou d'autrui) renvoie le
         // même 404 — pas d'oracle.
-        final body = await _body(request);
+        final body = await _body(request, maxBytes: _maxSessionBodyBytes);
         // `label` absent ou non-chaîne : traité comme vide (pas de 500).
         final raw = body['label'];
         final label =
@@ -828,7 +838,7 @@ class SyncServer {
       _audit('PASSWORD_CHANGE', email, '429 rate limit exceeded');
       throw _ApiError('too many attempts, please retry later', 429);
     }
-    final body = await _body(request);
+    final body = await _body(request, maxBytes: _maxAccountBodyBytes);
     final current = body['currentPassword'] as String?;
     final next = body['newPassword'] as String?;
     if (current == null || next == null) {
@@ -940,7 +950,7 @@ class SyncServer {
 
   Future<Response> _createGroup(Request request) async {
     final userId = _requireAuth(request);
-    final body = await _body(request);
+    final body = await _body(request, maxBytes: _maxAccountBodyBytes);
     final name = (body['name'] as String?)?.trim() ?? '';
     if (name.isEmpty) throw _ApiError('name required', 400);
     if (name.length > _maxGroupNameLength) throw _ApiError('name too long', 400);
@@ -975,7 +985,7 @@ class SyncServer {
       _audit('GROUP_JOIN', _emailOf(userId), 'g=$groupId 403 not owner');
       throw _ApiError('only the owner can add members', 403);
     }
-    final body = await _body(request);
+    final body = await _body(request, maxBytes: _maxAccountBodyBytes);
     final email = (body['email'] as String?)?.trim().toLowerCase();
     if (email == null || email.isEmpty) throw _ApiError('email required', 400);
     if (email.length > _maxEmailLength) throw _ApiError('email too long', 400);

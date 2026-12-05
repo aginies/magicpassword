@@ -179,6 +179,48 @@ void main() {
     expect(versions.last, 6);
   });
 
+  test('l\'historique est borné en octets par utilisateur (quota binaire)',
+      () async {
+    // Quota ridicule pour le test : 25 octets, blobs de 10 octets → seules
+    // 2 versions tiennent (20 o ≤ 25 o) ; chaque push au-delà purge la plus
+    // ancienne. Le plafond en nombre (20) ne protège pas de blobs volumineux :
+    // c'est le rôle de ce quota (20 × 24 Mo ≈ 480 Mo/coffre sinon).
+    final h2 = Harness();
+    h2.start(historyBytesQuota: 25);
+    addTearDown(h2.close);
+    final token = await h2.register('q@b.com');
+
+    Future<int> push(int version, int size) => h2
+        .call(
+          'PUT',
+          'api/vault',
+          token: token,
+          body: {
+            'blob': base64.encode(List<int>.filled(size, version)),
+            'version': version,
+            'checksum': 'checksum-$version',
+          },
+        )
+        .then((r) => r.statusCode);
+
+    for (var i = 1; i <= 5; i++) {
+      expect(await push(i, 10), 200);
+    }
+    var body =
+        await h2.json(await h2.call('GET', 'api/vault/history', token: token));
+    var entries =
+        (body['entries'] as List).cast<Map<String, dynamic>>();
+    expect(entries.map((e) => e['version']).toList(), [5, 4]);
+
+    // Un blob plus gros que le quota ne vide jamais l'historique : la
+    // dernière version est toujours conservée, même au-delà du quota.
+    await push(6, 100);
+    body =
+        await h2.json(await h2.call('GET', 'api/vault/history', token: token));
+    entries = (body['entries'] as List).cast<Map<String, dynamic>>();
+    expect(entries.map((e) => e['version']).toList(), [6]);
+  });
+
   test('la restauration supprime l\'entrée d\'un compte supprimé (cascade)',
       () async {
     final token = await h.register('a@b.com');
