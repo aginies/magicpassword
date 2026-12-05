@@ -77,6 +77,17 @@ class Db {
       _migratePlaintextSessions();
     }
     _createSessionsTable();
+    // Ajoute `label` si absent (migration des bases existantes) : nom donné
+    // par le client à l'appareil (« Android », « Linux »…), affiché par la
+    // gestion des sessions (« Vos appareils »).
+    final sessionCols2 = _db
+        .select('PRAGMA table_info(sessions)')
+        .map((r) => r['name'] as String)
+        .toSet();
+    if (!sessionCols2.contains('label')) {
+      _db.execute(
+          "ALTER TABLE sessions ADD COLUMN label TEXT NOT NULL DEFAULT ''");
+    }
     _db.execute('''
       CREATE TABLE IF NOT EXISTS vaults (
         user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -87,6 +98,25 @@ class Db {
         updated_at INTEGER NOT NULL
       );
     ''');
+    // --- historique des versions du coffre --------------------------------
+    // Table **append-only** : chaque push distinct ajoute une ligne (le blob
+    // complet, déjà chiffré E2E). Sert à « Restaurer une version » :
+    // l'utilisateur peut revenir en arrière après une suppression accidentelle
+    // ou une corruption. Bornée à [maxVaultHistoryPerUser] versions par
+    // utilisateur (les plus anciennes sont purgées à chaque ajout).
+    _db.execute('''
+      CREATE TABLE IF NOT EXISTS vault_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        blob BLOB NOT NULL,
+        version INTEGER NOT NULL,
+        timestamp INTEGER NOT NULL,
+        checksum TEXT NOT NULL,
+        saved_at INTEGER NOT NULL
+      );
+    ''');
+    _db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_vault_history_user ON vault_history(user_id, id);');
     // --- groupes de partage (plan « partage v2 », coffre KDBX partagé) -----
     //
     // Un groupe **est** un coffre : mêmes colonnes que `vaults`, mêmes
@@ -132,7 +162,8 @@ class Db {
         token_hash TEXT PRIMARY KEY,
         user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
         created_at INTEGER NOT NULL,
-        expires_at INTEGER NOT NULL
+        expires_at INTEGER NOT NULL,
+        label TEXT NOT NULL DEFAULT ''
       );
     ''');
 
@@ -337,16 +368,25 @@ class Db {
   /// (un compte compromis ne peut pas accumuler des sessions indéfiniment).
   static const int maxSessionsPerUser = 5;
 
-  void createSession(String token, int userId, int nowMs, int expiresAtMs) {
+  /// Crée une session pour [token]. [label] est le nom d'appareil fourni par
+  /// le client (facultatif, plafonné côté serveur) : il alimente l'écran
+  /// « Vos appareils » (`GET /api/sessions`).
+  void createSession(
+    String token,
+    int userId,
+    int nowMs,
+    int expiresAtMs, {
+    String label = '',
+  }) {
     final tokenHash = hashToken(token);
     // Purge des sessions expirées à la création d'une nouvelle session (login /
     // register) plutôt qu'à chaque requête authentifiée, qui est un chemin de
     // lecture : on évite ainsi une écriture (DELETE) sur chaque GET/PUT /vault.
     _db.execute('DELETE FROM sessions WHERE expires_at <= ?', [nowMs]);
     _db.execute(
-      'INSERT INTO sessions (token_hash, user_id, created_at, expires_at) '
-      'VALUES (?, ?, ?, ?)',
-      [tokenHash, userId, nowMs, expiresAtMs],
+      'INSERT INTO sessions (token_hash, user_id, created_at, expires_at, '
+      'label) VALUES (?, ?, ?, ?, ?)',
+      [tokenHash, userId, nowMs, expiresAtMs, label],
     );
     // Ne garde que les [maxSessionsPerUser] sessions les plus récentes de
     // l'utilisateur (la courante n'est jamais supprimée).
@@ -394,6 +434,64 @@ class Db {
       'DELETE FROM sessions WHERE token_hash = ?',
       [hashToken(token)],
     );
+  }
+
+  /// Sessions de l'utilisateur [userId], de la plus récente à la plus ancienne
+  /// (`id` = rowid, à passer à [deleteSessionById]). Sert à
+  /// `GET /api/sessions` (« Vos appareils »).
+  List<({int id, String label, int createdAt, int expiresAt})> sessionsForUser(
+    int userId,
+  ) {
+    final rs = _db.select(
+      'SELECT rowid AS id, label, created_at, expires_at FROM sessions '
+      'WHERE user_id = ? ORDER BY created_at DESC, rowid DESC',
+      [userId],
+    );
+    return rs
+        .map((row) => (
+              id: row['id'] as int,
+              label: (row['label'] as String?) ?? '',
+              createdAt: row['created_at'] as int,
+              expiresAt: row['expires_at'] as int,
+            ))
+        .toList();
+  }
+
+  /// Rowid de la session portée par [token], ou `null` : permet de marquer la
+  /// session appelante (« current ») dans `GET /api/sessions` sans exposer les
+  /// empreintes de jetons.
+  int? sessionRowIdForToken(String token) {
+    final rs = _db.select(
+      'SELECT rowid AS id FROM sessions WHERE token_hash = ?',
+      [hashToken(token)],
+    );
+    if (rs.isEmpty) return null;
+    return rs.first['id'] as int;
+  }
+
+  /// Supprime la session [rowId] **si elle appartient à [userId]** (révocation
+  /// depuis « Vos appareils »). Renvoie `true` si une session a été supprimée.
+  /// Le `user_id` dans le `WHERE` interdit de révoker la session d'un autre
+  /// compte en devinant un rowid.
+  bool deleteSessionById(int userId, int rowId) {
+    _db.execute(
+      'DELETE FROM sessions WHERE rowid = ? AND user_id = ?',
+      [rowId, userId],
+    );
+    return _changed() > 0;
+  }
+
+  /// Renomme la session `rowId` du compte `userId` (label déjà tronqué à 64
+  /// caractères par l'appelant). Le `WHERE user_id` garantit
+  /// qu'on ne renomme que ses propres sessions ; renvoie `false` si le
+  /// rowid est inconnu (ou appartient à un autre compte) — même réponse
+  /// 404 que la révocation, pas d'oracle.
+  bool renameSession(int userId, int rowId, String label) {
+    _db.execute(
+      'UPDATE sessions SET label = ? WHERE rowid = ? AND user_id = ?',
+      [label, rowId, userId],
+    );
+    return _changed() > 0;
   }
 
   // --- vaults ------------------------------------------------------------
@@ -445,17 +543,139 @@ class Db {
   /// reculée (`max(now, stocké + 1)`). L'upsert est inconditionnel : le
   /// dernier push reçu gagne (« last write wins », ordonné par le serveur).
   int putVault(int userId, Uint8List blob, int version, String checksum, int nowMs) {
-    _db.execute('''
-      INSERT INTO vaults (user_id, blob, version, timestamp, checksum, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT(user_id) DO UPDATE SET
-        blob = excluded.blob,
-        version = excluded.version,
-        timestamp = MAX(excluded.timestamp, vaults.timestamp + 1),
-        checksum = excluded.checksum,
-        updated_at = excluded.updated_at
-    ''', [userId, blob, version, nowMs, checksum, nowMs]);
+    _tx(() {
+      _db.execute('''
+        INSERT INTO vaults (user_id, blob, version, timestamp, checksum, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET
+          blob = excluded.blob,
+          version = excluded.version,
+          timestamp = MAX(excluded.timestamp, vaults.timestamp + 1),
+          checksum = excluded.checksum,
+          updated_at = excluded.updated_at
+      ''', [userId, blob, version, nowMs, checksum, nowMs]);
+      _appendVaultHistory(userId, blob, version, checksum, nowMs);
+    });
     return vaultMeta(userId)!.timestamp;
+  }
+
+  /// Nombre maximal de versions conservées par utilisateur dans
+  /// `vault_history` : au-delà, les plus anciennes sont purgées à chaque ajout.
+  /// 20 versions couvvent des mois d'éditions quotidiennes tout en bornant le
+  /// disque (un blob de 300 Ko × 20 ≈ 6 Mo par compte).
+  static const int maxVaultHistoryPerUser = 20;
+
+  /// Ajoute le blob venant d'être poussé à l'historique (append-only) et purge
+  /// les versions au-delà de [maxVaultHistoryPerUser].
+  ///
+  /// Pas d'ajout si le checksum est identique à celui de la dernière version
+  /// stockée : le client déjù déduplique ses push, mais deux appareils peuvent
+  /// pousser le même blob — inutile d'empiler des doublons.
+  ///
+  /// Appeelé **dans** la transaction de [putVault] (l'historique ne doit jamais
+  /// désynchroniser du coffre courant).
+  void _appendVaultHistory(
+    int userId,
+    Uint8List blob,
+    int version,
+    String checksum,
+    int nowMs,
+  ) {
+    final last = _db.select(
+      'SELECT checksum FROM vault_history WHERE user_id = ? '
+      'ORDER BY id DESC LIMIT 1',
+      [userId],
+    );
+    if (last.isNotEmpty && last.first['checksum'] == checksum) return;
+    final ts = vaultMeta(userId)!.timestamp;
+    _db.execute(
+      'INSERT INTO vault_history (user_id, blob, version, timestamp, '
+      'checksum, saved_at) VALUES (?, ?, ?, ?, ?, ?)',
+      [userId, blob, version, ts, checksum, nowMs],
+    );
+    _db.execute(
+      'DELETE FROM vault_history WHERE user_id = ? AND id NOT IN '
+      '(SELECT id FROM vault_history WHERE user_id = ? '
+      'ORDER BY id DESC LIMIT ?)',
+      [userId, userId, maxVaultHistoryPerUser],
+    );
+  }
+
+  /// Versions stockées pour [userId], de la plus récente à la plus ancienne,
+  /// **sans le blob** (`GET /api/vault/history`).
+  List<({int id, int version, int timestamp, String checksum, int size})>
+      vaultHistory(int userId) {
+    final rs = _db.select(
+      'SELECT id, version, timestamp, checksum, length(blob) AS size '
+      'FROM vault_history WHERE user_id = ? ORDER BY id DESC',
+      [userId],
+    );
+    return rs
+        .map((row) => (
+              id: row['id'] as int,
+              version: row['version'] as int,
+              timestamp: row['timestamp'] as int,
+              checksum: row['checksum'] as String,
+              size: (row['size'] as int?) ?? 0,
+            ))
+        .toList();
+  }
+
+  /// Blob d'une version précise de l'historique de [userId], ou `null`.
+  ///
+  /// Le `user_id` fait partie du `WHERE` : un id d'un autre compte est
+  /// inaccessible (pas d'oracle, pas de fuite croisée).
+  ({Uint8List blob, int version, int timestamp, String checksum})?
+      getVaultHistoryEntry(int userId, int historyId) {
+    final rs = _db.select(
+      'SELECT blob, version, timestamp, checksum FROM vault_history '
+      'WHERE id = ? AND user_id = ?',
+      [historyId, userId],
+    );
+    if (rs.isEmpty) return null;
+    final row = rs.first;
+    return (
+      blob: row['blob'] as Uint8List,
+      version: row['version'] as int,
+      timestamp: row['timestamp'] as int,
+      checksum: row['checksum'] as String,
+    );
+  }
+
+  /// Restaure une version de l'historique comme coffre courant : renvoie les
+  /// métriques du nouveau courant (`version`, `timestamp`, `checksum`), ou
+  /// `null` si [historyId] n'est pas une version de [userId].
+  ///
+  /// Le timestamp est **réassigné par le serveur** (monotone, même règle que
+  /// [putVault]) : les autres appareils voient ainsi un serveur « plus récent »
+  /// et tirent la version restaurée au prochain sync — sans cela, un appareil
+  /// dont le local est plus récent que la version restaurée la repousserait
+  /// et annulerait la restauration.
+  ({int version, int timestamp, String checksum})? restoreVaultFromHistory(
+    int userId,
+    int historyId,
+    int nowMs,
+  ) {
+    final entry = getVaultHistoryEntry(userId, historyId);
+    if (entry == null) return null;
+    _tx(() {
+      _db.execute('''
+        INSERT INTO vaults (user_id, blob, version, timestamp, checksum, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(user_id) DO UPDATE SET
+          blob = excluded.blob,
+          version = excluded.version,
+          timestamp = MAX(excluded.timestamp, vaults.timestamp + 1),
+          checksum = excluded.checksum,
+          updated_at = excluded.updated_at
+      ''', [userId, entry.blob, entry.version, nowMs, entry.checksum, nowMs]);
+    });
+    final meta = vaultMeta(userId)!;
+    return (
+      version: meta.version,
+      timestamp: meta.timestamp,
+      checksum: meta.checksum,
+    );
   }
 
   // --- groupes de partage ------------------------------------------------

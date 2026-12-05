@@ -50,6 +50,7 @@ export 'pqc/aes_gcm.dart';
 export 'pqc/hkdf.dart';
 export 'pqc/hybrid_kem.dart';
 export 'pqc/x25519.dart';
+export 'vault/breach.dart';
 export 'vault/envelope.dart';
 export 'vault/entry.dart';
 export 'vault/generator.dart';

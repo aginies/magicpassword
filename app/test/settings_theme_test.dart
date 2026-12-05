@@ -74,7 +74,9 @@ void main() {
 
     // A single "Theme" entry: no separate AMOLED checkbox.
     expect(find.text('Sombre AMOLED'), findsNothing);
-    expect(find.byType(SwitchListTile), findsOneWidget); // biometrics only
+    // Biométrie + vérification des fuites (opt-in) : pas de case AMOLED
+    // séparée — le thème vit dans le menu déroulant ci-dessous.
+    expect(find.byType(SwitchListTile), findsNWidgets(2));
 
     await tester.tap(find.byType(DropdownButton<AppThemeMode>));
     await tester.pumpAndSettle();

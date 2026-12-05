@@ -107,6 +107,74 @@ class PushResult {
   final Uint8List? currentBlob;
 }
 
+/// Une version de l'historique du coffre (`GET /api/vault/history`, sans le
+/// blob : quelques dizaines d'octets par entrée).
+class VaultHistoryEntry {
+  const VaultHistoryEntry({
+    required this.id,
+    required this.version,
+    required this.timestamp,
+    required this.checksum,
+    required this.size,
+  });
+
+  final int id;
+  final int version;
+
+  /// Millisecondes depuis l'époque (horloge du serveur, à la réception).
+  final int timestamp;
+
+  /// SHA-256 hex du blob.
+  final String checksum;
+
+  /// Taille du blob en octets.
+  final int size;
+
+  factory VaultHistoryEntry.fromJson(Map<String, dynamic> j) =>
+      VaultHistoryEntry(
+        id: j['id'] as int,
+        version: j['version'] as int,
+        timestamp: j['timestamp'] as int,
+        checksum: j['checksum'] as String,
+        size: j['size'] as int? ?? 0,
+      );
+}
+
+/// Une session de compte (« Vos appareils », `GET /api/sessions`).
+///
+/// Le jeton lui-même ne voyage jamais : uniquement son id de ligne, son nom
+/// d'appareil et ses dates.
+class SessionInfo {
+  const SessionInfo({
+    required this.id,
+    required this.label,
+    required this.createdAt,
+    required this.expiresAt,
+    required this.current,
+  });
+
+  final int id;
+
+  /// Nom d'appareil fourni au login/register (peut être vide : appareils
+  /// anciens ou clients qui n'en envoient pas).
+  final String label;
+
+  /// Millisecondes depuis l'époque.
+  final int createdAt;
+  final int expiresAt;
+
+  /// Vrai pour la session appelante (marquée « Cet appareil » dans l'UI).
+  final bool current;
+
+  factory SessionInfo.fromJson(Map<String, dynamic> j) => SessionInfo(
+    id: j['id'] as int,
+    label: j['label'] as String? ?? '',
+    createdAt: (j['created_at'] as num).toInt(),
+    expiresAt: (j['expires_at'] as num).toInt(),
+    current: j['current'] as bool? ?? false,
+  );
+}
+
 /// Client HTTP du serveur de synchronisation.
 ///
 /// Ne fait que parler à l'API (register/login/push/pull). L'orchestration
@@ -150,10 +218,14 @@ class SyncClient {
   ///
   /// [registrationToken] : exigé si le serveur a un jeton d'inscription
   /// (`REGISTRATION_TOKEN`) ; ignoré sinon.
+  ///
+  /// [deviceLabel] : nom d'appareil facultatif (≤ 64 caractères) affiché par
+  /// « Vos appareils » ; ignoré par les serveurs qui ne le connaissent pas.
   Future<String> register(
     String email,
     String password, {
     String registrationToken = '',
+    String deviceLabel = '',
   }) async {
     final res = await _transport.send(
       'POST',
@@ -163,6 +235,7 @@ class SyncClient {
         'password': password,
         if (registrationToken.isNotEmpty)
           'registrationToken': registrationToken,
+        if (deviceLabel.isNotEmpty) 'deviceLabel': deviceLabel,
       },
       // Route anonyme : pas d'en-tête d'authentification. Les en-têtes JSON par
       // défaut de [SyncTransport.send] suffisent — pas besoin de les répéter.
@@ -172,11 +245,18 @@ class SyncClient {
   }
 
   /// Se connecte et renvoie le jeton de session.
-  Future<String> login(String email, String password) async {
+  ///
+  /// [deviceLabel] : nom d'appareil facultatif (voir [register]).
+  Future<String> login(String email, String password,
+      {String deviceLabel = ''}) async {
     final res = await _transport.send(
       'POST',
       'api/login',
-      body: {'email': email, 'password': password},
+      body: {
+        'email': email,
+        'password': password,
+        if (deviceLabel.isNotEmpty) 'deviceLabel': deviceLabel,
+      },
       // Route anonyme : pas d'en-tête d'authentification (voir [register]).
     );
     _requireOk(res);
@@ -258,6 +338,77 @@ class SyncClient {
       body: {'currentPassword': currentPassword, 'newPassword': newPassword},
     );
     _requireOk(res);
+  }
+
+  /// Historique des versions du coffre, du plus récent au plus ancien,
+  /// **ou `null` si le serveur ne prend pas en charge l'historique** (404 sur
+  /// la route : serveur ancien — l'app masque alors l'écran « Historique »).
+  Future<List<VaultHistoryEntry>?> vaultHistory(String token) async {
+    final res = await _send('GET', 'api/vault/history', token);
+    if (res.statusCode == 404) return null;
+    _requireOk(res);
+    final j = jsonDecode(res.body) as Map<String, dynamic>;
+    return [
+      for (final e in j['entries'] as List)
+        VaultHistoryEntry.fromJson(e as Map<String, dynamic>),
+    ];
+  }
+
+  /// Télécharge le blob d'une version de l'historique (ou `null` si id
+  /// inconnu). Utile pour un futur « prévisualiser avant restauration ».
+  Future<VaultMeta?> vaultHistoryEntry(String token, int id) async {
+    final res = await _send('GET', 'api/vault/history/$id', token);
+    if (res.statusCode == 404) return null;
+    _requireOk(res);
+    return VaultMeta.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+  }
+
+  /// Restaure une version de l'historique comme coffre courant. Renvoie les
+  /// métriques de la version courante après restauration, **ou `null` si
+  /// l'id est inconnu** (404).
+  Future<VaultMetaInfo?> restoreVault(String token, int id) async {
+    final res = await _send('PUT', 'api/vault/history/$id/restore', token);
+    if (res.statusCode == 404) return null;
+    _requireOk(res);
+    return VaultMetaInfo.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+  }
+
+  /// Sessions du compte (« Vos appareils »), **ou `null` si le serveur ne
+  /// prend pas en charge la gestion des sessions** (404 : serveur ancien).
+  Future<List<SessionInfo>?> sessions(String token) async {
+    final res = await _send('GET', 'api/sessions', token);
+    if (res.statusCode == 404) return null;
+    _requireOk(res);
+    final j = jsonDecode(res.body) as Map<String, dynamic>;
+    return [
+      for (final s in j['sessions'] as List)
+        SessionInfo.fromJson(s as Map<String, dynamic>),
+    ];
+  }
+
+  /// Révoque une session par id. Renvoie `false` si l'id est inconnu (404 —
+  /// déjà révoquée, ou pas une session de ce compte : pas d'oracle).
+  Future<bool> revokeSession(String token, int id) async {
+    final res = await _send('DELETE', 'api/sessions/$id', token);
+    if (res.statusCode == 404) return false;
+    _requireOk(res);
+    return true;
+  }
+
+  /// Renomme une session par id (`PUT /api/sessions/{id}`, corps
+  /// `{label}`) — pour identifier un appareil avant de le révoquer.
+  /// Renvoie `false` si l'id est inconnu (404 : pas une session de ce
+  /// compte, ou serveur ancien qui ne connaît pas la route).
+  Future<bool> renameSession(String token, int id, String label) async {
+    final res = await _send(
+      'PUT',
+      'api/sessions/$id',
+      token,
+      body: {'label': label},
+    );
+    if (res.statusCode == 404) return false;
+    _requireOk(res);
+    return true;
   }
 
   /// Vérifie que le serveur est joignable, sans session.

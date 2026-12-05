@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -345,8 +345,8 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
       await _prefs.setString(_kLastEmail, email);
       final token = register
           ? await client.register(email, password,
-              registrationToken: registrationToken)
-          : await client.login(email, password);
+              registrationToken: registrationToken, deviceLabel: deviceLabel)
+          : await client.login(email, password, deviceLabel: deviceLabel);
       _client = client;
       _token = token;
       await _prefs.setString(_kServerUrl, serverUrl);
@@ -395,7 +395,8 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     _setBusy(true);
     try {
       final client = _clientFactory(url);
-      final token = await client.login(email, password);
+      final token =
+          await client.login(email, password, deviceLabel: deviceLabel);
       _client = client;
       _token = token;
       await _prefs.setString(_kToken, token);
@@ -523,6 +524,128 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
       await _rememberPassword(newPassword);
       _error = null;
       notifyListeners();
+    } on SyncException catch (e) {
+      _error = e.message;
+      notifyListeners();
+      rethrow;
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  // --- historique du coffre & sessions (« Vos appareils ») ------------------
+
+  /// Nom d'appareil envoyé au serveur à la connexion/reconnexion, affiché par
+  /// « Vos appareils ». Cosmétique : le nom de la plateforme suffit (pas de
+  /// permission supplémentaire pour un nom de modèle).
+  static String get deviceLabel => switch (defaultTargetPlatform) {
+    TargetPlatform.android => 'Android',
+    TargetPlatform.iOS => 'iOS',
+    TargetPlatform.macOS => 'macOS',
+    TargetPlatform.windows => 'Windows',
+    TargetPlatform.linux => 'Linux',
+    _ => 'Appareil',
+  };
+
+  /// Historique des versions du coffre serveur (du plus récent au plus
+  /// ancien), **ou `null` si le serveur ne prend pas en charge l'historique**
+  /// (404 : serveur ancien — l'écran « Historique » se masque alors).
+  Future<List<VaultHistoryEntry>?> fetchVaultHistory() async {
+    final client = _client;
+    final token = _token;
+    if (client == null || token == null) {
+      throw SyncException('sync non configuré');
+    }
+    return client.vaultHistory(token);
+  }
+
+  /// Restaure une version de l'historique comme coffre courant côté serveur.
+  ///
+  /// Le serveur réassigne un timestamp monotone neuf : [pullIfNeeded] est
+  /// appelé juste après pour remplacer immédiatement le fichier local (et
+  /// recharger le coffre déverrouillé via `onLocalReplaced`) — les autres
+  /// appareils tireront la version restaurée à leur prochain sync.
+  /// Renvoie `false` si la version est introuvable (404) ; lève
+  /// [SyncException] si le réseau ou la session tombe.
+  Future<bool> restoreVaultVersion(int id) async {
+    final client = _client;
+    final token = _token;
+    if (client == null || token == null) {
+      throw SyncException('sync non configuré');
+    }
+    _setBusy(true, blocking: true);
+    VaultMetaInfo? restored;
+    try {
+      restored = await client.restoreVault(token, id);
+      _error = null;
+      notifyListeners();
+    } on SyncException catch (e) {
+      _error = e.message;
+      notifyListeners();
+      rethrow;
+    } finally {
+      _setBusy(false);
+    }
+    if (restored == null) return false;
+    // Le serveur vient de réassigner un timestamp plus récent que tout ce que
+    // cet appareil a vu : un pull remplace le local sans condition supplémentaire.
+    await pullIfNeeded();
+    return true;
+  }
+
+  /// Sessions du compte (« Vos appareils »), **ou `null` si le serveur ne
+  /// prend pas en charge la gestion des sessions** (404 : serveur ancien —
+  /// l'écran se masque).
+  Future<List<SessionInfo>?> fetchSessions() async {
+    final client = _client;
+    final token = _token;
+    if (client == null || token == null) {
+      throw SyncException('sync non configuré');
+    }
+    return client.sessions(token);
+  }
+
+  /// Révoque une session par id (« Vos appareils »). Renvoie `false` si
+  /// l'id est inconnu (déjà révoquée, ou pas une session de ce compte).
+  /// La session courante ne peut pas se révoquer elle-même depuis cet écran
+  /// (le bouton « Se déconnecter » s'en charge) : un 401 ici perd la session
+  /// comme n'importe quel jeton expiré.
+  Future<bool> revokeSession(int id) async {
+    final client = _client;
+    final token = _token;
+    if (client == null || token == null) {
+      throw SyncException('sync non configuré');
+    }
+    _setBusy(true, blocking: true);
+    try {
+      final revoked = await client.revokeSession(token, id);
+      _error = null;
+      notifyListeners();
+      return revoked;
+    } on SyncException catch (e) {
+      _error = e.message;
+      notifyListeners();
+      rethrow;
+    } finally {
+      _setBusy(false);
+    }
+  }
+
+  /// Renomme une session par id (« Vos appareils ») : nom personnalisé pour
+  /// identifier un appareil avant de le révoquer. Renvoie `false` si l'id est
+  /// inconnu (pas une session de ce compte, ou serveur ancien).
+  Future<bool> renameSession(int id, String label) async {
+    final client = _client;
+    final token = _token;
+    if (client == null || token == null) {
+      throw SyncException('sync non configuré');
+    }
+    _setBusy(true, blocking: true);
+    try {
+      final renamed = await client.renameSession(token, id, label);
+      _error = null;
+      notifyListeners();
+      return renamed;
     } on SyncException catch (e) {
       _error = e.message;
       notifyListeners();

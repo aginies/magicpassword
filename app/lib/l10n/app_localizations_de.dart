@@ -1052,6 +1052,97 @@ class AppLocalizationsDe extends AppLocalizations {
   String get syncAccountDeleted => 'Konto vom Server gelöscht';
 
   @override
+  String get breachCheck => 'Leck-Prüfung (Have I Been Pwned)';
+
+  @override
+  String get breachCheckHint =>
+      'Vergleicht Ihre Passwörter in k-Anonymität mit der „Pwned Passwords“-Datenbank: Nur die ersten 5 Zeichen des SHA-1-Hashes verlassen das Gerät — niemals das Passwort selbst. Fügt dem Tresor den Filter „Kompromittiert“ hinzu.';
+
+  @override
+  String get filterBreached => 'Kompromittiert';
+
+  @override
+  String get breachScanFailed => 'Leck-Prüfung nicht möglich (Netzwerk).';
+
+  @override
+  String get breachScanFailedHint => 'Verbindung prüfen und erneut versuchen.';
+
+  @override
+  String get breachScanning => 'Nach Lecks wird gesucht…';
+
+  @override
+  String get breachScanningHint =>
+      'Die Ergebnisse werden nach und nach angezeigt.';
+
+  @override
+  String get vaultHistory => 'Tresor-Verlauf';
+
+  @override
+  String get vaultHistoryHint =>
+      'Frühere Versionen auf dem Server gespeichert, einzeln wiederherstellbar.';
+
+  @override
+  String get vaultHistoryEmpty => 'Noch keine Version gespeichert.';
+
+  @override
+  String get vaultHistoryUnsupported =>
+      'Dieser Server unterstützt keinen Tresor-Verlauf.';
+
+  @override
+  String get vaultHistoryRestore => 'Wiederherstellen';
+
+  @override
+  String vaultHistoryRestoreConfirm(int version) {
+    return 'Version $version wiederherstellen? Der aktuelle Tresor (Server und Geräte) wird durch diese Version ersetzt.';
+  }
+
+  @override
+  String get vaultHistoryRestored => 'Version wiederhergestellt';
+
+  @override
+  String get vaultHistoryRestoreFailed => 'Wiederherstellung fehlgeschlagen.';
+
+  @override
+  String get yourDevices => 'Ihre Geräte';
+
+  @override
+  String get yourDevicesHint => 'Mit Ihrem Sync-Konto angemeldete Sitzungen.';
+
+  @override
+  String get deviceCurrent => 'Dieses Gerät';
+
+  @override
+  String get deviceUnknown => 'Gerät';
+
+  @override
+  String get deviceRevoke => 'Widerrufen';
+
+  @override
+  String deviceRevokeConfirm(String label) {
+    return 'Sitzung „$label“ widerrufen? Dieses Gerät wird abgemeldet.';
+  }
+
+  @override
+  String get deviceRevoked => 'Sitzung widerrufen';
+
+  @override
+  String get deviceAlreadyRevoked => 'Sitzung bereits widerrufen.';
+
+  @override
+  String get deviceRename => 'Umbenennen';
+
+  @override
+  String get deviceRenameHint =>
+      'Gib diesem Gerät einen Namen, um es später wiederzuerkennen.';
+
+  @override
+  String get deviceRenamed => 'Gerät umbenannt';
+
+  @override
+  String get devicesUnsupported =>
+      'Dieser Server unterstützt keine Sitzungsverwaltung.';
+
+  @override
   String get changePassword => 'Passwort ändern';
 
   @override

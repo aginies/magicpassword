@@ -423,6 +423,18 @@ class _VaultScreenState extends State<VaultScreen> {
                       selected: vault.filter == EntryFilter.reused,
                       onSelected: (_) => vault.setFilter(EntryFilter.reused),
                     ),
+                    // Puce « Compromis » : opt-in (réglage « Vérification des
+                    // fuites »). Le scan k-anonymat ne part que si l'utilisateur
+                    // choisit cette puce — voir VaultController._ensureBreachMap.
+                    if (vault.breachCheckEnabled) ...[
+                      const SizedBox(width: 8),
+                      _FilterChip(
+                        label: l10n.filterBreached,
+                        icon: Icons.report,
+                        selected: vault.filter == EntryFilter.breached,
+                        onSelected: (_) => vault.setFilter(EntryFilter.breached),
+                      ),
+                    ],
                     const SizedBox(width: 8),
                     _TagFilterDropdown(
                       value: vault.tagFilter,
@@ -435,31 +447,77 @@ class _VaultScreenState extends State<VaultScreen> {
               ),
               // Liste (les favoris ne sont pas épinglés ici : onglet « Favoris »)
               Expanded(
-                child: vault.isFiltering
-                    // Le filtre « Faibles » attend le calcul zxcvbn en fond
-                    // (isolate) : indicateur plutôt qu'une liste vide qui
-                    // ressemblerait à « aucun résultat ».
-                    ? const Center(child: CircularProgressIndicator())
-                    : entries.isEmpty
-                        ? _EmptyState(
-                            // Coffre vide : message d'accueil, quel que soit le
-                            // filtre (le défaut « Favoris » ne doit pas faire
-                            // croire à une recherche sans résultat).
-                            isSearching:
-                                vault.allEntries.isNotEmpty &&
-                                (vault.searchQuery.isNotEmpty ||
-                                    vault.typeFilter != null ||
-                                    vault.tagFilter.isNotEmpty ||
-                                    vault.filter != EntryFilter.all),
-                          )
-                        : vault.filter == EntryFilter.reused
-                            ? _buildReusedList(context, vault)
-                            : ListView.builder(
-                                padding: const EdgeInsets.only(bottom: 88),
-                                itemCount: entries.length,
-                                itemBuilder: (context, i) =>
-                                    _buildEntryTile(entries[i], vault),
-                              ),
+                child: Column(
+                  children: [
+                    // Scan « Compromis » incrémental : les fuites confirmées
+                    // s'affichent lot après lot (10 requêtes en vol) — une
+                    // barre de progression suit le scan pendant que la liste
+                    // se remplit, au lieu de geler l'écran jusqu'au dernier
+                    // lot.
+                    if (vault.filter == EntryFilter.breached &&
+                        vault.breachScanning &&
+                        !vault.isFiltering)
+                      LinearProgressIndicator(
+                        value: vault.breachScanProgress,
+                        minHeight: 3,
+                      ),
+                    Expanded(
+                      child: vault.isFiltering
+                          // Le filtre « Faibles » attend le calcul zxcvbn en
+                          // fond (isolate), ou le scan « Compromis » son tout
+                          // premier lot : indicateur plutôt qu'une liste vide
+                          // qui ressemblerait à « aucun résultat ».
+                          ? const Center(child: CircularProgressIndicator())
+                          : entries.isEmpty &&
+                                vault.filter == EntryFilter.breached &&
+                                vault.breachScanning
+                              // Scan en cours, rien confirmé pour l'instant :
+                              // « recherche en cours » plutôt que « aucun
+                              // résultat » trompeur.
+                              ? EmptyState(
+                                  icon: Icons.gpp_bad,
+                                  title: l10n.breachScanning,
+                                  hint: l10n.breachScanningHint,
+                                )
+                              : entries.isEmpty &&
+                                    vault.filter == EntryFilter.breached &&
+                                    vault.breachScanFailed
+                                  // Scan « Compromis » échoué (réseau) :
+                                  // message dédié, plutôt qu'un « aucun
+                                  // résultat » trompeur.
+                                  ? EmptyState(
+                                      icon: Icons.cloud_off,
+                                      title: l10n.breachScanFailed,
+                                      hint: l10n.breachScanFailedHint,
+                                    )
+                                  : entries.isEmpty
+                                      ? _EmptyState(
+                                          // Coffre vide : message d'accueil,
+                                          // quel que soit le filtre (le
+                                          // défaut « Favoris » ne doit pas
+                                          // faire croire à une recherche sans
+                                          // résultat).
+                                          isSearching:
+                                              vault.allEntries.isNotEmpty &&
+                                              (vault.searchQuery.isNotEmpty ||
+                                                  vault.typeFilter != null ||
+                                                  vault.tagFilter.isNotEmpty ||
+                                                  vault.filter !=
+                                                      EntryFilter.all),
+                                        )
+                                      : vault.filter == EntryFilter.reused
+                                          ? _buildReusedList(context, vault)
+                                          : ListView.builder(
+                                              padding: const EdgeInsets.only(
+                                                  bottom: 88),
+                                              itemCount: entries.length,
+                                              itemBuilder: (context, i) =>
+                                                  _buildEntryTile(
+                                                      entries[i], vault),
+                                            ),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),

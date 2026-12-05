@@ -47,6 +47,7 @@ class Settings extends ChangeNotifier {
   static const _kAutoLockMin = 'auto_lock_minutes';
   static const _kLocale = 'locale';
   static const _kTextScale = 'text_scale';
+  static const _kBreachCheck = 'breach_check_enabled';
 
   final SharedPreferences _prefs;
 
@@ -61,6 +62,7 @@ class Settings extends ChangeNotifier {
   int _autoLockMinutes = 2;
   Locale? _locale;
   double _textScale = 1;
+  bool _breachCheckEnabled = false;
 
   /// Bornes et pas du réglage « Taille du texte » (1 = taille normale).
   static const double textScaleMin = 0.8;
@@ -77,6 +79,15 @@ class Settings extends ChangeNotifier {
   bool get amoled => _theme.amoled;
   bool get biometricEnabled => _biometricEnabled;
   int get autoLockMinutes => _autoLockMinutes;
+
+  /// Vérification des fuites de mots de passe activée (opt-in, défaut : non).
+  ///
+  /// Quand activée, l'écran du coffre propose le filtre « Compromis » : les
+  /// mots de passe sont comparés à la base « Pwned Passwords » (Have I Been
+  /// Pwned) en **k-anonymat** — seuls les 5 premiers caractères du hachage
+  /// SHA-1 quittent l'appareil, jamais le mot de passe ni son hachage complet
+  /// (voir `core/lib/vault/breach.dart`).
+  bool get breachCheckEnabled => _breachCheckEnabled;
 
   /// Langue choisie ; `null` = suivre la langue du système.
   Locale? get locale => _locale;
@@ -121,6 +132,13 @@ class Settings extends ChangeNotifier {
     if (_biometricEnabled == value) return;
     _biometricEnabled = value;
     _prefs.setBool(_kBiometric, value);
+    notifyListeners();
+  }
+
+  set breachCheckEnabled(bool value) {
+    if (_breachCheckEnabled == value) return;
+    _breachCheckEnabled = value;
+    _prefs.setBool(_kBreachCheck, value);
     notifyListeners();
   }
 
@@ -188,6 +206,7 @@ class Settings extends ChangeNotifier {
     }
     _prefs.remove(_kAmoled);
     _biometricEnabled = _prefs.getBool(_kBiometric) ?? false;
+    _breachCheckEnabled = _prefs.getBool(_kBreachCheck) ?? false;
     // Valeur hors liste (réglage d'une version future ou prefs corrompues) :
     // le `DropdownButton` du réglage exigerait une entrée existante, on
     // retombe sur le défaut plutôt que de planter à l'ouverture des réglages.

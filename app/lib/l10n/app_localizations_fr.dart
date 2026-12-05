@@ -1059,6 +1059,99 @@ class AppLocalizationsFr extends AppLocalizations {
   String get syncAccountDeleted => 'Compte supprimé du serveur';
 
   @override
+  String get breachCheck => 'Vérification des fuites (Have I Been Pwned)';
+
+  @override
+  String get breachCheckHint =>
+      'Compare vos mots de passe à la base « Pwned Passwords » en k-anonymat : seuls les 5 premiers caractères du hachage SHA-1 quittent l\'appareil — jamais le mot de passe lui-même. Ajoute le filtre « Compromis » au coffre.';
+
+  @override
+  String get filterBreached => 'Compromis';
+
+  @override
+  String get breachScanFailed => 'Vérification des fuites impossible (réseau).';
+
+  @override
+  String get breachScanFailedHint =>
+      'Vérifiez votre connexion, puis réessayez.';
+
+  @override
+  String get breachScanning => 'Recherche des fuites en cours…';
+
+  @override
+  String get breachScanningHint =>
+      'Les résultats s\'affichent au fur et à mesure.';
+
+  @override
+  String get vaultHistory => 'Historique du coffre';
+
+  @override
+  String get vaultHistoryHint =>
+      'Versions précédentes conservées sur le serveur, restaurables une par une.';
+
+  @override
+  String get vaultHistoryEmpty => 'Aucune version stockée pour l\'instant.';
+
+  @override
+  String get vaultHistoryUnsupported =>
+      'Ce serveur ne prend pas en charge l\'historique du coffre.';
+
+  @override
+  String get vaultHistoryRestore => 'Restaurer';
+
+  @override
+  String vaultHistoryRestoreConfirm(int version) {
+    return 'Restaurer la version $version ? Le coffre courant (serveur et appareils) sera remplacé par cette version.';
+  }
+
+  @override
+  String get vaultHistoryRestored => 'Version restaurée';
+
+  @override
+  String get vaultHistoryRestoreFailed => 'Restauration impossible.';
+
+  @override
+  String get yourDevices => 'Vos appareils';
+
+  @override
+  String get yourDevicesHint =>
+      'Sessions connectées à votre compte de synchronisation.';
+
+  @override
+  String get deviceCurrent => 'Cet appareil';
+
+  @override
+  String get deviceUnknown => 'Appareil';
+
+  @override
+  String get deviceRevoke => 'Révoquer';
+
+  @override
+  String deviceRevokeConfirm(String label) {
+    return 'Révoquer la session « $label » ? Cet appareil sera déconnecté.';
+  }
+
+  @override
+  String get deviceRevoked => 'Session révoquée';
+
+  @override
+  String get deviceAlreadyRevoked => 'Session déjà révoquée.';
+
+  @override
+  String get deviceRename => 'Renommer';
+
+  @override
+  String get deviceRenameHint =>
+      'Donnez un nom à cet appareil pour l\'identifier plus tard.';
+
+  @override
+  String get deviceRenamed => 'Appareil renommé';
+
+  @override
+  String get devicesUnsupported =>
+      'Ce serveur ne prend pas en charge la gestion des sessions.';
+
+  @override
   String get changePassword => 'Changer le mot de passe';
 
   @override

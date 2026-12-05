@@ -15,9 +15,11 @@ import '../sync/sync_client.dart' show SyncException, isAllowedServerUrl;
 import '../sync/sync_format.dart';
 import '../sync/sync_service.dart';
 import 'csv_export.dart';
+import 'devices_screen.dart';
 import 'groups_screen.dart';
 import 'import_screen.dart';
 import 'trash_screen.dart';
+import 'vault_history_screen.dart';
 import 'vault_error_text.dart';
 import 'widgets/busy_button.dart';
 import 'widgets/confirm_dialog.dart';
@@ -169,6 +171,29 @@ class _SettingsScreenState extends State<SettingsScreen> {
           subtitle: Text(l10n.syncChangePasswordHint),
           enabled: !sync.isBusy,
           onTap: () => _showChangeSyncPasswordDialog(context),
+        ),
+        // Historique du coffre (versions serveur restaurables) : masqué si le
+        // serveur ne connaît pas la route — l'écran le détecte lui-même (404).
+        ListTile(
+          leading: const Icon(Icons.history),
+          title: Text(l10n.vaultHistory),
+          subtitle: Text(l10n.vaultHistoryHint),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => const VaultHistoryScreen(),
+            ),
+          ),
+        ),
+        // « Vos appareils » : sessions du compte, révocables une par une.
+        ListTile(
+          leading: const Icon(Icons.devices_other),
+          title: Text(l10n.yourDevices),
+          subtitle: Text(l10n.yourDevicesHint),
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => const DevicesScreen(),
+            ),
+          ),
         ),
         ListTile(
           leading: const Icon(Icons.person_remove, color: Colors.red),
@@ -824,6 +849,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 title: Text(l10n.changePassword),
                 subtitle: Text(l10n.changePasswordHint),
                 onTap: () => _showChangePasswordDialog(context),
+              ),
+              // Vérification des fuites (opt-in) : ajoute le filtre « Compromis »
+              // au coffre. K-anonymat : seuls les 5 premiers caractères du
+              // SHA-1 quittent l'appareil (voir sync/breach_api.dart).
+              SwitchListTile(
+                // Même bouclier × que la puce « Compromis » du coffre
+                // (symétrique et centré ; l'ancien drapeau `report`
+                // ressemblait à un « p » décalé).
+                secondary: const Icon(Icons.gpp_bad),
+                title: Text(l10n.breachCheck),
+                subtitle: Text(l10n.breachCheckHint),
+                value: settings.breachCheckEnabled,
+                onChanged: (v) => settings.breachCheckEnabled = v,
               ),
               ListTile(
                 leading: const Icon(Icons.timer_outlined),

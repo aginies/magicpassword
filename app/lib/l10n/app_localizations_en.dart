@@ -1043,6 +1043,96 @@ class AppLocalizationsEn extends AppLocalizations {
   String get syncAccountDeleted => 'Account deleted from server';
 
   @override
+  String get breachCheck => 'Breach check (Have I Been Pwned)';
+
+  @override
+  String get breachCheckHint =>
+      'Checks your passwords against the \"Pwned Passwords\" database in k-anonymity: only the first 5 characters of the SHA-1 hash leave the device — never the password itself. Adds a \"Breached\" filter to the vault.';
+
+  @override
+  String get filterBreached => 'Breached';
+
+  @override
+  String get breachScanFailed => 'Breach check unavailable (network).';
+
+  @override
+  String get breachScanFailedHint => 'Check your connection, then try again.';
+
+  @override
+  String get breachScanning => 'Checking for breaches…';
+
+  @override
+  String get breachScanningHint => 'Results appear as they are confirmed.';
+
+  @override
+  String get vaultHistory => 'Vault history';
+
+  @override
+  String get vaultHistoryHint =>
+      'Previous versions kept on the server, restorable one by one.';
+
+  @override
+  String get vaultHistoryEmpty => 'No version stored yet.';
+
+  @override
+  String get vaultHistoryUnsupported =>
+      'This server does not support vault history.';
+
+  @override
+  String get vaultHistoryRestore => 'Restore';
+
+  @override
+  String vaultHistoryRestoreConfirm(int version) {
+    return 'Restore version $version? The current vault (server and devices) will be replaced by this version.';
+  }
+
+  @override
+  String get vaultHistoryRestored => 'Version restored';
+
+  @override
+  String get vaultHistoryRestoreFailed => 'Restore failed.';
+
+  @override
+  String get yourDevices => 'Your devices';
+
+  @override
+  String get yourDevicesHint => 'Sessions signed in to your sync account.';
+
+  @override
+  String get deviceCurrent => 'This device';
+
+  @override
+  String get deviceUnknown => 'Device';
+
+  @override
+  String get deviceRevoke => 'Revoke';
+
+  @override
+  String deviceRevokeConfirm(String label) {
+    return 'Revoke the \"$label\" session? That device will be signed out.';
+  }
+
+  @override
+  String get deviceRevoked => 'Session revoked';
+
+  @override
+  String get deviceAlreadyRevoked => 'Session already revoked.';
+
+  @override
+  String get deviceRename => 'Rename';
+
+  @override
+  String get deviceRenameHint =>
+      'Give this device a name so you can recognise it later.';
+
+  @override
+  String get deviceRenamed => 'Device renamed';
+
+  @override
+  String get devicesUnsupported =>
+      'This server does not support session management.';
+
+  @override
   String get changePassword => 'Change password';
 
   @override

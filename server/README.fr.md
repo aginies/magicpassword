@@ -100,6 +100,22 @@ Toutes les réponses sont JSON. L'auth utilise `Authorization: Bearer <token>`.
 | PUT  | `/api/vault`    | `{blob, version[, timestamp], checksum}` (auth) | `{stored:true, version, timestamp, checksum}` |
 | DELETE | `/api/account` | — (auth) | 204 |
 | DELETE | `/api/session` | — (auth) | `{revoked:true}` (401 sans jeton valide) |
+| GET | `/api/vault/history` | — (auth) | `{entries:[{id, version, timestamp, checksum, size}]}` (plus récent d'abord, sans blob) |
+| GET | `/api/vault/history/{id}` | — (auth) | `{blob, version, timestamp, checksum}` (404 si inconnu) |
+| PUT | `/api/vault/history/{id}/restore` | — (auth) | `{restored:true, version, timestamp, checksum}` (404 si inconnu) |
+| GET | `/api/sessions` | — (auth) | `{sessions:[{id, label, created_at, expires_at, current}]}` |
+| PUT | `/api/sessions/{id}` | — (auth) | `{renamed:true, label}` — corps `{label}` (404 si ce n'est pas votre session) |
+| DELETE | `/api/sessions/{id}` | — (auth) | `{revoked:true}` (404 si ce n'est pas votre session) |
+
+`POST /api/register` et `POST /api/login` acceptent aussi un `deviceLabel`
+facultatif (≤ 64 caractères) stocké avec la session et affiché par « Vos
+appareils » (`GET /api/sessions`) ; `PUT /api/sessions/{id}` en renomme un
+après coup pour reconnaître un appareil avant de le révoquer. L'historique
+du coffre est append-only :
+chaque push archive le blob précédent, en conservant les 20 dernières
+versions par compte (`Db.maxVaultHistoryPerUser`) ; les plus anciennes sont
+élaguées. `PUT …/restore` réassigne un timestamp monotone neuf : les autres
+appareils tirent la version restaurée à leur prochain sync.
 
 `blob` est en base64. `timestamp` est en millisecondes. Les mots de passe font
 au moins 8 caractères à la **création** (inscription, changement) ; le login

@@ -96,6 +96,22 @@ All responses are JSON. Auth uses `Authorization: Bearer <token>`.
 | PUT  | `/api/vault`    | `{blob, version[, timestamp], checksum}` (auth) | `{stored:true, version, timestamp, checksum}` |
 | DELETE | `/api/account` | — (auth) | 204 |
 | DELETE | `/api/session` | — (auth) | `{revoked:true}` (401 without a valid token) |
+| GET | `/api/vault/history` | — (auth) | `{entries:[{id, version, timestamp, checksum, size}]}` (newest first, no blob) |
+| GET | `/api/vault/history/{id}` | — (auth) | `{blob, version, timestamp, checksum}` (404 if unknown) |
+| PUT | `/api/vault/history/{id}/restore` | — (auth) | `{restored:true, version, timestamp, checksum}` (404 if unknown) |
+| GET | `/api/sessions` | — (auth) | `{sessions:[{id, label, created_at, expires_at, current}]}` |
+| PUT | `/api/sessions/{id}` | — (auth) | `{renamed:true, label}` — body `{label}` (404 if not your session) |
+| DELETE | `/api/sessions/{id}` | — (auth) | `{revoked:true}` (404 if not your session) |
+
+`POST /api/register` and `POST /api/login` also accept an optional
+`deviceLabel` (≤ 64 characters) stored with the session and shown by
+« Your devices » (`GET /api/sessions`); `PUT /api/sessions/{id}` renames one
+afterwards so a device can be recognised before being revoked. The vault
+history is append-only:
+each push archives the previous blob, keeping the last 20 versions per
+account (`Db.maxVaultHistoryPerUser`); older ones are pruned. `PUT …/restore`
+re-assigns a fresh monotonic timestamp, so other devices pull the restored
+version at their next sync.
 
 `blob` is base64. `timestamp` is in milliseconds. Passwords must be at
 least 8 characters when **created** (register, change); login is not

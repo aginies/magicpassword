@@ -1885,6 +1885,168 @@ abstract class AppLocalizations {
   /// **'Compte supprimé du serveur'**
   String get syncAccountDeleted;
 
+  /// No description provided for @breachCheck.
+  ///
+  /// In fr, this message translates to:
+  /// **'Vérification des fuites (Have I Been Pwned)'**
+  String get breachCheck;
+
+  /// No description provided for @breachCheckHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Compare vos mots de passe à la base « Pwned Passwords » en k-anonymat : seuls les 5 premiers caractères du hachage SHA-1 quittent l\'appareil — jamais le mot de passe lui-même. Ajoute le filtre « Compromis » au coffre.'**
+  String get breachCheckHint;
+
+  /// No description provided for @filterBreached.
+  ///
+  /// In fr, this message translates to:
+  /// **'Compromis'**
+  String get filterBreached;
+
+  /// No description provided for @breachScanFailed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Vérification des fuites impossible (réseau).'**
+  String get breachScanFailed;
+
+  /// No description provided for @breachScanFailedHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Vérifiez votre connexion, puis réessayez.'**
+  String get breachScanFailedHint;
+
+  /// No description provided for @breachScanning.
+  ///
+  /// In fr, this message translates to:
+  /// **'Recherche des fuites en cours…'**
+  String get breachScanning;
+
+  /// No description provided for @breachScanningHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Les résultats s\'affichent au fur et à mesure.'**
+  String get breachScanningHint;
+
+  /// No description provided for @vaultHistory.
+  ///
+  /// In fr, this message translates to:
+  /// **'Historique du coffre'**
+  String get vaultHistory;
+
+  /// No description provided for @vaultHistoryHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Versions précédentes conservées sur le serveur, restaurables une par une.'**
+  String get vaultHistoryHint;
+
+  /// No description provided for @vaultHistoryEmpty.
+  ///
+  /// In fr, this message translates to:
+  /// **'Aucune version stockée pour l\'instant.'**
+  String get vaultHistoryEmpty;
+
+  /// No description provided for @vaultHistoryUnsupported.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ce serveur ne prend pas en charge l\'historique du coffre.'**
+  String get vaultHistoryUnsupported;
+
+  /// No description provided for @vaultHistoryRestore.
+  ///
+  /// In fr, this message translates to:
+  /// **'Restaurer'**
+  String get vaultHistoryRestore;
+
+  /// No description provided for @vaultHistoryRestoreConfirm.
+  ///
+  /// In fr, this message translates to:
+  /// **'Restaurer la version {version} ? Le coffre courant (serveur et appareils) sera remplacé par cette version.'**
+  String vaultHistoryRestoreConfirm(int version);
+
+  /// No description provided for @vaultHistoryRestored.
+  ///
+  /// In fr, this message translates to:
+  /// **'Version restaurée'**
+  String get vaultHistoryRestored;
+
+  /// No description provided for @vaultHistoryRestoreFailed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Restauration impossible.'**
+  String get vaultHistoryRestoreFailed;
+
+  /// No description provided for @yourDevices.
+  ///
+  /// In fr, this message translates to:
+  /// **'Vos appareils'**
+  String get yourDevices;
+
+  /// No description provided for @yourDevicesHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Sessions connectées à votre compte de synchronisation.'**
+  String get yourDevicesHint;
+
+  /// No description provided for @deviceCurrent.
+  ///
+  /// In fr, this message translates to:
+  /// **'Cet appareil'**
+  String get deviceCurrent;
+
+  /// No description provided for @deviceUnknown.
+  ///
+  /// In fr, this message translates to:
+  /// **'Appareil'**
+  String get deviceUnknown;
+
+  /// No description provided for @deviceRevoke.
+  ///
+  /// In fr, this message translates to:
+  /// **'Révoquer'**
+  String get deviceRevoke;
+
+  /// No description provided for @deviceRevokeConfirm.
+  ///
+  /// In fr, this message translates to:
+  /// **'Révoquer la session « {label} » ? Cet appareil sera déconnecté.'**
+  String deviceRevokeConfirm(String label);
+
+  /// No description provided for @deviceRevoked.
+  ///
+  /// In fr, this message translates to:
+  /// **'Session révoquée'**
+  String get deviceRevoked;
+
+  /// No description provided for @deviceAlreadyRevoked.
+  ///
+  /// In fr, this message translates to:
+  /// **'Session déjà révoquée.'**
+  String get deviceAlreadyRevoked;
+
+  /// No description provided for @deviceRename.
+  ///
+  /// In fr, this message translates to:
+  /// **'Renommer'**
+  String get deviceRename;
+
+  /// No description provided for @deviceRenameHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Donnez un nom à cet appareil pour l\'identifier plus tard.'**
+  String get deviceRenameHint;
+
+  /// No description provided for @deviceRenamed.
+  ///
+  /// In fr, this message translates to:
+  /// **'Appareil renommé'**
+  String get deviceRenamed;
+
+  /// No description provided for @devicesUnsupported.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ce serveur ne prend pas en charge la gestion des sessions.'**
+  String get devicesUnsupported;
+
   /// No description provided for @changePassword.
   ///
   /// In fr, this message translates to:

@@ -8,7 +8,24 @@ import '../storage/vault_storage.dart';
 import 'vault_error.dart';
 
 /// Filtre de la liste du coffre.
-enum EntryFilter { all, favorites, weak, reused }
+enum EntryFilter { all, favorites, weak, reused, breached }
+
+/// Scanner « fuites » de mots de passe : renvoie, pour les mots de passe
+/// **fuités** seulement, `mot de passe → nombre d'occurrences connues`.
+///
+/// L'implémentation de l'app ([createBreachScanner]) interroge l'API publique
+/// « Pwned Passwords » en k-anonymat (voir `core/lib/vault/breach.dart`) :
+/// seuls les 5 premiers caractères du hachage SHA-1 quittent l'appareil, le
+/// mot de passe lui-même jamais. Injectable pour les tests (aucun réseau).
+///
+/// Le scan est **incrémental** : [onProgress] est rappelé après chaque lot
+/// de requêtes avec les résultats cumulés (`foundSoFar`) et la progression
+/// (`done`/`total`), pour que l'UI affiche les résultats au fil de l'eau
+/// au lieu de geler jusqu'au dernier lot.
+typedef BreachScan = Future<Map<String, int>> Function(
+  List<String> passwords, {
+  void Function(Map<String, int> foundSoFar, int done, int total)? onProgress,
+});
 
 /// Contrôleur du coffre : déverrouillage, CRUD, recherche, filtre,
 /// sauvegarde, verrouillage.
@@ -95,6 +112,26 @@ class VaultController extends ChangeNotifier {
   bool _weakComputing = false;
   int _weakGen = 0;
 
+  // Filtre « Compromis » (opt-in, voir [breachCheckEnabled]) : carte
+  // `mot de passe → occurrences connues` pour les mots de passe fuités
+  // seulement, produite par [breachScanner] (API « Pwned Passwords », en
+  // k-anonymat). Même cycle de vie que la carte « faibles » : `null` = pas
+  // (re)calculée ; [_breachGen] annule un scan en vol quand les données
+  // changent ; un échec réseau tombe en **échec fermé** (carte vide +
+  // [_breachFailed]) plutôt que de figer l'UI.
+  BreachScan? breachScanner;
+  bool _breachCheckEnabledValue = false;
+  Map<String, int>? _breachedMap;
+  bool _breachComputing = false;
+  int _breachGen = 0;
+  bool _breachFailed = false;
+
+  // Progression du scan incrémental : préfixes déjà téléchargés sur le total
+  // (renseigné par le premier rappel de `onProgress` ; voir
+  // [breachScanProgress]).
+  int _breachDone = 0;
+  int _breachTotal = 0;
+
   // Nombre d'entrées au mot de passe réutilisé (compteur de la puce
   // « Réutilisés ») : mémoïsé, invalidé avec les données.
   int? _reusedCount;
@@ -171,8 +208,10 @@ class VaultController extends ChangeNotifier {
     final key = '$_filter|$_searchQuery|${_typeFilter?.name ?? ''}|$_tagFilter';
     final cached = _listCache;
     if (cached != null && _listCacheKey == key) return cached;
-    if (_filter == EntryFilter.weak && _weakMap == null) {
-      // Carte en cours de calcul (isolate) : liste vide, voir [isFiltering].
+    if ((_filter == EntryFilter.weak && _weakMap == null) ||
+        (_filter == EntryFilter.breached && _breachedMap == null)) {
+      // Carte en cours de calcul (isolate / scan réseau) : liste vide, voir
+      // [isFiltering].
       return const [];
     }
     final list = _computeVisibleEntries();
@@ -182,9 +221,108 @@ class VaultController extends ChangeNotifier {
   }
 
   /// Vrai pendant que le filtre « faibles » attend le calcul zxcvbn en fond
-  /// (isolate) : l'UI affiche un indicateur au lieu d'une liste vide.
-  bool get isFiltering =>
-      isUnlocked && _filter == EntryFilter.weak && _weakMap == null;
+  /// (isolate) ou que le filtre « Compromis » attend le scan k-anonymat :
+  /// l'UI affiche un indicateur au lieu d'une liste vide.
+  bool get isFiltering => isUnlocked && switch (_filter) {
+    EntryFilter.weak => _weakMap == null,
+    EntryFilter.breached => _breachedMap == null,
+    _ => false,
+  };
+
+  /// Vérification des fuites activée (miroir de `Settings.breachCheckEnabled`,
+  /// posé par l'app au démarrage et à chaque changement de réglage).
+  ///
+  /// Opt-in : tant qu'il est false, aucun requête réseau n'est émise et la
+  /// puce « Compromis » est masquée ([breachScan] reste inerte).
+  bool get breachCheckEnabled => _breachCheckEnabledValue;
+
+  set breachCheckEnabled(bool value) {
+    if (_breachCheckEnabledValue == value) return;
+    _breachCheckEnabledValue = value;
+    // Désactiver efface les résultats du scan (et retire le filtre s'il est
+    // actif) ; réactiver force un nouveau scan à la prochaine sélection.
+    _breachedMap = null;
+    _breachComputing = false; // le scan en vol (s'il y en a un) est orphelin
+    _breachFailed = false;
+    _breachGen++;
+    if (!value && _filter == EntryFilter.breached) {
+      _filter = EntryFilter.all;
+    }
+    _invalidateListCache();
+    notifyListeners();
+  }
+
+  /// Le dernier scan « Compromis » a échoué (réseau) : l'UI peut le signaler
+  /// au lieu d'un vide trompeur. Échec **fermé** : aucune entrée non vérifiée
+  /// n'est présentée comme compromise (ni comme saine) ; les lots déjà
+  /// vérifiés avant la panne sont conservés.
+  bool get breachScanFailed => _breachFailed;
+
+  /// Scan « Compromis » en cours : des lots de requêtes sont en vol. L'UI
+  /// affiche une barre de progression même si des résultats partiels sont
+  /// déjà listés (la liste grossit lot après lot).
+  bool get breachScanning => _breachComputing;
+
+  /// Progression du scan en cours (`0.0`..`1.0`), ou `null` tant que le
+  /// total n'est pas connu (avant le premier lot terminé) : l'UI affiche
+  /// alors une progression indéterminée.
+  double? get breachScanProgress =>
+      _breachTotal == 0 ? null : _breachDone / _breachTotal;
+
+  /// Lance le scan « Compromis » si nécessaire (filtre actif, réglage activé,
+  /// scan pas encore fait). Appelé par [setFilter] et [_invalidateCaches],
+  /// jamais par un getter.
+  void _ensureBreachMap() {
+    if (_breachedMap != null || _breachComputing) return;
+    final vault = _vault;
+    if (vault == null) return;
+    final scanner = breachScanner;
+    if (!breachCheckEnabled || scanner == null) {
+      // Opt-in éteint : échec fermé, aucune requête réseau n'est émise.
+      _breachedMap = const {};
+      _invalidateListCache();
+      notifyListeners();
+      return;
+    }
+    _breachComputing = true;
+    _breachFailed = false;
+    _breachDone = 0;
+    _breachTotal = 0;
+    final gen = _breachGen;
+    final passwords = <String>[
+      for (final e in vault.entries)
+        if (e.password case final pw? when pw.isNotEmpty) pw,
+    ];
+    scanner(passwords, onProgress: (found, done, total) {
+      if (gen != _breachGen) return; // données changées : scan obsolète
+      // Résultats partiels publiés tout de suite : la liste se remplit lot
+      // après lot au lieu d'attendre le dernier (coffre énorme).
+      _breachedMap = found;
+      _breachDone = done;
+      _breachTotal = total;
+      _invalidateListCache();
+      notifyListeners();
+    }).then((counts) {
+      // Scan obsolète (données changées en cours de route) : un scan plus
+      // récent possède désormais l'état — on n'y touche pas (pas même le
+      // drapeau « en cours », sinon on l'éteindrait pour le nouveau scan).
+      if (gen != _breachGen) return;
+      _breachComputing = false;
+      _breachedMap = counts;
+      _invalidateListCache();
+      notifyListeners();
+    }, onError: (Object _) {
+      if (gen != _breachGen) return; // idem : scan obsolète
+      _breachComputing = false;
+      // Échec réseau : échec fermé pour ce qui n'a pas été vérifié — on
+      // **conserve** les lots déjà confirmés (vrais) plutôt que de tout
+      // jeter, et on signale la panne au lieu de figer l'UI.
+      _breachedMap ??= const {};
+      _breachFailed = true;
+      _invalidateListCache();
+      notifyListeners();
+    });
+  }
 
   /// Lance le calcul de la carte « faibles » dans un isolate de fond
   /// (une seule fois tant que [_weakMap] n'est pas prêt). À l'arrivée : si
@@ -256,6 +394,13 @@ class VaultController extends ChangeNotifier {
           reused.addAll(group);
         }
         list = list.where((e) => reused.contains(e)).toList();
+      case EntryFilter.breached:
+        // Carte produite par le scan k-anonymat (voir [_ensureBreachMap]).
+        final counts = _breachedMap ?? const <String, int>{};
+        list = list.where((e) {
+          final pw = e.password;
+          return pw != null && pw.isNotEmpty && (counts[pw] ?? 0) > 0;
+        }).toList();
     }
     return list;
   }
@@ -297,6 +442,16 @@ class VaultController extends ChangeNotifier {
     // Filtre « faibles » actif : les mots de passe ont pu changer, on relance
     // le calcul tout de suite (le getter [visibleEntries] ne le fait plus).
     if (isUnlocked && _filter == EntryFilter.weak) _ensureWeakMap();
+    // Idem pour le scan « Compromis » : les prefixes déjà vus sont cachés
+    // côté scanner, donc un re-scan ne re-télécharge que les nouveautes.
+    // Le scan en vol est abandonné (gen incrémentée) : sans remise à false
+    // de [_breachComputing], [_ensureBreachMap] refuserait de relancer et
+    // le filtre resterait bloqué sur son indicateur.
+    _breachedMap = null;
+    _breachComputing = false;
+    _breachFailed = false;
+    _breachGen++;
+    if (isUnlocked && _filter == EntryFilter.breached) _ensureBreachMap();
   }
 
   /// Nombre d'entrées dont le mot de passe est partagé avec au moins une
@@ -405,6 +560,8 @@ class VaultController extends ChangeNotifier {
     // Le filtre « faibles » a besoin de la carte zxcvbn : on la lance ici (au
     // changement de filtre), pas depuis le getter de la liste.
     if (filter == EntryFilter.weak) _ensureWeakMap();
+    // Le filtre « Compromis » a besoin du scan k-anonymat (opt-in) : idem.
+    if (filter == EntryFilter.breached) _ensureBreachMap();
     notifyListeners();
   }
 

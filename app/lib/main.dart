@@ -7,6 +7,7 @@ import 'app.dart';
 import 'state/group_controller.dart';
 import 'state/settings.dart';
 import 'state/vault_controller.dart';
+import 'sync/breach_api.dart';
 import 'sync/sync_service.dart';
 
 Future<void> main() async {
@@ -40,6 +41,15 @@ Future<void> main() async {
   );
 
   vault.onSaved = sync.pushAfterSave;
+
+  // Vérification des fuites (opt-in) : scanner k-anonymat branché sur l'API
+  // publique « Pwned Passwords ». Seuls les 5 premiers caractères du SHA-1
+  // de chaque mot de passe peuvent quitter l'appareil, et uniquement si
+  // l'utilisateur active le réglage *et* choisit le filtre « Compromis ».
+  vault.breachScanner = createBreachScanner();
+  vault.breachCheckEnabled = settings.breachCheckEnabled;
+  settings.addListener(
+      () => vault.breachCheckEnabled = settings.breachCheckEnabled);
 
   // Un pull a remplacé le fichier local par un coffre serveur plus récent :
   // si le coffre est déverrouillé, le recharger avec le mot de passe maître

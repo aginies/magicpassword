@@ -149,6 +149,25 @@ class _AsyncSemaphore {
 ///   ou 401 (mot de passe courant erroné) ; déconnecte les autres sessions
 /// - `DELETE /api/account` (auth) → 204
 ///
+/// Historique du coffre (append-only, voir [Db.maxVaultHistoryPerUser]) :
+/// - `GET /api/vault/history`            (auth) → `{entries: [{id, version,
+///   timestamp, checksum, size}]}` (du plus récent au plus ancien, sans blob)
+/// - `GET /api/vault/history/{id}`       (auth) → `{blob, version, timestamp,
+///   checksum}` ou 404 (le `user_id` est vérifié : pas d'accès croisé)
+/// - `PUT /api/vault/history/{id}/restore` (auth) → `{restored: true, version,
+///   timestamp, checksum}` ou 404. Le serveur réassigne un timestamp monotone :
+///   les autres appareils tirent la version restaurée au prochain sync.
+///
+/// Sessions (« Vos appareils ») :
+/// - `GET /api/sessions`    (auth) → `{sessions: [{id, label, created_at,
+///   expires_at, current}]}` (`current` = la session appelante)
+/// - `PUT /api/sessions/{id}` (auth) → `{renamed: true, label}` : renommage
+///   d'une session du compte appelant (404 sinon)
+/// - `DELETE /api/sessions/{id}` (auth) → `{revoked: true}` ou 404 (révocation
+///   limitée aux sessions du compte appelant)
+/// - `POST /api/register` / `POST /api/login` acceptent un `deviceLabel`
+///   facultatif (≤ 64 caractères) stocké avec la session.
+///
 /// Groupes de partage (un groupe = un coffre KDBX partagé, un blob, une clé
 /// `K_g` transmise hors serveur par QR) :
 /// - `GET    /api/groups`                    → `[{id,name,key_version,role}]`
@@ -365,6 +384,17 @@ class SyncServer {
         return await _deleteAccount(request);
       }
       final segments = request.url.pathSegments;
+      if (segments.length >= 3 &&
+          segments[0] == 'api' &&
+          segments[1] == 'vault' &&
+          segments[2] == 'history') {
+        return await _vaultHistoryRoute(request, segments);
+      }
+      if (segments.length >= 2 &&
+          segments[0] == 'api' &&
+          segments[1] == 'sessions') {
+        return await _sessionsRoute(request, segments);
+      }
       if (segments.length >= 2 &&
           segments[0] == 'api' &&
           segments[1] == 'groups') {
@@ -471,7 +501,8 @@ class SyncServer {
     final hash = await _authSemaphore.run(() async => _auth.hashPassword(password, salt));
     final userId = _db.createUser(email, hash, salt, now);
     final token = _auth.randomToken();
-    _db.createSession(token, userId, now, now + _sessionTtl.inMilliseconds);
+    _db.createSession(token, userId, now, now + _sessionTtl.inMilliseconds,
+        label: _deviceLabel(body));
     _audit('REGISTER', email, 'ok');
     return _json({'token': token});
   }
@@ -517,10 +548,24 @@ class SyncServer {
     }
     final now = DateTime.now().millisecondsSinceEpoch;
     final token = _auth.randomToken();
-    _db.createSession(token, user!.$1, now, now + _sessionTtl.inMilliseconds);
+    _db.createSession(token, user!.$1, now, now + _sessionTtl.inMilliseconds,
+        label: _deviceLabel(body));
     _db.touchUser(user.$1, now);
     _audit('LOGIN', email, 'ok');
     return _json({'token': token});
+  }
+
+  /// Longueur maximale du nom d'appareil (`deviceLabel`) : affiché dans une
+  /// liste, pas besoin de plus — et borne la ligne SQLite.
+  static const int _maxDeviceLabelLength = 64;
+
+  /// Nom d'appareil fourni au login/register (`deviceLabel`, facultatif).
+  /// Tronqué à [_maxDeviceLabelLength] plutôt que refusé : un label trop long
+  /// ne doit pas empêcher la connexion.
+  static String _deviceLabel(Map<String, dynamic> body) {
+    final label = (body['deviceLabel'] as String?)?.trim() ?? '';
+    if (label.length <= _maxDeviceLabelLength) return label;
+    return label.substring(0, _maxDeviceLabelLength);
   }
 
   Future<Response> _getVault(Request request) async {
@@ -603,6 +648,145 @@ class SyncServer {
     _audit('PUSH', _emailOf(userId), 'v=$version ts=$ts size=${blob.lengthInBytes}B stored');
     return _json(
         {'stored': true, 'version': version, 'timestamp': ts, 'checksum': checksum});
+  }
+
+  // --- historique du coffre ------------------------------------------------
+
+  /// Routage de `api/vault/history…` :
+  /// - `GET api/vault/history` → liste (sans blob)
+  /// - `GET api/vault/history/{id}` → blob d'une version
+  /// - `PUT api/vault/history/{id}/restore` → restaure comme coffre courant
+  Future<Response> _vaultHistoryRoute(
+      Request request, List<String> segments) async {
+    final userId = _requireAuth(request);
+    final email = _emailOf(userId);
+    if (segments.length == 3) {
+      if (request.method != 'GET') {
+        throw _ApiError('method not allowed', 405);
+      }
+      final entries = _db.vaultHistory(userId);
+      _audit('HISTORY', email, 'list n=${entries.length}');
+      return _json({
+        'entries': [
+          for (final e in entries)
+            {
+              'id': e.id,
+              'version': e.version,
+              'timestamp': e.timestamp,
+              'checksum': e.checksum,
+              'size': e.size,
+            },
+        ],
+      });
+    }
+    final historyId = int.tryParse(segments[3]);
+    if (historyId == null) throw _ApiError('invalid history id', 400);
+    if (segments.length == 4) {
+      if (request.method != 'GET') {
+        throw _ApiError('method not allowed', 405);
+      }
+      final entry = _db.getVaultHistoryEntry(userId, historyId);
+      if (entry == null) {
+        _audit('HISTORY_GET', email, 'id=$historyId 404');
+        return _json({'error': 'not found'}, 404);
+      }
+      _audit('HISTORY_GET', email,
+          'id=$historyId v=${entry.version} size=${entry.blob.lengthInBytes}B');
+      return _json({
+        'blob': base64.encode(entry.blob),
+        'version': entry.version,
+        'timestamp': entry.timestamp,
+        'checksum': entry.checksum,
+      });
+    }
+    if (segments.length == 5 &&
+        segments[4] == 'restore' &&
+        request.method == 'PUT') {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final restored = _db.restoreVaultFromHistory(userId, historyId, now);
+      if (restored == null) {
+        _audit('RESTORE', email, 'id=$historyId 404');
+        return _json({'error': 'not found'}, 404);
+      }
+      _audit('RESTORE', email,
+          'id=$historyId → v=${restored.version} ts=${restored.timestamp}');
+      return _json({
+        'restored': true,
+        'version': restored.version,
+        'timestamp': restored.timestamp,
+        'checksum': restored.checksum,
+      });
+    }
+    throw _ApiError('not found', 404);
+  }
+
+  // --- sessions (« Vos appareils ») ----------------------------------------
+
+  /// Routage de `api/sessions…` :
+  /// - `GET api/sessions` → liste des sessions du compte appelant
+  /// - `PUT api/sessions/{id}` → renommage `{label}` (compte appelant
+  ///   uniquement) ; même 404 si inconnu/d'autrui
+  /// - `DELETE api/sessions/{id}` → révocation (compte appelant uniquement)
+  Future<Response> _sessionsRoute(Request request, List<String> segments) async {
+    final userId = _requireAuth(request);
+    final email = _emailOf(userId);
+    if (segments.length == 2) {
+      if (request.method != 'GET') {
+        throw _ApiError('method not allowed', 405);
+      }
+      final currentRowId =
+          _db.sessionRowIdForToken(_bearerToken(request) ?? '');
+      final sessions = _db.sessionsForUser(userId);
+      _audit('SESSIONS', email, 'list n=${sessions.length}');
+      return _json({
+        'sessions': [
+          for (final s in sessions)
+            {
+              'id': s.id,
+              'label': s.label,
+              'created_at': s.createdAt,
+              'expires_at': s.expiresAt,
+              'current': s.id == currentRowId,
+            },
+        ],
+      });
+    }
+    final sessionId = int.tryParse(segments[2]);
+    if (sessionId == null) throw _ApiError('invalid session id', 400);
+    if (segments.length == 3) {
+      if (request.method == 'PUT') {
+        // Renommage : « Renommer » côté app pour identifier un appareil
+        // avant de le révoquer. Même garde `WHERE user_id` (voir
+        // [Db.renameSession]) : un rowid inconnu (ou d'autrui) renvoie le
+        // même 404 — pas d'oracle.
+        final body = await _body(request);
+        // `label` absent ou non-chaîne : traité comme vide (pas de 500).
+        final raw = body['label'];
+        final label =
+            _deviceLabel({'deviceLabel': raw is String ? raw : ''});
+        final renamed = _db.renameSession(userId, sessionId, label);
+        if (!renamed) {
+          _audit('SESSION_RENAME', email, 'id=$sessionId 404');
+          return _json({'error': 'not found'}, 404);
+        }
+        _audit('SESSION_RENAME', email, 'id=$sessionId renamed');
+        return _json({'renamed': true, 'label': label});
+      }
+      if (request.method != 'DELETE') {
+        throw _ApiError('method not allowed', 405);
+      }
+      // Le `WHERE user_id` de [Db.deleteSessionById] garantit qu'on ne peut
+      // révoker que ses propres sessions ; un rowid inconnu (ou d'autrui)
+      // renvoie le même 404 — pas d'oracle.
+      final revoked = _db.deleteSessionById(userId, sessionId);
+      if (!revoked) {
+        _audit('SESSION_REVOKE', email, 'id=$sessionId 404');
+        return _json({'error': 'not found'}, 404);
+      }
+      _audit('SESSION_REVOKE', email, 'id=$sessionId revoked');
+      return _json({'revoked': true});
+    }
+    throw _ApiError('not found', 404);
   }
 
   /// `DELETE /api/session` : révoque la session courante.
