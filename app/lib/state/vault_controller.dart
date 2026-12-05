@@ -889,6 +889,30 @@ class VaultController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Duplique [entry] dans son groupe : copie complète des champs (via
+  /// [EntryDraft] — source de vérité unique du formulaire), du favori et des
+  /// champs personnalisés. Si [titleSuffix] est non vide, il est adossé au
+  /// titre de la copie (l'UI passe le « (copie) » localisé) ; un titre vide
+  /// reste vide.
+  ///
+  /// Renvoie la nouvelle entrée, ou `null` si le coffre est verrouillé. La
+  /// copie est un objet indépendant : modifier ou supprimer l'une n'affecte
+  /// pas l'autre.
+  Future<Entry?> duplicateEntry(Entry entry, {String titleSuffix = ''}) async {
+    if (!isUnlocked) return null;
+    _invalidateCaches();
+    final vault = _requireVault();
+    final group = entry.group ?? vault.rootGroup;
+    final copy = group.createEntry();
+    EntryDraft.fromEntry(entry).applyTo(copy);
+    if (titleSuffix.isNotEmpty && entry.title.isNotEmpty) {
+      copy.title = '${entry.title} $titleSuffix';
+    }
+    await save();
+    notifyListeners();
+    return copy;
+  }
+
   // -----------------------------------------------------------------
   // Corbeille (recycle bin)
   // -----------------------------------------------------------------

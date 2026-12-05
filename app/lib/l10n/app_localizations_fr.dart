@@ -113,6 +113,18 @@ class AppLocalizationsFr extends AppLocalizations {
   String get delete => 'Supprimer';
 
   @override
+  String get duplicate => 'Dupliquer';
+
+  @override
+  String get entryDuplicated => 'Entrée dupliquée';
+
+  @override
+  String get titleCopySuffix => '(copie)';
+
+  @override
+  String get open => 'Ouvrir';
+
+  @override
   String get edit => 'Modifier';
 
   @override

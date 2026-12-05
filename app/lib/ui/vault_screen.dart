@@ -225,23 +225,29 @@ class _VaultScreenState extends State<VaultScreen> {
   /// Tile d'une entrée (partagée par la liste simple et la liste groupée
   /// « Réutilisés »).
   ///
-  /// Glisser latéralement (vers la droite comme vers la gauche) = supprimer
-  /// vers la corbeille, **avec confirmation** — même geste que la feuille de
-  /// détail d'un groupe. Désactivé en mode sélection : le tap y bascule la
-  /// sélection, pas l'ouverture du détail.
+  /// Glisser latéralement — deux gestes distincts, désactivés en mode
+  /// sélection (le tap y bascule la sélection, pas d'ouverture du détail) :
+  /// - **vers la gauche** = dupliquer : geste non destructif, sans
+  ///   confirmation — la copie apparaît dans la liste, un snackbar propose
+  ///   de l'ouvrir ;
+  /// - **vers la droite** = supprimer vers la corbeille, avec confirmation.
   Widget _buildEntryTile(Entry e, VaultController vault) {
     return Dismissible(
       key: ObjectKey(e),
       direction:
           _selecting ? DismissDirection.none : DismissDirection.horizontal,
-      // Les deux sens : le fond rouge apparaît du côté libéré (même style
-      // que la feuille de détail d'un groupe).
-      background: _swipeDeleteBackground(context, leading: false),
+      // Glissement vers la gauche (endToStart) : fond « dupliquer » à droite ;
+      // vers la droite (startToEnd) : fond rouge « supprimer » à gauche.
+      background: _swipeDuplicateBackground(context),
       secondaryBackground: _swipeDeleteBackground(context, leading: true),
-      // La suppression réelle est faite ici et `false` est renvoyé : c'est le
-      // contrôleur (notifyListeners après la sauvegarde) qui fait disparaître
-      // la ligne — si l'écriture du coffre échoue, l'entrée reste à sa place.
-      confirmDismiss: (_) => _confirmSwipeDelete(e, vault),
+      // Aucun geste ne laisse le [Dismissible] retirer la ligne lui-même :
+      // c'est le contrôleur (notifyListeners après la sauvegarde) qui fait
+      // évoluer la liste — si l'écriture du coffre échoue, l'entrée reste à
+      // sa place.
+      confirmDismiss: (direction) =>
+          direction == DismissDirection.endToStart
+              ? _swipeDuplicate(e, vault)
+              : _confirmSwipeDelete(e, vault),
       child: EntryTile(
         entry: e,
         selecting: _selecting,
@@ -253,10 +259,59 @@ class _VaultScreenState extends State<VaultScreen> {
     );
   }
 
-  /// Confirmation du glissement (« sera déplacée vers la corbeille »), puis
-  /// suppression. Renvoie **toujours** `false` : le [Dismissible] ne doit pas
-  /// retirer lui-même la ligne — seule une sauvegarde réussie la fait
-  /// disparaître (via notifyListeners).
+  /// Glissement vers la gauche : duplique l'entrée. Pas de confirmation
+  /// (non destructif) : la copie est enregistrée, puis un snackbar propose
+  /// de l'ouvrir. Renvoie **toujours** `false` — la ligne d'origine reste en
+  /// place.
+  Future<bool> _swipeDuplicate(Entry e, VaultController vault) async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final copy =
+        await vault.duplicateEntry(e, titleSuffix: l10n.titleCopySuffix);
+    if (copy == null || !mounted) return false;
+    messenger.showSnackBar(SnackBar(
+      content: Text(l10n.entryDuplicated),
+      action: SnackBarAction(
+        label: l10n.open,
+        onPressed: () {
+          if (mounted) _openDetail(copy);
+        },
+      ),
+    ));
+    return false;
+  }
+
+  /// Fond du geste « dupliquer » (glissement vers la gauche) : couleur
+  /// d'action (non destructif), même mise en forme que le fond supprimer.
+  Widget _swipeDuplicateBackground(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      alignment: Alignment.centerRight,
+      decoration: BoxDecoration(
+        color: scheme.primaryContainer,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.copy_all, color: scheme.onPrimaryContainer),
+          const SizedBox(width: 8),
+          Text(
+            l10n.duplicate,
+            style: TextStyle(color: scheme.onPrimaryContainer),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Confirmation du glissement vers la droite (« sera déplacée vers la
+  /// corbeille »), puis suppression. Renvoie **toujours** `false` : le
+  /// [Dismissible] ne doit pas retirer lui-même la ligne — seule une
+  /// sauvegarde réussie la fait disparaître (via notifyListeners).
   Future<bool> _confirmSwipeDelete(Entry e, VaultController vault) async {
     final l10n = AppLocalizations.of(context);
     final confirmed = await confirmDialog(

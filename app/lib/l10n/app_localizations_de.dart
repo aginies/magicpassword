@@ -114,6 +114,18 @@ class AppLocalizationsDe extends AppLocalizations {
   String get delete => 'Löschen';
 
   @override
+  String get duplicate => 'Duplizieren';
+
+  @override
+  String get entryDuplicated => 'Eintrag dupliziert';
+
+  @override
+  String get titleCopySuffix => '(Kopie)';
+
+  @override
+  String get open => 'Öffnen';
+
+  @override
   String get edit => 'Bearbeiten';
 
   @override

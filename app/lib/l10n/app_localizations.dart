@@ -271,6 +271,30 @@ abstract class AppLocalizations {
   /// **'Supprimer'**
   String get delete;
 
+  /// No description provided for @duplicate.
+  ///
+  /// In fr, this message translates to:
+  /// **'Dupliquer'**
+  String get duplicate;
+
+  /// No description provided for @entryDuplicated.
+  ///
+  /// In fr, this message translates to:
+  /// **'Entrée dupliquée'**
+  String get entryDuplicated;
+
+  /// No description provided for @titleCopySuffix.
+  ///
+  /// In fr, this message translates to:
+  /// **'(copie)'**
+  String get titleCopySuffix;
+
+  /// No description provided for @open.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ouvrir'**
+  String get open;
+
   /// No description provided for @edit.
   ///
   /// In fr, this message translates to:
