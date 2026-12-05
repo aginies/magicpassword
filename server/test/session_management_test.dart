@@ -42,6 +42,33 @@ void main() {
     expect(sessions.single['current'], isTrue);
   });
 
+  test('un `deviceLabel` non-chaîne ne casse pas la connexion (pas de 500)',
+      () async {
+    // JSON malformé côté client : le label est traité comme vide.
+    final res = await h.call('POST', 'api/register', body: {
+      'email': 'weird@b.com',
+      'password': 'secret123',
+      'deviceLabel': 123,
+    });
+    expect(res.statusCode, 200);
+    final token = (await h.json(res))['token'] as String;
+
+    final sessions =
+        ((await h.json(await h.call('GET', 'api/sessions', token: token)))
+                ['sessions']
+            as List)
+        .cast<Map<String, dynamic>>();
+    expect(sessions.single['label'], '');
+
+    // Idem au login (même garde partagée).
+    final loginRes = await h.call('POST', 'api/login', body: {
+      'email': 'weird@b.com',
+      'password': 'secret123',
+      'deviceLabel': {'nested': true},
+    });
+    expect(loginRes.statusCode, 200);
+  });
+
   test('tous les appareils du compte sont listés, l\'appelant marqué '
       '« current »', () async {
     await login('a@b.com', deviceLabel: 'Linux');

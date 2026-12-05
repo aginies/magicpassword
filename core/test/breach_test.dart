@@ -110,6 +110,23 @@ void main() {
       expect(calls, ['5BAA6', '5BAA6']);
     });
 
+    test('failed fetches are evicted: the next scan retries the prefix',
+        () async {
+      var attempt = 0;
+      final c = BreachChecker((prefix) async {
+        attempt++;
+        if (attempt == 1) throw Exception('HTTP 429');
+        return passwordBody;
+      });
+      await expectLater(c.check('password'), throwsA(isA<Exception>()));
+      // Panne passagère : le préfixe ne doit pas rester empoisonné — le
+      // contrôle suivant le retélécharge et aboutit.
+      final result = await c.check('password');
+      expect(result.breached, isTrue);
+      expect(result.count, 3187023);
+      expect(attempt, 2);
+    });
+
     test('transport error propagates (caller applies fail-closed)', () async {
       final c = checkerWith(const {});
       await expectLater(c.check('password'), throwsA(isA<Exception>()));

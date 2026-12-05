@@ -23,6 +23,17 @@ Dart pur [`../core`](../core) ; cette app est une couche Flutter fine au-dessus
   serveur, base de données, clé API, autre — « tous les types » par défaut).
   L'onglet **Réutilisés** regroupe les entrées au même mot de passe, pour
   corriger un groupe d'un coup.
+- **Vérification des fuites (opt-in)** : le filtre **« Compromis »** compare
+  les mots de passe à la base « Pwned Passwords » (Have I Been Pwned) en
+  **k-anonymat** — seuls les 5 premiers caractères du hachage SHA-1 quittent
+  l'appareil, la comparaison se fait en local, le mot de passe lui-même ne
+  voyage jamais. Désactivé par défaut : l'interrupteur vit dans
+  **Réglages → Sécurité**, et aucune requête réseau n'est émise tant qu'il
+  n'est pas activé *et* que le filtre n'est pas choisi. Le scan est
+  incrémental, par lots de 10 requêtes : la liste se remplit au fil des
+  résultats, avec une barre de progression ; une panne réseau en cours de scan
+  conserve les lots déjà confirmés et signale la panne. Résultats effacés au
+  verrouillage.
 - **Détail / édition** : types d'entrée (serveur, carte bancaire, identité,
   web, clé API), générateur de mots de passe + mètre de force en direct,
   **codes TOTP** (2FA, compte à rebours en direct), URL ouverte dans le
@@ -80,6 +91,20 @@ Dart pur [`../core`](../core) ; cette app est une couche Flutter fine au-dessus
   Face ID : sur téléphone, il n'est saisi qu'une fois. Ce mot de passe est
   celui du compte de sync — il ne déchiffre rien, le mot de passe maître n'est
   toujours jamais stocké.
+- **Historique du coffre** (serveur) : chaque push archive le blob chiffré
+  côté serveur — append-only, dédupliqué par checksum, les 20 dernières
+  versions par compte. **Réglages → Historique du coffre** liste les versions
+  (date, numéro, taille) ; **Restaurer** — après confirmation destructive —
+  en réinstalle une : le serveur réassigne un timestamp plus récent, les
+  autres appareils tirent donc la version restaurée à leur prochain sync.
+  Serveur ancien (route inconnue) → état « non pris en charge » plutôt qu'une
+  erreur.
+- **Vos appareils** (serveur) : les sessions du compte de sync sont listées
+  sous un nom d'appareil envoyé à la connexion (Android : constructeur +
+  modèle, Linux : nom de la distribution, sinon nom de la plateforme — voir
+  `lib/platform/device_label.dart`), l'appareil courant badgeé. Chaque session
+  se **renomme** pour l'identifier puis se **révoque** (avec confirmation).
+  Serveur ancien → état « non pris en charge ».
 - **Import / export CSV** : importe les exports de mots de passe des navigateurs
   (Chrome/Edge/Brave, Firefox, Safari, Bitwarden, KeePass) avec un plan de
   fusion ligne à ligne (ajout / doublon / conflit) ; exporte au format CSV de
@@ -87,7 +112,8 @@ Dart pur [`../core`](../core) ; cette app est une couche Flutter fine au-dessus
 - **Réglages** : biométrie, auto-verrouillage (inactivité + arrière-plan),
   thème (système / clair / sombre / **sombre AMOLED**), **taille du texte**
   (80–150 %, appliquée par-dessus l'échelle du système — dialogues et menus
-  compris), langue (EN / FR / DE), compte de sync, changement du mot de passe
+  compris), langue (EN / FR / DE), compte de sync (historique du coffre, vos
+  appareils), **vérification des fuites** (opt-in), changement du mot de passe
   maître, import/export, corbeille.
   Le verrouillage referme aussi tout
   dialogue / feuille modale ouvert (ils vivent sur le navigateur racine,

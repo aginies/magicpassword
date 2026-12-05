@@ -120,6 +120,11 @@ class VaultController extends ChangeNotifier {
   // changent ; un échec réseau tombe en **échec fermé** (carte vide +
   // [_breachFailed]) plutôt que de figer l'UI.
   BreachScan? breachScanner;
+
+  /// Notifié sur [lock] pour que l'app vide les caches de scan réseau
+  /// (hygiène mémoire — le cache de préfixes de `createBreachScanner` ne
+  /// survivrait autrement qu'à toute la session). Branché dans `main`.
+  void Function()? onBreachCacheClear;
   bool _breachCheckEnabledValue = false;
   Map<String, int>? _breachedMap;
   bool _breachComputing = false;
@@ -658,6 +663,7 @@ class VaultController extends ChangeNotifier {
     _searchQuery = '';
     _filter = EntryFilter.favorites;
     _invalidateCaches();
+    onBreachCacheClear?.call();
     notifyListeners();
   }
 

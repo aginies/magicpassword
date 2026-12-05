@@ -561,9 +561,12 @@ class SyncServer {
 
   /// Nom d'appareil fourni au login/register (`deviceLabel`, facultatif).
   /// Tronqué à [_maxDeviceLabelLength] plutôt que refusé : un label trop long
-  /// ne doit pas empêcher la connexion.
+  /// ne doit pas empêcher la connexion. `deviceLabel` absent ou **non-chaîne**
+  /// (JSON malformé : nombre, objet…) : traité comme vide — jamais un 500
+  /// (même garde que la route `PUT /api/sessions/{id}`).
   static String _deviceLabel(Map<String, dynamic> body) {
-    final label = (body['deviceLabel'] as String?)?.trim() ?? '';
+    final raw = body['deviceLabel'];
+    final label = (raw is String ? raw : '').trim();
     if (label.length <= _maxDeviceLabelLength) return label;
     return label.substring(0, _maxDeviceLabelLength);
   }

@@ -105,8 +105,24 @@ class BreachChecker {
   /// Vide le cache des réponses (confidentialité, tests).
   void clearCache() => _cache.clear();
 
-  Future<String> _bodyFor(String prefix) =>
-      _cache.putIfAbsent(prefix, () => _fetch(prefix));
+  Future<String> _bodyFor(String prefix) => _cache.putIfAbsent(
+        prefix,
+        () async {
+          try {
+            return await _fetch(prefix);
+          } catch (_) {
+            // Une requête en échec ne doit **pas** empoisonner le cache : la
+            // laisser y rester tuerait ce préfixe pour toute la session sur
+            // une panne passagère (rate-limit 429 de HIBP, timeout, coupure
+            // réseau). On l'évince et on propage — le prochain scan la
+            // retélécharge. (`removeWhere` plutôt que `remove` : la valeur
+            // retirée est un Future, et `remove` le laisserait « non attendu »
+            // — c'est justement celui-ci, qui vient d'échouer.)
+            _cache.removeWhere((key, _) => key == prefix);
+            rethrow;
+          }
+        },
+      );
 
   /// Vérifie [password] : renvoie [BreachResult] (levée si la récupération
   /// de la plage échoue).

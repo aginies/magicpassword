@@ -224,9 +224,16 @@ void main() {
     await waitForScan(ctrl);
     expect(ctrl.visibleEntries, isNotEmpty);
 
+    // Hygiène mémoire : le verrouillage notifie le vidage du cache réseau
+    // des réponses k-anonymat (branché dans `main` via
+    // `VaultController.onBreachCacheClear`).
+    var cacheCleared = 0;
+    ctrl.onBreachCacheClear = () => cacheCleared++;
+
     ctrl.lock();
     // Verrouillé : plus rien du scan (carte effacée, filtre réinitialisé).
     expect(ctrl.visibleEntries, isEmpty);
     expect(ctrl.filter, EntryFilter.favorites);
+    expect(cacheCleared, 1);
   });
 }

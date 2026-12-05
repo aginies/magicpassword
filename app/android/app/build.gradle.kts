@@ -8,18 +8,27 @@ plugins {
 
 // Signature de release, lue depuis `android/key.properties` (git-ignoré).
 //
-// Absent → le build release n'est **pas signé** (« unsigned »), il ne retombe
-// plus sur le keystore debug : celui-ci a un mot de passe public (`android`) et
-// un artefact ainsi signé ne garantit aucune mise à jour (n'importe qui peut
-// produire un APK de même identité) — voir `key.properties.example` et
-// `app/README.md#release-signing`.
+// Présent → signature de release (identité stable) : c'est ce qu'il faut pour
+// distribuer — voir `key.properties.example` et
+// `app/README.md#release-signing`. La clé debug (mot de passe public `android`)
+// ne garantit aucune identité : n'importe qui peut produire un APK de même
+// identité.
 //
-// Exception *explicite* : `MAGICPASSWORD_DEBUG_SIGN=1` autorise le repli sur la
-// clé debug, pour installer un vrai build release sur son propre téléphone.
-// C'est la cible `./build.sh android-debug` qui pose la variable — la CI ne la
-// pose jamais, donc un keystore perdu fait toujours échouer le build au lieu de
-// publier un APK d'identité publique. Un keystore de release configuré garde
-// toujours la main : la variable ne fait rien quand `key.properties` existe.
+// Absent → deux cas, via l'exception *explicite* `MAGICPASSWORD_DEBUG_SIGN=1`
+// (repli sur la clé debug, pour un APK installable mais d'identité publique) :
+// - posée par `./build.sh android-debug` (installation sur son téléphone) ;
+// - posée par la CI **uniquement quand `key.properties` est absent** (fork,
+//   dépôt sans keystore) : Android exige une signature pour installer, un APK
+//   « unsigned » est publiquement ininstallable — la CI publie alors un APK
+//   signé debug, au prix assumé d'un certificat différent à chaque release
+//   (mise à jour impossible sans désinstallation) — voir le commentaire de
+//   `.github/workflows/dart.yml` ; le packaging y échoue toujours sur un APK
+//   non signé.
+// - non posée (build local brut) → build release **non signé** : jamais
+//   publié, la CI le refuse.
+//
+// Un keystore de release configuré garde toujours la main : la variable ne fait
+// rien quand `key.properties` existe.
 val keystorePropertiesFile = rootProject.file("key.properties")
 val hasReleaseSigning = keystorePropertiesFile.exists()
 val debugSignFallback = System.getenv("MAGICPASSWORD_DEBUG_SIGN") == "1"

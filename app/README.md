@@ -21,6 +21,15 @@ KDBX4. The crypto core and the data model live in the pure Dart package
   to the right of the search field (web, card, identity, bank account, server,
   database, API key, other — *All types* by default). The **Reused** tab groups
   entries that share one password, so a group is fixed in one place.
+- **Breach check (opt-in)**: the **"Breached" filter** compares passwords
+  against the Have I Been Pwned "Pwned Passwords" database in
+  **k-anonymity** — only the first 5 characters of the SHA-1 hash ever leave
+  the device, the comparison is local, the password itself never travels.
+  Off by default: the switch lives in **Settings → Security**, and no network
+  request is made until it is on *and* the filter is selected. The scan runs
+  incrementally in batches of 10 lookups — the list fills up as results come
+  in, with a progress bar; a network failure mid-scan keeps the batches
+  already confirmed and flags the failure. Results are cleared on lock.
 - **Detail / edit**: entry types (server, payment card, identity, web, API key),
   password generator + live strength meter, **TOTP codes** (2FA, live
   countdown), URL opened in the browser, passport / ID card fields.
@@ -71,6 +80,19 @@ KDBX4. The crypto core and the data model live in the pure Dart package
   with a fingerprint / Face ID, so a phone user never types it twice. That
   password is the sync account one — it decrypts nothing, the master password
   is still never stored.
+- **Vault history** (server): every push archives the encrypted blob on the
+  server — append-only, deduplicated by checksum, the 20 latest versions per
+  account. **Settings → Vault history** lists the versions (date, version
+  number, size); **Restore** — after a destructive confirmation — reinstates
+  one: the server reassigns a newer timestamp, so the other devices pull the
+  restored version at their next sync. Older servers (unknown route) →
+  "not supported" state instead of an error.
+- **Your devices** (server): the sync account's sessions are listed under a
+  device name sent at login (Android: manufacturer + model, Linux:
+  distribution name, otherwise the platform name — see
+  `lib/platform/device_label.dart`), the current device badged. Each session
+  can be **renamed** to identify it, then **revoked** (with confirmation).
+  Older servers → "not supported" state.
 - **CSV import / export**: import browser password exports (Chrome/Edge/Brave,
   Firefox, Safari, Bitwarden, KeePass) with a per-row merge plan (add /
   duplicate / conflict); export back to the Chrome CSV format, re-importable
@@ -78,7 +100,8 @@ KDBX4. The crypto core and the data model live in the pure Dart package
 - **Settings**: biometrics, auto-lock (inactivity + background), theme
   (system / light / dark / **AMOLED dark**), **text size** (80–150 %, applied on
   top of the system scaling — dialogs and menus included), language (EN / FR /
-  DE), sync account, master password change, import/export, recycle bin. Locking also
+  DE), sync account (vault history, your devices), opt-in **breach check**,
+  master password change, import/export, recycle bin. Locking also
   closes every open dialog / modal sheet
   (they live on the root navigator, above the unlock screen).
 - **i18n**: French (template), English, German.

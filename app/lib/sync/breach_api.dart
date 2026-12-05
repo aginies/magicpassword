@@ -41,7 +41,13 @@ const int breachBatchSize = 10;
 /// `onProgress` est rappelé après chaque lot avec les résultats cumulés —
 /// l'UI affiche les fuites au fil de l'eau au lieu de geler jusqu'au
 /// dernier lot.
-BreachScan createBreachScanner({http.Client? client}) {
+///
+/// Renvoie le scanner **et** son `clearCache` (vidage du cache des réponses
+/// par préfixe) : l'app le branche sur le verrouillage du coffre
+/// (`VaultController.onBreachCacheClear`) — hygiène mémoire : le cache
+/// survivrait sinon à toute la session.
+({BreachScan scan, void Function() clearCache}) createBreachScanner(
+    {http.Client? client}) {
   final httpClient = client ?? http.Client();
   final checker = BreachChecker((prefix) async {
     final request = http.Request('GET', Uri.parse('$breachRangeApiBase$prefix'))
@@ -58,9 +64,12 @@ BreachScan createBreachScanner({http.Client? client}) {
     }
     return res.body;
   });
-  return (passwords, {onProgress}) => checker.checkMany(
-        passwords,
-        batchSize: breachBatchSize,
-        onProgress: onProgress,
-      );
+  return (
+    scan: (passwords, {onProgress}) => checker.checkMany(
+          passwords,
+          batchSize: breachBatchSize,
+          onProgress: onProgress,
+        ),
+    clearCache: checker.clearCache,
+  );
 }

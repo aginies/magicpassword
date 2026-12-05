@@ -46,7 +46,11 @@ Future<void> main() async {
   // publique « Pwned Passwords ». Seuls les 5 premiers caractères du SHA-1
   // de chaque mot de passe peuvent quitter l'appareil, et uniquement si
   // l'utilisateur active le réglage *et* choisit le filtre « Compromis ».
-  vault.breachScanner = createBreachScanner();
+  final breach = createBreachScanner();
+  vault.breachScanner = breach.scan;
+  // Verrouillage → vidage du cache des réponses k-anonymat (hygiène
+  // mémoire) : il survivrait sinon à toute la session.
+  vault.onBreachCacheClear = breach.clearCache;
   vault.breachCheckEnabled = settings.breachCheckEnabled;
   settings.addListener(
       () => vault.breachCheckEnabled = settings.breachCheckEnabled);
