@@ -179,10 +179,11 @@ cp key.properties.example key.properties   # then fill in the two passwords
 
 Without it, `flutter build apk --release` produces an **unsigned** artefact
 (`app-release-unsigned.apk`) and `build.sh android` fails with an explicit
-message. The debug keystore is never used for a release build: its password is
-public (`android`), so a debug-signed APK proves nothing about its author —
-anyone can produce one with the same identity — and it breaks the app update
-chain.
+message. A release build never falls back to the debug key on its own: its
+password is public (`android`), so a debug-signed APK proves nothing about its
+author — anyone can produce one with the same identity — and it breaks the app
+update chain. Two opt-in paths use it anyway, and both say so out loud:
+`android-debug` below, and CI when no keystore secret is configured.
 
 ### Test install without a keystore
 
@@ -190,16 +191,26 @@ chain.
 debug key, for installing on your own device. It sets `MAGICPASSWORD_DEBUG_SIGN=1`
 for that one build command — the only thing that lets Gradle fall back to the
 debug key, and only when no `key.properties` exists (a configured keystore always
-wins). CI never sets the variable, so a lost keystore still fails the build.
-Every other target (`android`, `android-aab`, `deploy`) explicitly unsets it, so
-an accidental `export` cannot turn a release artefact into a debug-signed one.
-The printed signer DN shows which identity the APK carries; a debug-signed APK is
-marked and must not be distributed.
+wins). Every other target (`android`, `android-aab`, `deploy`) explicitly unsets
+it, so an accidental `export` cannot turn a release artefact into a debug-signed
+one. The printed signer DN shows which identity the APK carries; a debug-signed
+APK is marked and must not be distributed.
 
-In CI the keystore is materialised from the repository secrets
-`ANDROID_KEYSTORE_BASE64` (base64 of the keystore file),
-`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`.
-On a tag, a missing keystore fails the job: what gets published must be signed.
+### The GitHub release APK
+
+Android requires a signature to install an APK — "unknown sources" does not
+exempt you from it — so an unsigned APK is a file nobody can open. CI therefore
+always publishes a signed APK:
+
+- with `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`,
+  `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` set, it is signed with your
+  release keystore: stable identity, real provenance;
+- without them, it is signed with the **runner's debug key**, which is generated
+  per job. The APK installs, but two consequences are assumed: the certificate is
+  **different on every release**, so Android refuses to update over a previous
+  install (uninstall first), and this APK proves nothing about who built it.
+
+An unsigned APK never reaches a Release: the packaging step fails the job.
 
 > **If a release was already distributed signed with the debug key**, its
 > update chain is broken (Android only accepts an update signed with the same

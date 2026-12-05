@@ -16,10 +16,11 @@ name: Dart CI
 # jobs construisent **en plus** les artefacts de publication et le job `release`
 # crée la Release GitHub et y attache tout (linux, windows, apk,
 # serveur, extension Chrome/Firefox, SHA256SUMS). L'APK seul est construit :
-# l'AAB (Play Store) n'a pas sa place dans une Release GitHub. Il est signé
-# quand les secrets de signature sont renseignés, et publié **non signé** sinon
-# (un fork, ou un dépôt sans keystore, ne casse plus la publication). Un tag
-# contenant `-` (v0.6.0-rc1) est publié en pré-release.
+# l'AAB (Play Store) n'a pas sa place dans une Release GitHub. Il est signé avec
+# le keystore de release quand les secrets sont renseignés, et avec la clé debug
+# sinon (un fork, ou un dépôt sans keystore, publie alors un APK installable mais
+# d'identité publique). Un tag contenant `-` (v0.6.0-rc1) est publié en
+# pré-release.
 on:
   push:
   pull_request:
@@ -182,12 +183,20 @@ jobs:
       # backoff croissant : les essais suivants sont rapides car Gradle a déjà
       # mis en cache ce qu'il a téléchargé. (Le retry interne de Flutter
       # n'attend que 100 ms, trop court pour que la limite se lève.)
-      # Signature de release. Les quatre secrets sont facultatifs : sans eux
-      # l'APK est publié **non signé** (jamais signé avec la clé debug : son mot
-      # de passe est public, donc un artefact ainsi signé n'authentifie aucun
-      # émetteur et casse la mise à jour applicative). Un tag n'exige plus de
-      # keystore — la Release attache l'APK tel quel, à l'utilisateur de le
-      # signer (ou d'installer en acceptant les sources inconnues).
+      # Signature de release.
+      #
+      # Avec les quatre secrets : keystore de release, identité stable — c'est ce
+      # qu'il faut pour distribuer.
+      #
+      # Sans eux (fork, dépôt sans keystore) : la clé debug d'AGP. Android exige
+      # une signature pour installer un APK, il n'existe pas d'option « sources
+      # inconnues » qui dispense de signer — publier un APK non signé produit un
+      # fichier que personne ne peut ouvrir. La clé debug a un mot de passe public
+      # (`android`) : l'APK est installable, mais rien ne prouve qui l'a produit.
+      # Deux conséquences, assumées : le certificat est celui du runner, donc
+      # **différent à chaque release** (Android refuse alors une mise à jour
+      # par-dessus l'ancienne : désinstaller d'abord) ; et cet APK ne doit pas
+      # être présenté comme authentifié.
       - name: Configure Android release signing
         working-directory: app/android
         env:
@@ -198,7 +207,7 @@ jobs:
         run: |
           set -eu
           if [ -z "${ANDROID_KEYSTORE_BASE64}" ]; then
-            echo "::notice::Pas de keystore release : APK non signé (renseigner ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS et ANDROID_KEY_PASSWORD pour signer)."
+            echo "::notice::Pas de keystore release : APK signé avec la clé debug du runner (installable, identité publique, différente à chaque release)."
             exit 0
           fi
           printf '%s' "${ANDROID_KEYSTORE_BASE64}" | base64 -d > release.keystore
@@ -227,6 +236,13 @@ jobs:
               sleep "$wait"
             done
           }
+          # Sans `key.properties` (aucun secret), autoriser le repli clé debug :
+          # c'est la seule façon d'obtenir un APK installable sans clé de
+          # release. La variable est refusée si un keystore est configuré (le
+          # keystore gagne, cf. build.gradle.kts).
+          if [ ! -f android/key.properties ]; then
+            export MAGICPASSWORD_DEBUG_SIGN=1
+          fi
           retry flutter build apk --release
 
       # ── Artefacts de publication ────────────────────
@@ -240,9 +256,10 @@ jobs:
       # Le chemin de l'APK a changé selon les versions de Flutter
       # (`outputs/flutter-apk` puis `outputs/apk/release`) : on prend celui qui
       # existe. Flutter recopie aussi l'APK **non signé** sous le même nom : le
-      # nom du fichier ne dit donc rien de la signature, on interroge
-      # `apksigner` — mais seulement pour l'annoncer, l'APK non signé est
-      # publié quand même.
+      # nom du fichier ne dit donc rien de la signature, seul `apksigner` tranche.
+      # Un APK non signé n'est pas installable (Android exige une signature) :
+      # c'est une erreur bloquante, jamais un avertissement — publier un fichier
+      # ininstallable depuis une CI verte a déjà eu lieu (v0.9.9, v0.9.10).
       - name: Package android (tag)
         if: startsWith(github.ref, 'refs/tags/')
         working-directory: app
@@ -253,11 +270,25 @@ jobs:
           test -f "$apk"
           sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
           apksigner=$(ls "$sdk"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
-          if [ -n "$apksigner" ] && "$apksigner" verify "$apk"; then
-            echo "::notice::APK release signé."
-          else
-            echo "::warning::APK release non signé : la Release attache l'artefact tel quel."
+          if [ -z "$apksigner" ]; then
+            echo "::error::apksigner introuvable : impossible de vérifier la signature de l'APK." >&2
+            exit 1
           fi
+          if ! "$apksigner" verify "$apk"; then
+            if [ -f android/key.properties ]; then
+              echo "::error::APK non signé malgré un keystore configuré." >&2
+            else
+              echo "::error::APK non signé (ni keystore de release, ni clé debug) : non installable, ne pas publier." >&2
+            fi
+            exit 1
+          fi
+          dn=$("$apksigner" verify --print-certs "$apk" | sed -n 's/^Signer #1 certificate DN: //p' | head -1)
+          echo "::notice::APK release signé : ${dn}"
+          case "$dn" in
+            *"CN=Android Debug"*)
+              echo "::warning::APK signé avec la clé debug : installable, mais identité publique et certificat différent à chaque release."
+              ;;
+          esac
           cp "$apk" "${RUNNER_TEMP}/magicpassword-${GITHUB_REF_NAME}.apk"
 
       - uses: actions/upload-artifact@v4
