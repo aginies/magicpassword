@@ -121,12 +121,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get titleCopySuffix => '(copy)';
 
   @override
-  String get open => 'Open';
-
-  @override
-  String get undo => 'Undo';
-
-  @override
   String entryDeleted(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

@@ -36,8 +36,6 @@
   "duplicate": "Duplicate",
   "entryDuplicated": "Entry duplicated",
   "titleCopySuffix": "(copy)",
-  "open": "Open",
-  "undo": "Undo",
   "entryDeleted": "{count, plural, =1{Entry deleted} other{{count} entries deleted}}",
   "@entryDeleted": { "placeholders": { "count": { "type": "int" } } },
   "edit": "Edit",

@@ -36,8 +36,6 @@
   "duplicate": "Dupliquer",
   "entryDuplicated": "Entrée dupliquée",
   "titleCopySuffix": "(copie)",
-  "open": "Ouvrir",
-  "undo": "Annuler",
   "entryDeleted": "{count, plural, =1{Entrée supprimée} other{{count} entrées supprimées}}",
   "@entryDeleted": { "placeholders": { "count": { "type": "int" } } },
   "edit": "Modifier",

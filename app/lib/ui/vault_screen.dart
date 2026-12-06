@@ -179,32 +179,21 @@ class _VaultScreenState extends State<VaultScreen> {
     final toDelete = Set.of(_selected);
     _exitSelection();
     await vault.deleteEntries(toDelete);
-    if (mounted) _showUndoDelete(vault, toDelete.toList());
+    if (mounted) _showDeleted(toDelete.length);
   }
 
-  /// SnackBar « N entrées supprimées » + **Annuler** : rend [entries] à la
-  /// corbeille pendant toute la durée d'affichage du snackbar — la seule
-  /// fenêtre de retour arrière. Si elles ont déjà été supprimées
-  /// définitivement entre-temps (corbeille vidée), l'action ne fait rien,
-  /// silencieusement.
-  void _showUndoDelete(VaultController vault, List<Entry> entries) {
+  /// SnackBar « N entrées supprimées », sans action.
+  ///
+  /// Le retour arrière n'est plus une fenêtre de quelques secondes dans le
+  /// snackbar (« Annuler ») : il est dans la **corbeille**, où chaque entrée
+  /// se restaure d'un glissement vers la gauche (voir `TrashScreen`). Une
+  /// action éphémère doublait le geste de confirmation d'un délai implicite
+  /// et laissait croire que la suppression n'était pas encore faite.
+  void _showDeleted(int count) {
     final l10n = AppLocalizations.of(context);
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-      content: Text(l10n.entryDeleted(entries.length)),
-      action: SnackBarAction(
-        label: l10n.undo,
-        onPressed: () async {
-          if (!vault.isUnlocked) return;
-          for (final entry in entries) {
-            try {
-              await vault.restoreEntry(entry);
-            } on ArgumentError {
-              // Purée définitive entre-temps : on passe.
-            }
-          }
-        },
-      ),
-    ));
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(l10n.entryDeleted(count))));
   }
 
   /// Barre d'actions de la sélection : compteur, tout sélectionner, supprimer,
@@ -266,10 +255,17 @@ class _VaultScreenState extends State<VaultScreen> {
       key: ObjectKey(e),
       direction:
           _selecting ? DismissDirection.none : DismissDirection.horizontal,
-      // Glissement vers la gauche (endToStart) : fond « dupliquer » à droite ;
-      // vers la droite (startToEnd) : fond rouge « supprimer » à gauche.
-      background: _swipeDuplicateBackground(context),
-      secondaryBackground: _swipeDeleteBackground(context, leading: true),
+      // Glissement vers la droite (startToEnd) = supprimer (fond rouge) ;
+      // vers la gauche (endToStart) = dupliquer (fond « action »).
+      //
+      // `background` est le fond révélé par un glissement **vers la droite**
+      // (la zone dégagée est alors à gauche de la ligne) ;
+      // `secondaryBackground` celui révélé **vers la gauche** (zone dégagée à
+      // droite). Les deux doivent porter l'action réellement exécutée par
+      // `confirmDismiss` ci-dessous, sinon l'étiquette annonce l'inverse du
+      // geste (« Dupliquer » affiché, suppression exécutée).
+      background: _swipeDeleteBackground(context),
+      secondaryBackground: _swipeDuplicateBackground(context),
       // Aucun geste ne laisse le [Dismissible] retirer la ligne lui-même :
       // c'est le contrôleur (notifyListeners après la sauvegarde) qui fait
       // évoluer la liste — si l'écriture du coffre échoue, l'entrée reste à
@@ -290,9 +286,10 @@ class _VaultScreenState extends State<VaultScreen> {
   }
 
   /// Glissement vers la gauche : duplique l'entrée. Pas de confirmation
-  /// (non destructif) : la copie est enregistrée, puis un snackbar propose
-  /// de l'ouvrir. Renvoie **toujours** `false` — la ligne d'origine reste en
-  /// place.
+  /// (non destructif) : la copie apparaît dans la liste, un simple snackbar
+  /// informatif le signale — aucune action proposée (pas de fenêtre
+  /// cliquable qui retient l'attention). Renvoie **toujours** `false` — la
+  /// ligne d'origine reste en place.
   Future<bool> _swipeDuplicate(Entry e, VaultController vault) async {
     final l10n = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
@@ -300,15 +297,7 @@ class _VaultScreenState extends State<VaultScreen> {
         await vault.duplicateEntry(e, titleSuffix: l10n.titleCopySuffix);
     if (copy == null || !mounted) return false;
     unawaited(HapticFeedback.selectionClick());
-    messenger.showSnackBar(SnackBar(
-      content: Text(l10n.entryDuplicated),
-      action: SnackBarAction(
-        label: l10n.open,
-        onPressed: () {
-          if (mounted) _openDetail(copy);
-        },
-      ),
-    ));
+    messenger.showSnackBar(SnackBar(content: Text(l10n.entryDuplicated)));
     return false;
   }
 
@@ -356,23 +345,20 @@ class _VaultScreenState extends State<VaultScreen> {
     );
     if (!confirmed || !mounted || !vault.isUnlocked) return false;
     await vault.deleteEntry(e);
-    if (mounted) _showUndoDelete(vault, [e]);
+    if (mounted) _showDeleted(1);
     return false;
   }
 
   /// Fond rouge du geste « supprimer » (même style que la feuille de détail
-  /// d'un groupe) : [leading] aligne à gauche (glissement vers la droite) ou
-  /// à droite (glissement vers la gauche).
-  Widget _swipeDeleteBackground(
-    BuildContext context, {
-    required bool leading,
-  }) {
+  /// d'un groupe), révélé par le glissement **vers la droite** : la zone
+  /// dégagée est à gauche de la ligne, l'étiquette y est alignée.
+  Widget _swipeDeleteBackground(BuildContext context) {
     final l10n = AppLocalizations.of(context);
     final scheme = Theme.of(context).colorScheme;
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       padding: const EdgeInsets.symmetric(horizontal: 20),
-      alignment: leading ? Alignment.centerLeft : Alignment.centerRight,
+      alignment: Alignment.centerLeft,
       decoration: BoxDecoration(
         color: scheme.errorContainer,
         borderRadius: BorderRadius.circular(12),

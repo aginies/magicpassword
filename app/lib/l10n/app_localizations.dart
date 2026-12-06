@@ -289,18 +289,6 @@ abstract class AppLocalizations {
   /// **'(copie)'**
   String get titleCopySuffix;
 
-  /// No description provided for @open.
-  ///
-  /// In fr, this message translates to:
-  /// **'Ouvrir'**
-  String get open;
-
-  /// No description provided for @undo.
-  ///
-  /// In fr, this message translates to:
-  /// **'Annuler'**
-  String get undo;
-
   /// No description provided for @entryDeleted.
   ///
   /// In fr, this message translates to:

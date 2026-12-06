@@ -70,6 +70,27 @@ void main() {
     }
   }
 
+  /// Glissement horizontal de [dx] px sur la ligne [title], **doigt posé** :
+  /// le fond révélé par le `Dismissible` n'est dans l'arbre que pendant le
+  /// geste, et le mouvement doit être découpé en frames (un seul `moveBy`
+  /// brutal ne produit aucun `onHorizontalDragUpdate` exploitable — même note
+  /// que dans `vault_swipe_actions_test`).
+  Future<TestGesture> startSwipe(
+    WidgetTester tester,
+    String title,
+    double dx,
+  ) async {
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text(title)),
+    );
+    await tester.pump();
+    for (var i = 0; i < 6; i++) {
+      await gesture.moveBy(Offset(dx / 6, 0));
+      await tester.pump();
+    }
+    return gesture;
+  }
+
   Future<void> pumpTrash(WidgetTester tester) async {
     tester.view.physicalSize = const Size(400, 800);
     tester.view.devicePixelRatio = 1.0;
@@ -144,5 +165,46 @@ void main() {
     await pumpUntil(tester, find.text('GitHub'), present: false);
     expect(vault.trashCount, 0);
     expect(vault.allEntries.length, 1); // Mail uniquement.
+  });
+
+  testWidgets('le fond révélé annonce l\'action du geste', (tester) async {
+    await pumpTrash(tester);
+
+    // Vers la droite : la zone dégagée est à gauche et annonce la suppression
+    // définitive (l'inverse était affiché quand les deux fonds étaient
+    // inversés).
+    var gesture = await startSwipe(tester, 'GitHub', 200);
+    expect(find.text('Supprimer définitivement'), findsOneWidget);
+    expect(find.text('Restaurer'), findsNothing);
+    await gesture.up();
+    await tester.pumpAndSettle();
+    // Le lâcher dépasse le seuil : la confirmation demandée est bien celle de
+    // la suppression définitive. On l'annule pour enchaîner sur le second
+    // geste.
+    expect(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.textContaining('irréversible'),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.text('Annuler'),
+    ));
+    await tester.pumpAndSettle();
+    expect(vault.trashCount, 1);
+
+    // Vers la gauche : zone dégagée à droite, « Restaurer ».
+    gesture = await startSwipe(tester, 'GitHub', -200);
+    expect(find.text('Restaurer'), findsOneWidget);
+    expect(find.text('Supprimer définitivement'), findsNothing);
+    await gesture.up();
+    await tester.pumpAndSettle();
+
+    // Et l'action suivie est bien la restauration (aucun dialogue).
+    await pumpUntil(tester, find.text('Entrée restaurée'));
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(vault.trashCount, 0);
   });
 }

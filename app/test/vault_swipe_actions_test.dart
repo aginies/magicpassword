@@ -14,12 +14,12 @@ import 'support/pump.dart';
 import 'support/temp_dir.dart';
 
 /// Vue principale du coffre : glissement latéral — **vers la gauche** =
-/// dupliquer (sans confirmation, snackbar « Ouvrir »), **vers la droite** =
-/// supprimer vers la corbeille (avec confirmation, snackbar « Annuler »).
-/// La suppression par lot et le détail partagent la même boucle
-/// supprimer ↔ annuler. Le mode sélection désactive les gestes ; le menu du
-/// détail offre « Dupliquer » (accessibilité : le geste n'a pas d'équivalent
-/// sémantique).
+/// dupliquer (sans confirmation), **vers la droite** = supprimer vers la
+/// corbeille (avec confirmation). Chaque geste révèle l'étiquette qui
+/// correspond à son action, et le snackbar qui suit est informatif : plus de
+/// fenêtre « Annuler » / « Ouvrir » (le retour arrière est la corbeille).
+/// Le mode sélection désactive les gestes ; le menu du détail offre
+/// « Dupliquer » (accessibilité : le geste n'a pas d'équivalent sémantique).
 void main() {
   late Directory tempDir;
   late VaultController vault;
@@ -72,6 +72,29 @@ void main() {
       await tester.pump();
       if (finder.evaluate().isNotEmpty == present) return;
     }
+  }
+
+  /// Amorce un glissement horizontal de [dx] px sur la ligne [title],
+  /// **doigt posé** (le geste n'est pas lâché) : le fond révélé par un
+  /// `Dismissible` n'est dans l'arbre que pendant le glissement.
+  ///
+  /// Le mouvement est découpé en pas d'une frame : un unique `moveBy` de 120 px
+  /// ne déclenchait aucun `onHorizontalDragUpdate` exploitable (le seuil de
+  /// `kTouchSlop` est franchi puis le geste est perdu sans frame intermédiaire).
+  Future<TestGesture> startSwipe(
+    WidgetTester tester,
+    String title,
+    double dx,
+  ) async {
+    final gesture = await tester.startGesture(
+      tester.getCenter(find.text(title)),
+    );
+    await tester.pump();
+    for (var i = 0; i < 6; i++) {
+      await gesture.moveBy(Offset(dx / 6, 0));
+      await tester.pump();
+    }
+    return gesture;
   }
 
   Future<void> pump(WidgetTester tester) async {
@@ -146,35 +169,14 @@ void main() {
     expect(vault.trashCount, 1);
     expect(vault.allEntries.length, 1); // Mail reste ; GitHub est à la corbeille.
 
-    // La suppression s'accompagne du snackbar « Annuler » (retour arrière).
+    // La suppression s'accompagne d'un simple constat, sans action : le
+    // retour arrière passe par la corbeille.
     await pumpUntil(tester, find.text('Entrée supprimée'));
     expect(find.text('Entrée supprimée'), findsOneWidget);
-    expect(find.text('Annuler'), findsOneWidget);
+    expect(find.text('Annuler'), findsNothing);
   });
 
-  testWidgets('« Annuler » après la suppression ramène l\'entrée', (tester) async {
-    await pump(tester);
-
-    await tester.fling(find.text('GitHub'), const Offset(400, 0), 1000);
-    await tester.pumpAndSettle();
-    await tester.tap(find.descendant(
-      of: find.byType(AlertDialog),
-      matching: find.text('Supprimer'),
-    ));
-    await tester.pumpAndSettle(); // pop du dialogue (cf. test précédent).
-    await pumpUntil(tester, find.text('Entrée supprimée'));
-    // L'animation d'entrée du snackbar doit finir (temps simulé), sinon il
-    // est encore hors écran et le tap le raterait.
-    await tester.pumpAndSettle();
-
-    // Fenêtre de retour arrière : l'entrée revient, la corbeille est vide.
-    await tester.tap(find.text('Annuler'));
-    await pumpUntil(tester, find.text('GitHub'));
-    expect(vault.trashCount, 0);
-    expect(vault.allEntries.length, 2);
-  });
-
-  testWidgets('suppression par lot : snackbar pluriel et « Annuler » tout restaure', (tester) async {
+  testWidgets('suppression par lot : snackbar pluriel, les deux entrées partent à la corbeille', (tester) async {
     await pump(tester);
 
     // Appui long → mode sélection (GitHub) ; le tap ajoute Mail.
@@ -191,15 +193,44 @@ void main() {
     ));
     await tester.pumpAndSettle(); // pop du dialogue (cf. plus haut).
 
-    // Pluriel (2 entrées), puis « Annuler » restaure les deux (snackbar
-    // d'abord settled, sinon le tap tombe à côté — cf. test « Annuler »).
+    // Pluriel (2 entrées), rien à annuler dans le snackbar : la corbeille
+    // contient les deux et la liste est vide.
     await pumpUntil(tester, find.text('2 entrées supprimées'));
+    expect(find.text('Annuler'), findsNothing);
+    expect(vault.trashCount, 2);
+    expect(vault.allEntries, isEmpty);
+  });
+
+  testWidgets('le fond révélé annonce l\'action du geste', (tester) async {
+    await pump(tester);
+
+    // Glissement vers la droite (sans lâcher) : la zone dégagée est à gauche
+    // et annonce « Supprimer » — c'était « Dupliquer » quand les deux fonds
+    // étaient inversés (`background` / `secondaryBackground` permutés).
+    var gesture = await startSwipe(tester, 'GitHub', 200);
+    expect(find.text('Supprimer'), findsOneWidget);
+    expect(find.text('Dupliquer'), findsNothing);
+    await gesture.up();
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Annuler'));
-    await pumpUntil(tester, find.text('GitHub'));
-    await pumpUntil(tester, find.text('Mail'));
+    // Lâcher au-delà du seuil : la confirmation demandée est bien celle de la
+    // suppression (l'étiquette et l'action concordent).
+    expect(find.text('Supprimer cette entrée ?'), findsOneWidget);
+    await tester.tap(find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.text('Annuler'),
+    ));
+    await tester.pumpAndSettle();
+
+    // Glissement vers la gauche : zone dégagée à droite, « Dupliquer ».
+    gesture = await startSwipe(tester, 'GitHub', -200);
+    expect(find.text('Dupliquer'), findsOneWidget);
+    expect(find.text('Supprimer'), findsNothing);
+    await gesture.up();
+    await tester.pumpAndSettle();
+    // Et l'action suivie est bien la duplication (aucun dialogue).
+    await pumpUntil(tester, find.text('GitHub (copie)'));
+    expect(find.byType(AlertDialog), findsNothing);
     expect(vault.trashCount, 0);
-    expect(vault.allEntries.length, 2);
   });
 
   testWidgets('le mode sélection désactive les deux gestes', (tester) async {

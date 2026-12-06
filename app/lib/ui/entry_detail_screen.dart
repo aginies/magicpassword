@@ -54,9 +54,12 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
   /// Duplique l'entrée dans le coffre personnel (action du menu — la même
   /// copie que le glissement latéral de la liste : découverte et
   /// accessibilité, le geste n'ayant pas d'équivalent sémantique).
+  ///
+  /// Snackbar informatif sans action : la copie (« … (copie) ») est déjà dans
+  /// la liste, une proposition « Ouvrir » éphémère ajoutait une fenêtre
+  /// cliquable dont la disparition surprenait.
   Future<void> _duplicate() async {
     final l10n = AppLocalizations.of(context);
-    final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
     final copy = await context.read<VaultController>().duplicateEntry(
       widget.entry,
@@ -64,17 +67,7 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
     );
     if (copy == null || !mounted) return;
     unawaited(HapticFeedback.selectionClick());
-    messenger.showSnackBar(SnackBar(
-      content: Text(l10n.entryDuplicated),
-      action: SnackBarAction(
-        label: l10n.open,
-        onPressed: () => navigator.push(
-          MaterialPageRoute<void>(
-            builder: (_) => EntryDetailScreen(entry: copy),
-          ),
-        ),
-      ),
-    ));
+    messenger.showSnackBar(SnackBar(content: Text(l10n.entryDuplicated)));
   }
 
   Future<void> _delete() async {
@@ -93,23 +86,11 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
     final entry = widget.entry;
     await vault.deleteEntry(entry);
     if (mounted) Navigator.of(context).pop();
-    // « Annuler » pendant la durée du snackbar : le messenger est celui de
-    // l'app (racine), il survit au pop de cet écran. Purée définitive
-    // entre-temps ? l'action ne fait rien, silencieusement.
-    messenger.showSnackBar(SnackBar(
-      content: Text(l10n.entryDeleted(1)),
-      action: SnackBarAction(
-        label: l10n.undo,
-        onPressed: () async {
-          if (!vault.isUnlocked) return;
-          try {
-            await vault.restoreEntry(entry);
-          } on ArgumentError {
-            // Purée définitive entre-temps : on passe.
-          }
-        },
-      ),
-    ));
+    // Simple constat, sans action : le retour arrière est la corbeille (le
+    // messenger est celui de la racine, il survit au pop de cet écran).
+    messenger.showSnackBar(
+      SnackBar(content: Text(l10n.entryDeleted(1))),
+    );
   }
 
   /// Favori : coffre personnel, ou sauvegarde du coffre partagé en mode groupe.

@@ -98,9 +98,13 @@ class _TrashTile extends StatelessWidget {
       direction: DismissDirection.horizontal,
       // mêmes gestes latéraux que la vue principale : vers la droite
       //(startToEnd) = destructif (suppression définitive, confirmée), vers la
-      //gauche (endToStart) = restaurer (immédiat, réversible).
-      background: _swipeBackground(context, destructive: false),
-      secondaryBackground: _swipeBackground(context, destructive: true),
+      //gauche (endToStart) = restaurer (immédiat, réversible). `background`
+      // est le fond révélé par le geste **vers la droite** (zone dégagée à
+      // gauche), `secondaryBackground` celui révélé **vers la gauche** (zone
+      // dégagée à droite) : chaque étiquette doit donc porter l'action du
+      // geste qui la découvre.
+      background: _swipeBackground(context, destructive: true),
+      secondaryBackground: _swipeBackground(context, destructive: false),
       // Les deux gestes renvoient toujours `false` : c'est la sauvegarde du
       // contrôleur (notifyListeners) qui fait disparaître la ligne.
       confirmDismiss: (direction) =>
