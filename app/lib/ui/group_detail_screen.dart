@@ -9,6 +9,7 @@ import '../sync/group_client.dart';
 import 'entry_detail_screen.dart';
 import 'group_error_text.dart';
 import 'widgets/confirm_dialog.dart';
+import 'widgets/empty_state.dart';
 import 'widgets/entry_tile.dart';
 import 'widgets/group_code_dialog.dart';
 
@@ -37,10 +38,22 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
   GroupException? _error;
   bool _loading = true;
 
+  /// Recherche en haut de la liste : le champ (contrôleur) et la requête
+  /// appliquée ([GroupController.search]) vivent ici, pas dans le contrôleur —
+  /// quitter l'écran doit vider le filtre du groupe.
+  final _searchCtrl = TextEditingController();
+  String _query = '';
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _open());
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _open() async {
@@ -228,10 +241,38 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
       body: Column(
         children: [
           if (groups.isBusy) const LinearProgressIndicator(minHeight: 2),
+          // Recherche : inutile (et bruyante) tant que le coffre n'est pas
+          // ouvert ou qu'il est vide.
+          if (groups.isGroupOpen && groups.entries.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+              child: SearchBar(
+                controller: _searchCtrl,
+                hintText: l10n.searchHint,
+                leading: const Icon(Icons.search),
+                trailing: [
+                  if (_searchCtrl.text.isNotEmpty)
+                    IconButton(
+                      icon: const Icon(Icons.clear),
+                      onPressed: _clearSearch,
+                    ),
+                ],
+                onChanged: (v) {
+                  UserActivity.ping();
+                  setState(() => _query = v);
+                },
+              ),
+            ),
           Expanded(child: _body(context, groups, l10n)),
         ],
       ),
     );
+  }
+
+  void _clearSearch() {
+    UserActivity.ping();
+    _searchCtrl.clear();
+    setState(() => _query = '');
   }
 
   Widget _body(
@@ -279,17 +320,27 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
         ),
       );
     }
+    final visible = groups.search(_query);
+    if (visible.isEmpty) {
+      // Des entrées existent, aucune ne correspond : le message « groupe vide »
+      // serait faux, on reprend celui de la recherche du coffre personnel.
+      return EmptyState(
+        icon: Icons.search_off,
+        title: l10n.emptyNoResults,
+        hint: l10n.emptyNoResultsHint,
+      );
+    }
     final scheme = Theme.of(context).colorScheme;
     return ListView.builder(
       padding: const EdgeInsets.symmetric(vertical: 8),
-      itemCount: groups.entries.length,
+      itemCount: visible.length,
       itemBuilder: (context, i) {
-        final entry = groups.entries[i];
+        final entry = visible[i];
         // Glisser vers la gauche = retirer du groupe (geste rapide, avec
         // confirmation) ; le même retrait reste accessible depuis la feuille
         // de détail, pour ceux qui ne devinent pas le geste.
         return Dismissible(
-          key: ValueKey('group-entry-$i-${entry.title}'),
+          key: ObjectKey(entry),
           direction: DismissDirection.endToStart,
           background: Container(
             margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),

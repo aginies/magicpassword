@@ -142,6 +142,52 @@ void main() {
     expect(controller.entries, isEmpty);
   });
 
+  test('search filters the group entries (full text, every word)', () async {
+    final id = await controller.createGroup('Family');
+
+    // Deux entrées poussées depuis un autre appareil : la recherche porte sur
+    // le coffre partagé déchiffré, pas sur une copie locale.
+    final code = GroupKeyCode.decode(store.values['group.$id.key']!);
+    final otherDevice = await VaultFile.open(
+      (await GroupClient('https://sync.example',
+                  token: 'tok', httpClient: server.client)
+              .pullVault(id))!
+          .blob,
+      code.vaultPassword,
+    );
+    otherDevice.rootGroup.createEntry()
+      ..title = 'GitHub'
+      ..username = 'team'
+      ..password = 'hunter2';
+    otherDevice.rootGroup.createEntry()
+      ..title = 'Wi-Fi'
+      ..username = 'guest'
+      ..password = 'guest-wifi'
+      ..notes = 'box in the attic';
+    final shared = await otherDevice.save();
+    await GroupClient('https://sync.example', token: 'tok', httpClient: server.client)
+        .pushVault(
+            id,
+            VaultMeta(
+              blob: shared,
+              version: 2,
+              timestamp: DateTime.now().millisecondsSinceEpoch + 1000,
+              checksum: 'c2',
+            ));
+    await controller.open(id);
+
+    expect(controller.search('').map((e) => e.title), ['GitHub', 'Wi-Fi']);
+    // Insensible à la casse, sur tous les champs indexables (titre, notes…).
+    expect(controller.search('github').map((e) => e.title), ['GitHub']);
+    expect(controller.search('ATTIC').map((e) => e.title), ['Wi-Fi']);
+    // Chaque mot doit être présent (comme la recherche du coffre personnel).
+    expect(controller.search('wi guest').map((e) => e.title), ['Wi-Fi']);
+    expect(controller.search('github guest'), isEmpty);
+    // Une requête vide ou faite de blancs ne filtre rien.
+    expect(controller.search('   ').map((e) => e.title), ['GitHub', 'Wi-Fi']);
+    expect(controller.search('rien-ne-colle'), isEmpty);
+  });
+
   test('open without any key → keyMissing', () async {
     // Groupe créé par un autre compte, dont ce client est membre : il n'a
     // jamais reçu K_g (aucun code scanné, rien dans le keystore).

@@ -241,6 +241,37 @@ void main() {
     expect(groups.entries, isEmpty);
   });
 
+  testWidgets('la recherche en haut de la vue groupe filtre les entrées', (
+    tester,
+  ) async {
+    await seedGroup();
+    await groups.open(server.groups.values.single.id);
+    await groups.shareEntry(entry);
+    groups.closeGroup();
+
+    await openGroup(tester, 'Family', until: find.text('GitHub'));
+    expect(find.byType(SearchBar), findsOneWidget);
+
+    // Rien ne correspond : état « aucun résultat » (et pas « groupe vide »).
+    await tester.enterText(find.byType(SearchBar), 'inexistant');
+    await tester.pumpAndSettle();
+    expect(find.text('GitHub'), findsNothing);
+    expect(find.text('Aucun résultat'), findsOneWidget);
+
+    // Le filtre porte sur tous les champs indexables : l'identifiant aussi.
+    await tester.enterText(find.byType(SearchBar), 'TEAM');
+    await tester.pumpAndSettle();
+    expect(find.text('Aucun résultat'), findsNothing);
+    expect(find.text('GitHub'), findsOneWidget);
+
+    // La croix vide le champ et réaffiche tout le coffre du groupe.
+    await tester.tap(find.byIcon(Icons.clear));
+    await tester.pumpAndSettle();
+    expect(find.text('GitHub'), findsOneWidget);
+    expect(find.byIcon(Icons.clear), findsNothing);
+    expect(groups.entries.map((e) => e.title), ['GitHub']);
+  });
+
   testWidgets('VaultScreen — logo + verrou à gauche, plus d\'icône Groupes', (
     tester,
   ) async {

@@ -148,6 +148,31 @@ class GroupController extends ChangeNotifier {
     return list;
   }
 
+  /// Entrées du coffre de groupe correspondant à [query] (triées par titre).
+  ///
+  /// Même sémantique que la recherche du coffre personnel
+  /// ([UnlockedVault.search]) : chaque mot de [query], insensible à la casse,
+  /// doit apparaître dans le texte indexable de l'entrée ([Entry.searchText] —
+  /// titre, URL, identifiant, notes, tags, attributs passkey, champs
+  /// personnalisés). Une requête vide renvoie tout, comme [entries].
+  ///
+  /// La requête elle-même reste dans l'écran (`GroupDetailScreen`) : elle n'a
+  /// pas à survivre à la fermeture du coffre, ni à suivre l'utilisateur d'un
+  /// groupe à l'autre.
+  List<Entry> search(String query) {
+    final all = entries;
+    final tokens = query
+        .trim()
+        .toLowerCase()
+        .split(RegExp(r'\s+'))
+        .where((t) => t.isNotEmpty)
+        .toList();
+    if (tokens.isEmpty) return all;
+    return all
+        .where((entry) => tokens.every(entry.searchText.contains))
+        .toList();
+  }
+
   // -------------------------------------------------------------------
   // Liste / création / adhésion
   // -------------------------------------------------------------------
