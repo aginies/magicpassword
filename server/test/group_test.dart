@@ -453,11 +453,173 @@ void main() {
     });
   });
 
+  group('sealed group key (K_g for the member\'s other devices)', () {
+    /// A seal is opaque here: any small payload stands for the 118-byte blob
+    /// a client produces (`GroupKeySeal` in core).
+    String seal(int n) => base64.encode(Uint8List.fromList(List.filled(n, 7)));
+
+    Map<String, dynamic>? maybeJson(String text) {
+      try {
+        return jsonDecode(text) as Map<String, dynamic>;
+      } on FormatException {
+        return null;
+      }
+    }
+
+    Future<Map<String, dynamic>> putKey(String token, int id,
+        {int keyVersion = 1, Object? sealedKey}) async {
+      final r = await h.call('PUT', 'api/groups/$id/key',
+          token: token,
+          body: {
+            'key_version': keyVersion,
+            'sealed_key': sealedKey ?? seal(118),
+          });
+      final text = await r.readAsString();
+      return {'status': r.statusCode, ...?maybeJson(text)};
+    }
+
+    test('a member stores its seal and reads it back unchanged', () async {
+      final token = seedToken(seedUser('alice@x.com'));
+      final id = await createGroup(token);
+
+      // Nothing stored yet: the device must fall back to the QR code.
+      expect(
+          (await h.call('GET', 'api/groups/$id/key', token: token)).statusCode,
+          404);
+
+      final put = await putKey(token, id);
+      expect(put['status'], 200);
+      expect(put['stored'], isTrue);
+      expect(put['key_version'], 1);
+
+      final got = await h.json(await h.call('GET', 'api/groups/$id/key', token: token));
+      expect(got['key_version'], 1);
+      expect(got['sealed_key'], seal(118),
+          reason: 'the server stores the blob verbatim (it cannot read it)');
+    });
+
+    test('the seal is per member: another account reads nothing', () async {
+      final aliceToken = seedToken(seedUser('alice@x.com'));
+      final bobToken = seedToken(seedUser('bob@x.com'));
+      final eveToken = seedToken(seedUser('eve@x.com'));
+      final id = await createGroup(aliceToken);
+      await h.call('POST', 'api/groups/$id/members',
+          token: aliceToken, body: {'email': 'bob@x.com'});
+      await putKey(aliceToken, id);
+
+      // Bob is a member but has no seal of his own: Alice's is not his to
+      // read (it is sealed with *her* vault key anyway).
+      expect(
+          (await h.call('GET', 'api/groups/$id/key', token: bobToken)).statusCode,
+          404);
+      // Bob may store his own without touching Alice's.
+      expect((await putKey(bobToken, id))['status'], 200);
+      final aliceSeal =
+          await h.json(await h.call('GET', 'api/groups/$id/key', token: aliceToken));
+      expect(aliceSeal['sealed_key'], seal(118));
+
+      // A non-member gets the same 404 as for the blob (no oracle).
+      expect(
+          (await h.call('GET', 'api/groups/$id/key', token: eveToken)).statusCode,
+          404);
+      expect((await putKey(eveToken, id))['status'], 404);
+      expect((await h.call('GET', 'api/groups/$id/key')).statusCode, 401);
+    });
+
+    test('a key rotation drops every seal and refuses a stale one', () async {
+      final aliceToken = seedToken(seedUser('alice@x.com'));
+      final bob = seedUser('bob@x.com');
+      final bobToken = seedToken(bob);
+      final id = await createGroup(aliceToken);
+      await h.call('POST', 'api/groups/$id/members',
+          token: aliceToken, body: {'email': 'bob@x.com'});
+      await putKey(aliceToken, id);
+      await putKey(bobToken, id);
+
+      // Bob leaves: `key_version` becomes 2, and the seals describe the old
+      // K_g — a device reading one would fail to open the vault.
+      expect(
+          (await h.call('DELETE', 'api/groups/$id/members/$bob',
+                  token: aliceToken))
+              .statusCode,
+          204);
+      final detail = await h.json(await h.call('GET', 'api/groups/$id', token: aliceToken));
+      expect(detail['key_version'], 2);
+      expect(
+          (await h.call('GET', 'api/groups/$id/key', token: aliceToken)).statusCode,
+          404,
+          reason: 'the rotated seal must not be served');
+
+      // Stale version refused; the current one accepted.
+      expect((await putKey(aliceToken, id, keyVersion: 1))['status'], 409);
+      expect((await putKey(aliceToken, id, keyVersion: 2))['status'], 200);
+      final got = await h.json(await h.call('GET', 'api/groups/$id/key', token: aliceToken));
+      expect(got['key_version'], 2);
+    });
+
+    test('a re-store replaces the previous seal', () async {
+      final token = seedToken(seedUser('alice@x.com'));
+      final id = await createGroup(token);
+
+      await putKey(token, id, sealedKey: seal(60));
+      await putKey(token, id, sealedKey: seal(118));
+
+      final got = await h.json(await h.call('GET', 'api/groups/$id/key', token: token));
+      expect(got['sealed_key'], seal(118));
+      expect(h.db.countGroupMemberKeys(id), 1);
+    });
+
+    test('rejects a malformed seal', () async {
+      final token = seedToken(seedUser('alice@x.com'));
+      final id = await createGroup(token);
+
+      expect(
+          (await h.call('PUT', 'api/groups/$id/key',
+                  token: token, body: {'sealed_key': seal(118)}))
+              .statusCode,
+          400,
+          reason: 'key_version missing');
+      expect(
+          (await h.call('PUT', 'api/groups/$id/key',
+                  token: token, body: {'key_version': 1}))
+              .statusCode,
+          400,
+          reason: 'sealed_key missing');
+      expect((await putKey(token, id, sealedKey: 'not base64!'))['status'], 400);
+      expect((await putKey(token, id, sealedKey: ''))['status'], 400);
+      expect((await putKey(token, id, sealedKey: seal(4097)))['status'], 413);
+      expect(
+          (await h.call('GET', 'api/groups/$id/key', token: token)).statusCode,
+          404,
+          reason: 'nothing was stored by the rejected attempts');
+    });
+
+    test('audit lines carry no key material', () async {
+      final token = seedToken(seedUser('alice@x.com'));
+      final id = await createGroup(token);
+      await putKey(token, id);
+      await h.call('GET', 'api/groups/$id/key', token: token);
+
+      expect(
+          audit.any(
+              (l) => l.contains('GROUP_KEY_PUSH') && l.contains('size=118B')),
+          isTrue);
+      expect(audit.any((l) => l.contains('GROUP_KEY_PULL')), isTrue);
+      // Neither the blob nor its base64 shows up in the log.
+      expect(audit.any((l) => l.contains(seal(118))), isFalse);
+      expect(audit.any((l) => l.contains('BwcH')), isFalse);
+    });
+  });
+
   group('housekeeping', () {
     test('purges inactive groups', () async {
       final token = seedToken(seedUser('alice@x.com'));
       final id = await createGroup(token);
-      expect(h.db.purgeStaleGroups(now + 1000), 1);
+      // Seuil pris **après** la création, pas le `now` du début de `main` :
+      // celui-ci précédait la création de plus d'une seconde dès que la suite
+      // ralentissait, et le groupe (créé entre-temps) n'était plus purgé.
+      final created = DateTime.now().millisecondsSinceEpoch;
+      expect(h.db.purgeStaleGroups(created + 1000), 1);
       expect(h.db.groupById(id), isNull);
     });
 

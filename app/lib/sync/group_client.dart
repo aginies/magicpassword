@@ -91,9 +91,28 @@ class ShareGroupDetail extends ShareGroup {
       );
 }
 
+/// Sceau de `K_g` déposé par **un autre appareil du même compte**.
+///
+/// Le blob est opaque pour le serveur comme pour ce client : il est scellé
+/// avec la clé du coffre personnel de l'utilisateur (`GroupKeySeal` dans
+/// `core`), seul un appareil capable d'ouvrir ce coffre peut le lire.
+/// [keyVersion] est la version de clé du groupe au moment du dépôt (le
+/// serveur purge les sceaux périmés après une rotation).
+class SealedGroupKey {
+  const SealedGroupKey({required this.keyVersion, required this.sealedKey});
+
+  final int keyVersion;
+  final Uint8List sealedKey;
+
+  factory SealedGroupKey.fromJson(Map<String, dynamic> j) => SealedGroupKey(
+        keyVersion: j['key_version'] as int,
+        sealedKey: base64.decode(j['sealed_key'] as String),
+      );
+}
+
 /// Client HTTP des groupes de partage.
 ///
-/// Miroir de [SyncClient] pour les sept routes `api/groups…` : même
+/// Miroir de [SyncClient] pour les routes `api/groups…` : même
 /// transport ([SyncTransport]), donc mêmes exceptions
 /// ([SyncAuthException], [SyncConflictException], [SyncNetworkException]) et
 /// même validation d'URL (https exigé). Il parle au **même serveur** avec le
@@ -149,6 +168,42 @@ class GroupClient {
   /// le propriétaire, sinon le partant garderait une copie utilisable.
   Future<void> removeMember(int groupId, int userId) async {
     final res = await _send('DELETE', 'api/groups/$groupId/members/$userId');
+    _requireOk(res);
+  }
+
+  /// Sceau de `K_g` de l'appelant, ou `null` s'il n'en a jamais déposé (ou si
+  /// la clé du groupe a tourné depuis : le serveur purge les sceaux périmés).
+  ///
+  /// C'est ce qui évite de rescanner le QR sur chaque appareil du compte.
+  Future<SealedGroupKey?> pullKey(int groupId) async {
+    final res = await _send('GET', 'api/groups/$groupId/key');
+    if (res.statusCode == 404) return null;
+    _requireOk(res);
+    return SealedGroupKey.fromJson(
+      jsonDecode(res.body) as Map<String, dynamic>,
+    );
+  }
+
+  /// Dépose (ou remplace) le sceau de [sealedKey] pour la version
+  /// [keyVersion] de la clé du groupe [groupId].
+  ///
+  /// Un `409` (version périmée côté serveur : une rotation a eu lieu ailleurs)
+  /// n'est pas une erreur : le sceau serait inutilisable, on ne le dépose
+  /// simplement pas.
+  Future<void> pushKey(
+    int groupId,
+    int keyVersion,
+    Uint8List sealedKey,
+  ) async {
+    final res = await _send(
+      'PUT',
+      'api/groups/$groupId/key',
+      body: {
+        'key_version': keyVersion,
+        'sealed_key': base64.encode(sealedKey),
+      },
+    );
+    if (res.statusCode == 409) return;
     _requireOk(res);
   }
 

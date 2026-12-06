@@ -17,6 +17,11 @@ class FakeGroup {
   /// `userId` → rôle (`owner` / `member`).
   final Map<int, String> roles = {};
 
+  /// Sceaux de `K_g` déposés par membre (`userId` → blob opaque + version),
+  /// comme la table `group_member_keys` du serveur réel : ils permettent aux
+  /// autres appareils d'un compte de retrouver la clé sans QR.
+  final Map<int, ({int keyVersion, Uint8List sealedKey})> seals = {};
+
   Uint8List? blob;
   int version = 0;
   int timestamp = 0;
@@ -59,6 +64,11 @@ class FakeGroupServer {
 
   /// Nombre de `GET …/vault/meta` servis.
   int vaultMetas = 0;
+
+  /// Nombre de `GET …/key` et de `PUT …/key` servis (sceaux de clé) : les
+  /// tests vérifient qu'une session ne redépose pas le même sceau en boucle.
+  int keyPulls = 0;
+  int keyPushes = 0;
 
   late final http.Client client = MockClient(_handle);
 
@@ -125,6 +135,38 @@ class FakeGroupServer {
         ],
       });
     }
+    if (segs.length == 4 && segs[3] == 'key') {
+      if (request.method == 'GET') {
+        keyPulls++;
+        final seal = group.seals[selfUserId];
+        // Même règle que le serveur réel : un sceau d'une version de clé
+        // périmée n'est pas servi (il ne déchiffrerait plus le blob).
+        if (seal == null || seal.keyVersion != group.keyVersion) {
+          return _json({'error': 'no sealed key'}, 404);
+        }
+        return _json({
+          'key_version': seal.keyVersion,
+          'sealed_key': base64.encode(seal.sealedKey),
+        });
+      }
+      if (request.method == 'PUT') {
+        final version = body['key_version'] as int?;
+        final sealedB64 = body['sealed_key'] as String?;
+        if (version == null || sealedB64 == null) {
+          return _json({'error': 'key_version, sealed_key required'}, 400);
+        }
+        if (version != group.keyVersion) {
+          return _json({'error': 'stale key version'}, 409);
+        }
+        keyPushes++;
+        group.seals[selfUserId] = (
+          keyVersion: version,
+          sealedKey: base64.decode(sealedB64),
+        );
+        return _json({'stored': true, 'key_version': version});
+      }
+      return _json({'error': 'method not allowed'}, 405);
+    }
     if (segs.length == 5 && segs[3] == 'vault' && segs[4] == 'meta') {
       vaultMetas++;
       final blob = group.blob;
@@ -180,6 +222,9 @@ class FakeGroupServer {
         return _json({'error': 'not a member'}, 404);
       }
       group.keyVersion++;
+      // Rotation : tous les sceaux décrivent l'ancienne `K_g`, le serveur les
+      // purge (cf. `Db.removeGroupMember`).
+      group.seals.clear();
       if (group.roles.isEmpty) groups.remove(group.id);
       return http.Response('', 204);
     }

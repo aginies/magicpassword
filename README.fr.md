@@ -46,15 +46,19 @@ phase 5).
   pulls. Un push échoué (hors ligne, session expirée) est rejoué au tick
   suivant : aucune modification n'attend la prochaine édition.
 - **Groupes de partage** (onglet *Groupes*, serveur de sync requis) : un groupe
-  est un coffre KDBX partagé, stocké chiffré sur le serveur. Sa clé (32 o) ne
-  transite jamais par le serveur : elle arrive par QR ou par le code de partage
+  est un coffre KDBX partagé, stocké chiffré sur le serveur. Sa clé (32 o) n'y
+  transite jamais **en clair** : elle arrive par QR ou par le code de partage
   `MPG1…` (base32, 69 caractères, CRC — une faute de recopie est rejetée au lieu
-  de produire une mauvaise clé). Création, ajout de membres, révocation (la clé
-  **tourne**, les autres membres re-scannent le nouveau QR), partage d'une entrée
-  vers un groupe (une copie : l'entrée personnelle n'est pas touchée), retrait
-  d'un partage par glissement, sortie du groupe. Une entrée de groupe s'ouvre
-  dans la **même vue détail** que le coffre personnel, avec les actions du
-  groupe.
+  de produire une mauvaise clé). Un appareil qui la possède en dépose une copie
+  **scellée** (chiffrée avec la clé de votre coffre personnel) : vos **autres
+  appareils retrouvent la clé sans rescanner le QR**, le serveur n'y lit toujours
+  rien. Création, ajout de membres, révocation (la clé **tourne** : les autres
+  membres ont besoin de la nouvelle — leurs propres appareils la rescellent, les
+  autres re-scannent le QR), partage d'une entrée vers un groupe (une copie :
+  l'entrée personnelle n'est pas touchée), retrait d'un partage par glissement,
+  recherche dans les entrées du groupe, sortie du groupe. Une entrée de groupe
+  s'ouvre dans la **même vue détail** que le coffre personnel, avec les actions
+  du groupe.
 - **Réglages** : biométrie, auto-verrouillage (inactivité réelle — pointeur,
   touches et frappe) de 1 min à 1 h, ou jamais, thème (système / clair /
   sombre / **sombre AMOLED**), langue (FR/EN/DE), compte de sync (connexion,
@@ -86,7 +90,9 @@ magicpassword/
 ├── core/                  # package Dart pur « magicpassword_core »
 │   ├── lib/pqc/           #   primitives : KEM hybride, X25519, HKDF, AES-GCM
 │   ├── lib/vault/         #   enveloppe, coffre, modèle typé, générateur, force,
-│   │                      #   clé de groupe (`group_key.dart`), TOTP, QR
+│   │                      #   clé de groupe (`group_key.dart`) et son sceau
+│   │                      #   pour vos autres appareils (`group_key_seal.dart`),
+│   │                      #   TOTP, QR
 │   ├── lib/import/        #   CSV navigateurs : parsing, plan de fusion, export
 │   └── test/              #   tests unitaires (dart test)
 ├── core/kdbx/             # fork GPL-3.0 de kdbx.dart (voir plus bas)

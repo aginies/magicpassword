@@ -22,6 +22,13 @@
 /// Les échappatoires vers l'API basse sont [Entry.kdbxEntry] et
 /// [Group.kdbxGroup].
 ///
+/// ## Groupes de partage
+///
+/// - [GroupKeyCode] : la clé `K_g` d'un groupe, encodée en QR/code base32.
+/// - [GroupKeySeal] : `K_g` scellée pour les **autres appareils du même
+///   compte** (chiffrée sous la clé du coffre personnel, déposée sur le
+///   serveur qui n'y lit rien).
+///
 /// ## Outils
 ///
 /// - [PasswordGenerator] : générateur de mots de passe.
@@ -56,6 +63,7 @@ export 'vault/entry.dart';
 export 'vault/generator.dart';
 export 'vault/group.dart';
 export 'vault/group_key.dart';
+export 'vault/group_key_seal.dart';
 export 'vault/qr_share.dart';
 export 'vault/strength.dart';
 export 'vault/totp.dart';

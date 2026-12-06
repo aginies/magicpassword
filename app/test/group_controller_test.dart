@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -421,6 +422,146 @@ void main() {
     expect(controller.isGroupOpen, isFalse);
     expect(controller.groups, isEmpty);
     expect(controller.activeGroup, isNull);
+  });
+
+  // -------------------------------------------------------------------
+  // Sceaux de clé : un seul QR pour tous les appareils du compte
+  // -------------------------------------------------------------------
+
+  /// Clé KDF factice du coffre personnel : identique sur les deux appareils
+  /// du compte (même coffre, même mot de passe maître), inconnue du serveur.
+  Uint8List vaultKey(int seed) =>
+      Uint8List.fromList(List.generate(32, (i) => (i * 7 + seed) % 256));
+
+  /// Un appareil du compte : son propre keystore (vide par défaut) et la clé
+  /// de scellement ([key] `null` = coffre personnel verrouillé).
+  GroupController device({MemorySecretStore? store, Uint8List? key}) =>
+      GroupController(
+        clientFactory: () => GroupClient('https://sync.example',
+            token: 'tok', httpClient: server.client),
+        selfEmail: () => server.selfEmail,
+        store: store ?? MemorySecretStore(),
+        config: fastConfig,
+        vaultKey: key == null ? null : () => key,
+      );
+
+  test('creating a group seals K_g for the account\'s other devices', () async {
+    final key = vaultKey(1);
+    final first = device(store: store, key: key);
+    final id = await first.createGroup('Family');
+
+    // Un sceau par membre, opaque pour le serveur : taille fixe, et le code
+    // de partage n'y apparaît en clair (ni en base32, ni en hexadécimal).
+    final sealed = server.groups[id]!.seals.values.single;
+    expect(sealed.keyVersion, 1);
+    expect(sealed.sealedKey, hasLength(GroupKeySeal.blobLength));
+    final code = GroupKeyCode.decode(store.values['group.$id.key']!);
+    expect(base64.encode(sealed.sealedKey), isNot(contains(code.encode())));
+    expect(base64.encode(sealed.sealedKey),
+        isNot(contains(code.vaultPassword.substring(0, 16))));
+    // … mais l'appareil qui a la clé du coffre le relit.
+    expect(GroupKeySeal.unseal(sealed.sealedKey, key), code);
+  });
+
+  test('a second device opens the group without scanning the QR', () async {
+    final key = vaultKey(2);
+    final first = device(store: store, key: key);
+    final id = await first.createGroup('Family');
+    await first.open(id);
+    await first.shareEntry(await _personalEntry());
+
+    // Second appareil du même compte : keystore vide, aucun QR scanné.
+    final secondStore = MemorySecretStore();
+    final second = device(store: secondStore, key: key);
+    await second.refresh();
+    await second.open(id);
+
+    expect(second.isGroupOpen, isTrue);
+    expect(second.entries.map((e) => e.title), ['GitHub']);
+    // La clé retrouvée est persistée localement : les ouvertures suivantes
+    // n'ont plus besoin du serveur.
+    expect(GroupKeyCode.decode(secondStore.values['group.$id.key']!),
+        GroupKeyCode.decode(store.values['group.$id.key']!));
+    expect(server.keyPulls, greaterThan(0));
+  });
+
+  test('a locked personal vault still needs the QR', () async {
+    final first = device(store: store, key: vaultKey(3));
+    final id = await first.createGroup('Family');
+
+    // Coffre personnel verrouillé (pas de clé de scellement) : rien à
+    // desceller, l'appareil retombe sur le QR (keyMissing).
+    final second = device();
+    await second.refresh();
+    await expectLater(
+      second.open(id),
+      throwsA(isA<GroupException>()
+          .having((GroupException e) => e.kind, 'kind',
+              GroupErrorKind.keyMissing)),
+    );
+    expect(second.isGroupOpen, isFalse);
+  });
+
+  test('another personal vault cannot unseal (different master password)',
+      () async {
+    final first = device(store: store, key: vaultKey(4));
+    final id = await first.createGroup('Family');
+
+    final second = device(key: vaultKey(5));
+    await second.refresh();
+    await expectLater(
+      second.open(id),
+      throwsA(isA<GroupException>()
+          .having((GroupException e) => e.kind, 'kind',
+              GroupErrorKind.keyMissing)),
+    );
+  });
+
+  test('a rotation re-seals the new key and revives stale devices', () async {
+    final key = vaultKey(6);
+    final owner = device(store: store, key: key);
+    final id = await owner.createGroup('Family');
+    await owner.open(id);
+    await owner.addMember('bob@x.com');
+
+    // Un second appareil qui avait la clé v1 (QR scanné à l'adhésion).
+    final secondStore = MemorySecretStore()
+      ..values['group.$id.key'] = store.values['group.$id.key']!;
+    final second = device(store: secondStore, key: key);
+
+    // Révocation : la clé tourne, le serveur purge les sceaux périmés et la
+    // rotation rescelle aussitôt la nouvelle.
+    final fresh = await owner.removeMember(2);
+    expect(server.groups[id]!.keyVersion, 2);
+    expect(server.groups[id]!.seals.values.single.keyVersion, 2);
+
+    // L'appareil en v1 adopte la nouvelle clé sans QR et ouvre le coffre
+    // ré-encrypté.
+    await second.refresh();
+    await second.open(id);
+    expect(second.isGroupOpen, isTrue);
+    expect((await second.storedCode(id))!.keyVersion, 2);
+    expect((await second.storedCode(id))!.key, fresh.key);
+  });
+
+  test('a seal is pushed once per session, and again after a lock', () async {
+    final dev = device(store: store, key: vaultKey(7));
+    final id = await dev.createGroup('Family');
+    expect(server.keyPushes, 1);
+
+    await dev.refresh();
+    await dev.open(id);
+    dev.closeGroup();
+    await dev.open(id);
+    await dev.refresh();
+    expect(server.keyPushes, 1, reason: 'même groupe, même version de clé');
+
+    // Un verrouillage perd la clé de scellement : au déverrouillage suivant,
+    // le sceau est redéposé (c'est ce qui le rafraîchit après un changement
+    // de mot de passe maître).
+    dev.lock();
+    await dev.refresh();
+    expect(server.keyPushes, 2);
   });
 }
 

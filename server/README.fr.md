@@ -128,6 +128,13 @@ Un groupe est un second blob KDBX *partagé*, avec sa propre version et un
 MPG1) s'échange hors ligne (QR code), le contenu du groupe reste donc
 illisible pour le serveur.
 
+Pour qu'un membre n'ait pas à scanner ce QR sur **chaque** appareil, il peut
+déposer une copie **scellée** de `K_g` (`GET`/`PUT …/key`). Le blob est scellé
+côté client avec la clé de son coffre personnel (`GroupKeySeal`, HKDF +
+AES-256-GCM, 118 octets) : opaque ici, lisible uniquement par ses autres
+appareils — ceux qui savent ouvrir ce coffre. Une ligne par (groupe, membre),
+avec la `key_version` pour laquelle le sceau a été produit.
+
 | Méthode | Chemin | Corps | Réponse |
 |---|---|---|---|
 | GET | `/api/groups` | — | `[{id, name, key_version, role}]` |
@@ -137,13 +144,21 @@ illisible pour le serveur.
 | DELETE | `/api/groups/{id}/members/{userId}` | — | 204 ; `key_version++` |
 | GET | `/api/groups/{id}/vault` | — | `{blob, version, timestamp, checksum}` (404 si vide) |
 | PUT | `/api/groups/{id}/vault` | `{blob, version[, timestamp], checksum}` | `{stored:true, version, timestamp, checksum}` |
+| GET | `/api/groups/{id}/vault/meta` | — | `{version, timestamp, checksum, size}` (404 si vide) |
+| GET | `/api/groups/{id}/key` | — | `{key_version, sealed_key}` (404 si absent, ou scellé pour une `key_version` antérieure) |
+| PUT | `/api/groups/{id}/key` | `{key_version, sealed_key}` | `{stored:true, key_version}` (409 si `key_version` périmée, 413 au-delà de 4 Ko) |
 
 `403` signifie « pas membre de ce groupe » (ou « pas propriétaire » sur la
 gestion des membres) — ce n'est pas un échec d'authentification, lequel est
 `401`. Chaque révocation incrémente `key_version` : le client re-chiffre le
 coffre du groupe avec un nouveau `K_g`, et un membre dont la clé locale est plus
-ancienne doit scanner le nouveau code. Retirer le dernier membre d'un groupe
-supprime le groupe et son blob (cascade).
+ancienne doit obtenir la nouvelle (le QR du propriétaire, ou un sceau redéposé
+par un de ses propres appareils). Une rotation purge aussi tous les sceaux du
+groupe — ils décrivent l'ancienne `K_g`. Retirer le dernier membre d'un groupe
+supprime le groupe, son blob et ses sceaux (cascade).
+
+Le sceau d'un membre n'est jamais servi à un autre : chacun ne lit que sa propre
+ligne (et ne saurait de toute façon pas desceller celle des autres).
 
 ## Conflits
 

@@ -160,6 +160,27 @@ class Db {
     ''');
     _db.execute(
         'CREATE INDEX IF NOT EXISTS idx_members_user ON group_members(user_id)');
+    // --- clés de groupe scellées par membre --------------------------------
+    //
+    // Un membre dépose ici une copie de `K_g` **scellée par ses soins** (clé
+    // dérivée de son coffre personnel — `GroupKeySeal` dans `core`) : ses
+    // autres appareils la retrouvent sans rescanner le QR du propriétaire.
+    //
+    // Le blob est opaque pour le serveur (ni clair, ni déchiffrable), mais il
+    // reste **par membre** et non par groupe : chaque appareil d'un même
+    // compte scelle avec sa propre clé de coffre. Une ligne par
+    // (groupe, utilisateur), avec la `key_version` courante — après une
+    // rotation, les sceaux sont périmés et supprimés ([removeGroupMember]).
+    _db.execute('''
+      CREATE TABLE IF NOT EXISTS group_member_keys (
+        group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        key_version INTEGER NOT NULL,
+        sealed_key BLOB NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (group_id, user_id)
+      );
+    ''');
   }
 
   void _createSessionsTable() => _db.execute('''
@@ -838,6 +859,13 @@ class Db {
         'WHERE id = ?',
         [nowMs, groupId],
       );
+      // La clé a tourné : tous les sceaux déposés par les membres décrivent
+      // l'ancienne `K_g`. Les garder ferait croire à un appareil qu'il a la
+      // bonne clé (il descellerait une clé périmée, puis échouerait à ouvrir
+      // le blob) — ils sont purgés, et chaque membre redéposera le sien une
+      // fois la nouvelle clé reçue.
+      _db.execute('DELETE FROM group_member_keys WHERE group_id = ?',
+          [groupId]);
       // Un groupe sans membre n'a plus d'ayant droit : il disparaît (cascade
       // sur les appartenances et le blob).
       _db.execute('DELETE FROM groups WHERE id = ? AND NOT EXISTS '
@@ -846,7 +874,56 @@ class Db {
     return removed;
   }
 
-  /// Supprime le groupe (blob et appartenances en cascade).
+  /// Dépose (ou remplace) le sceau de clé de [userId] pour [groupId].
+  ///
+  /// [keyVersion] est la version de clé du groupe au moment du dépôt : elle
+  /// sert à invalider le sceau après une rotation (voir [getGroupMemberKey]).
+  void putGroupMemberKey(int groupId, int userId, int keyVersion,
+      Uint8List sealedKey, int nowMs) {
+    _db.execute('''
+      INSERT INTO group_member_keys
+        (group_id, user_id, key_version, sealed_key, updated_at)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(group_id, user_id) DO UPDATE SET
+        key_version = excluded.key_version,
+        sealed_key = excluded.sealed_key,
+        updated_at = excluded.updated_at
+    ''', [groupId, userId, keyVersion, sealedKey, nowMs]);
+  }
+
+  /// Sceau de clé de [userId] pour [groupId], ou `null` s'il n'en a jamais
+  /// déposé **ou** si la clé du groupe a tourné depuis (sceau périmé : le
+  /// membre doit recevoir la nouvelle `K_g`).
+  ({int keyVersion, Uint8List sealedKey, int updatedAt})? getGroupMemberKey(
+      int groupId, int userId) {
+    final rs = _db.select(
+      'SELECT k.key_version, k.sealed_key, k.updated_at FROM group_member_keys k '
+      'JOIN groups g ON g.id = k.group_id '
+      'WHERE k.group_id = ? AND k.user_id = ? AND k.key_version = g.key_version',
+      [groupId, userId],
+    );
+    if (rs.isEmpty) return null;
+    final row = rs.first;
+    return (
+      keyVersion: row['key_version'] as int,
+      sealedKey: row['sealed_key'] as Uint8List,
+      updatedAt: row['updated_at'] as int,
+    );
+  }
+
+  /// Nombre de membres du groupe [groupId] ayant déposé un sceau utilisable
+  /// (même critère de fraîcheur que [getGroupMemberKey]).
+  int countGroupMemberKeys(int groupId) {
+    final rs = _db.select(
+      'SELECT COUNT(*) AS n FROM group_member_keys k '
+      'JOIN groups g ON g.id = k.group_id '
+      'WHERE k.group_id = ? AND k.key_version = g.key_version',
+      [groupId],
+    );
+    return (rs.first['n'] as int?) ?? 0;
+  }
+
+  /// Supprime le groupe (blob, appartenances et sceaux en cascade).
   void deleteGroup(int groupId) =>
       _db.execute('DELETE FROM groups WHERE id = ?', [groupId]);
 

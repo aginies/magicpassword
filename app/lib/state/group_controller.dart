@@ -57,9 +57,17 @@ class GroupException implements Exception {
 ///
 /// Un groupe est un coffre KDBX partagé : un blob chiffré, une version, un
 /// checksum — le même protocole que le coffre personnel. La clé du groupe
-/// (`K_g`) ne transite jamais par le serveur : elle arrive par un QR/code
-/// ([GroupKeyCode]) et reste **en mémoire** quand le groupe est ouvert
+/// (`K_g`) ne transite jamais par le serveur **en clair** : elle arrive par un
+/// QR/code ([GroupKeyCode]) et reste **en mémoire** quand le groupe est ouvert
 /// (persistée uniquement dans le keystore de la plateforme, [SecretStore]).
+///
+/// ## Plusieurs appareils, un seul QR
+///
+/// Un appareil qui possède `K_g` dépose sur le serveur un **sceau**
+/// ([GroupKeySeal]) : la clé chiffrée sous la clé KDF du coffre personnel de
+/// l'utilisateur. Ses autres appareils — qui ouvrent ce même coffre — la
+/// retrouvent ainsi sans rescanner le QR, et le serveur ne lit toujours rien
+/// (voir [_publishSeal] / [_unsealedCode]).
 ///
 /// Cycle de vie :
 /// - [refresh] : liste des groupes du compte ;
@@ -76,6 +84,7 @@ class GroupController extends ChangeNotifier {
   GroupController({
     required this._clientFactory,
     this._selfEmail,
+    this._vaultKey,
     SecretStore? store,
     this._config = groupVaultConfig,
   }) : _store = store ?? const KeystoreSecretStore();
@@ -98,6 +107,15 @@ class GroupController extends ChangeNotifier {
   final String? Function()? _selfEmail;
   final SecretStore _store;
   final VaultConfig _config;
+
+  /// Clé KDF du coffre personnel déverrouillé (`VaultController.keyMaterial`),
+  /// `null` quand il est verrouillé : c'est elle qui scelle/descelle `K_g`
+  /// pour les autres appareils du compte.
+  final Uint8List? Function()? _vaultKey;
+
+  /// Sceaux déjà déposés pendant la session (`'<groupId>:v<version>'`) : une
+  /// ouverture de groupe ne repousse pas le même blob à chaque fois.
+  final Set<String> _publishedSeals = {};
 
   /// Préfixe des clés de `K_g` dans le keystore (`group.<id>.key`).
   static const String _keyPrefix = 'group.';
@@ -177,12 +195,36 @@ class GroupController extends ChangeNotifier {
   // Liste / création / adhésion
   // -------------------------------------------------------------------
 
-  /// Recharge la liste des groupes depuis le serveur.
+  /// Recharge la liste des groupes depuis le serveur, puis redépose les
+  /// sceaux de clé de cet appareil ([_resealKnown]).
   Future<void> refresh() async {
     final client = _requireClient();
     await _run(() async {
       _groups = await client.list();
+      await _resealKnown(client);
     });
+  }
+
+  /// Redépose le sceau de chaque groupe dont cet appareil possède une clé à
+  /// jour (best effort, une fois par groupe et par session).
+  ///
+  /// Deux cas le rendent utile : une installation **antérieure** aux sceaux
+  /// (rien n'a jamais été déposé, les autres appareils réclament encore le
+  /// QR), et un **changement de mot de passe maître** — la clé de scellement
+  /// en dépend, les sceaux déjà en ligne ne sont alors plus lisibles par les
+  /// autres appareils et doivent être refaits. Passer par [refresh] (appelé à
+  /// chaque retour sur l'onglet Groupes) évite d'avoir à brancher un rappel
+  /// sur le changement de mot de passe.
+  Future<void> _resealKnown(GroupClient client) async {
+    if (_vaultKey?.call() == null) return;
+    for (final group in _groups) {
+      // Sceau déjà déposé pour cette version de clé : ne pas même toucher au
+      // keystore (le cas courant d'un retour sur l'onglet Groupes).
+      if (_publishedSeals.contains('${group.id}:v${group.keyVersion}')) continue;
+      final code = await storedCode(group.id);
+      if (code == null || code.keyVersion < group.keyVersion) continue;
+      await _publishSeal(client, code);
+    }
   }
 
   /// Crée un groupe nommé [name] : le serveur crée le groupe (créateur =
@@ -205,6 +247,7 @@ class GroupController extends ChangeNotifier {
       // le déchiffrer).
       _sessionKeys[groupId] = code;
       await _store.write(_storageKey(groupId), code.encode());
+      await _publishSeal(client, code);
       final blob = await vault.save();
       final meta = VaultMeta(
         blob: blob,
@@ -252,6 +295,7 @@ class GroupController extends ChangeNotifier {
       }
       await _store.write(_storageKey(code.groupId), code.encode());
       _sessionKeys[code.groupId] = code;
+      await _publishSeal(client, code);
       groupId = code.groupId;
       _groups = await client.list();
     });
@@ -290,13 +334,8 @@ class GroupController extends ChangeNotifier {
   Future<void> open(int groupId) async {
     final client = _requireClient();
     await _run(() async {
-      final code = await storedCode(groupId);
-      if (code == null) throw GroupException(GroupErrorKind.keyMissing);
       final detail = await client.detail(groupId);
-      if (detail.keyVersion > code.keyVersion) {
-        throw GroupException(GroupErrorKind.keyStale,
-            'server v${detail.keyVersion} > local v${code.keyVersion}');
-      }
+      final code = await _resolveCode(client, groupId, detail);
       final remote = await client.pullVaultMeta(groupId);
       if (remote == null) throw GroupException(GroupErrorKind.noBlob);
       // Même groupe, même version serveur, coffre encore en mémoire : rien à
@@ -316,6 +355,9 @@ class GroupController extends ChangeNotifier {
       _key = code;
       _vault = vault;
       _base = meta;
+      // Cet appareil a la clé : il la scelle pour les suivants (utile aux
+      // installations antérieures aux sceaux, qui n'ont jamais rien déposé).
+      await _publishSeal(client, code);
     });
   }
 
@@ -337,6 +379,11 @@ class GroupController extends ChangeNotifier {
   void lock() {
     closeGroup();
     _sessionKeys.clear();
+    // La clé de scellement (celle du coffre personnel) vient de disparaître :
+    // au prochain déverrouillage, les sceaux seront redéposés avec la clé du
+    // moment — c'est ce qui les rafraîchit après un changement de mot de
+    // passe maître.
+    _publishedSeals.clear();
   }
 
   /// Réinitialise complètement l'état des groupes de partage (ferme le coffre,
@@ -506,6 +553,7 @@ class GroupController extends ChangeNotifier {
     }
     await _store.write(_storageKey(groupId), fresh.encode());
     _sessionKeys[groupId] = fresh;
+    await _publishSeal(client, fresh);
     if (_active?.id == groupId) {
       _vault = vault;
       _key = fresh;
@@ -519,6 +567,88 @@ class GroupController extends ChangeNotifier {
   // -------------------------------------------------------------------
 
   static String _storageKey(int groupId) => '$_keyPrefix$groupId.key';
+
+  // -------------------------------------------------------------------
+  // Sceaux de clé (plusieurs appareils, un seul QR)
+  // -------------------------------------------------------------------
+
+  /// Clé utilisable pour [groupId] à la version annoncée par [detail].
+  ///
+  /// Dans l'ordre : la clé locale (session, puis keystore) si elle est à jour,
+  /// sinon le **sceau** déposé par un autre appareil du compte. Lève
+  /// [GroupException] (`keyMissing` / `keyStale`) quand aucune des deux
+  /// sources ne convient : l'UI propose alors de scanner le QR.
+  Future<GroupKeyCode> _resolveCode(
+    GroupClient client,
+    int groupId,
+    ShareGroupDetail detail,
+  ) async {
+    final local = await storedCode(groupId);
+    if (local != null && local.keyVersion >= detail.keyVersion) return local;
+    final sealed = await _unsealedCode(client, groupId);
+    if (sealed != null && sealed.keyVersion >= detail.keyVersion) {
+      // Adoptée comme une clé scannée : keystore + session, les ouvertures
+      // suivantes n'ont plus besoin du serveur.
+      await _store.write(_storageKey(groupId), sealed.encode());
+      _sessionKeys[groupId] = sealed;
+      return sealed;
+    }
+    if (local == null) throw GroupException(GroupErrorKind.keyMissing);
+    throw GroupException(GroupErrorKind.keyStale,
+        'server v${detail.keyVersion} > local v${local.keyVersion}');
+  }
+
+  /// `K_g` retrouvée depuis le sceau déposé par un autre appareil du compte,
+  /// `null` si aucun sceau n'est disponible ou lisible **ici**.
+  ///
+  /// Un échec n'est jamais remonté : le descellement dépend du coffre
+  /// personnel (autre mot de passe maître, coffre verrouillé, blob altéré),
+  /// et dans tous ces cas le QR reste le chemin nominal.
+  Future<GroupKeyCode?> _unsealedCode(GroupClient client, int groupId) async {
+    final vaultKey = _vaultKey?.call();
+    if (vaultKey == null) return null;
+    final SealedGroupKey? sealed;
+    try {
+      sealed = await client.pullKey(groupId);
+    } on SyncException {
+      return null;
+    }
+    if (sealed == null) return null;
+    try {
+      final code = GroupKeySeal.unseal(sealed.sealedKey, vaultKey);
+      // L'id scellé fait foi : un sceau recollé sur un autre groupe (côté
+      // serveur, ou après restauration d'une sauvegarde) ne donne rien ici.
+      return code.groupId == groupId ? code : null;
+    } on GroupKeySealException {
+      return null;
+    }
+  }
+
+  /// Dépose le sceau de [code], pour que les autres appareils du compte
+  /// trouvent la clé sans QR.
+  ///
+  /// **Best effort** : coffre personnel verrouillé, réseau en panne ou version
+  /// périmée côté serveur (409) ne font échouer ni la création, ni
+  /// l'adhésion, ni l'ouverture, ni la rotation — un dépôt manqué est retenté
+  /// à la prochaine ouverture. Une seule tentative par (groupe, version) et
+  /// par session : le sceau est non déterministe, le repousser n'apporterait
+  /// rien.
+  Future<void> _publishSeal(GroupClient client, GroupKeyCode code) async {
+    final vaultKey = _vaultKey?.call();
+    if (vaultKey == null) return;
+    final stamp = '${code.groupId}:v${code.keyVersion}';
+    if (_publishedSeals.contains(stamp)) return;
+    try {
+      await client.pushKey(
+        code.groupId,
+        code.keyVersion,
+        GroupKeySeal.seal(code, vaultKey),
+      );
+      _publishedSeals.add(stamp);
+    } on SyncException {
+      // Volontairement silencieux : voir le doc de la méthode.
+    }
+  }
 
   /// Client HTTP des groupes, créé paresseusement (une seule connexion pour
   /// toute la session) et **recréé** si la session de sync change.
@@ -636,6 +766,9 @@ class GroupController extends ChangeNotifier {
   void resetClient() {
     _client?.close();
     _client = null;
+    // La session a changé (jeton refusé, autre compte) : ce qui a été déposé
+    // sous l'ancienne ne doit pas dispenser la nouvelle de ses propres sceaux.
+    _publishedSeals.clear();
   }
 
   @override

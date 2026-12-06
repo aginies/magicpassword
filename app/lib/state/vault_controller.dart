@@ -187,6 +187,19 @@ class VaultController extends ChangeNotifier {
   /// Nom du coffre (vide si verrouillé).
   String get vaultName => isUnlocked ? _vault!.name : '';
 
+  /// Matériau de clé du coffre déverrouillé, pour sceller des secrets à
+  /// destination des **autres appareils du même compte** (clés de groupes de
+  /// partage — voir `GroupKeySeal` dans `core`). `null` quand le coffre est
+  /// verrouillé.
+  ///
+  /// C'est la clé KDF de l'enveloppe (sortie Argon2 du mot de passe maître) :
+  /// identique sur tous les appareils qui ouvrent ce coffre, jamais connue du
+  /// serveur. À ne pas employer telle quelle comme clé — le consommateur la
+  /// passe par HKDF (séparation de domaine) — ni la conserver : c'est le
+  /// tampon vivant du coffre, [lock] le met à zéro.
+  Uint8List? get keyMaterial =>
+      isUnlocked ? _vault!.cachedKey.transformedKey : null;
+
   /// Indique si un fichier de coffre existe déjà sur le disque.
   static Future<bool> vaultExists({String? path}) async {
     final path_ = path ?? vaultStorage.defaultVaultPath;

@@ -50,15 +50,19 @@ planned, phase 5).
   foreground — the timer only pulls. A push that failed (offline, expired
   session) is replayed on the next tick, so no change waits for the next edit.
 - **Shared groups** (*Groups* tab, requires the sync server): a group is a
-  shared KDBX vault, stored encrypted on the server. Its 32-byte key never goes
-  through the server — it is handed over as a QR code or as the `MPG1…` share
-  code (base32, 69 characters, case and spaces ignored on input, plus a CRC so
-  a typo is rejected instead of producing a wrong key). Create a group, add
-  members, revoke one (the key **rotates**, so the other members rescan the new
-  QR), share an entry into a group (a copy: your personal entry is left
-  untouched), remove a share with a swipe, leave the group. A group entry opens
-  in the **same detail view** as the personal vault, with the group's own
-  actions.
+  shared KDBX vault, stored encrypted on the server. Its 32-byte key never
+  reaches the server in the clear — it is handed over as a QR code or as the
+  `MPG1…` share code (base32, 69 characters, case and spaces ignored on input,
+  plus a CRC so a typo is rejected instead of producing a wrong key). Once a
+  device has it, it stores a **sealed** copy on the server (encrypted with the
+  key of your personal vault), so your **other devices get the key without
+  rescanning the QR** — the server still cannot read it. Create a group, add
+  members, revoke one (the key **rotates**, so the other members need the new
+  key: their own devices re-seal it, anyone else rescans the new QR), share an
+  entry into a group (a copy: your personal entry is left untouched), remove a
+  share with a swipe, search the group's entries, leave the group. A group
+  entry opens in the **same detail view** as the personal vault, with the
+  group's own actions.
 - **Settings**: biometrics, auto-lock (real inactivity — pointer, keys and
   typing all count — from 1 min to 1 h, or never), theme (system / light /
   dark / **AMOLED dark**), language (EN/FR/DE), sync account (connect, server
@@ -86,7 +90,9 @@ magicpassword/
 ├── core/                  # pure Dart package "magicpassword_core"
 │   ├── lib/pqc/           #   primitives: hybrid KEM, X25519, HKDF, AES-GCM
 │   ├── lib/vault/         #   envelope, vault, typed model, generator, strength,
-│   │                      #   group key (`group_key.dart`), TOTP, QR
+│   │                      #   group key (`group_key.dart`) and its seal for
+│   │                      #   your other devices (`group_key_seal.dart`),
+│   │                      #   TOTP, QR
 │   ├── lib/import/        #   browser CSV: parsing, merge plan, export
 │   └── test/              #   unit tests (dart test)
 ├── core/kdbx/             # GPL-3.0 fork of kdbx.dart (see below)

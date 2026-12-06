@@ -34,10 +34,13 @@ Future<void> main() async {
 
   // Contrôleur des groupes de partage : un groupe est un coffre KDBX partagé
   // (même protocole que la sync du coffre) ; la clé du groupe arrive par QR et
-  // reste dans le keystore de la plateforme.
+  // reste dans le keystore de la plateforme. Elle est aussi déposée sur le
+  // serveur **scellée** avec la clé du coffre personnel (`vaultKey`) : les
+  // autres appareils du même compte la retrouvent sans rescanner le QR.
   final groups = GroupController(
     clientFactory: sync.openGroupClient,
     selfEmail: () => sync.email,
+    vaultKey: () => vault.keyMaterial,
   );
 
   vault.onSaved = sync.pushAfterSave;

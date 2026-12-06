@@ -124,6 +124,13 @@ A group is a second, *shared* KDBX blob with its own version and a
 code) is exchanged out of band (QR code), so group content stays unreadable to
 the server.
 
+So that a member does not have to scan that QR on **every** device, each member
+may store one *sealed* copy of `K_g` (`GET`/`PUT …/key`). The blob is sealed
+client-side with the key of that user's personal vault (`GroupKeySeal`, HKDF +
+AES-256-GCM, 118 bytes): it is opaque here, and only readable by the account's
+other devices — the ones that can unlock that vault. One row per
+(group, member), stamped with the `key_version` it was sealed for.
+
 | Method | Path | Body | Response |
 |---|---|---|---|
 | GET | `/api/groups` | — | `[{id, name, key_version, role}]` |
@@ -133,12 +140,20 @@ the server.
 | DELETE | `/api/groups/{id}/members/{userId}` | — | 204; `key_version++` |
 | GET | `/api/groups/{id}/vault` | — | `{blob, version, timestamp, checksum}` (404 if empty) |
 | PUT | `/api/groups/{id}/vault` | `{blob, version[, timestamp], checksum}` | `{stored:true, version, timestamp, checksum}` |
+| GET | `/api/groups/{id}/vault/meta` | — | `{version, timestamp, checksum, size}` (404 if empty) |
+| GET | `/api/groups/{id}/key` | — | `{key_version, sealed_key}` (404 if none, or sealed for an older `key_version`) |
+| PUT | `/api/groups/{id}/key` | `{key_version, sealed_key}` | `{stored:true, key_version}` (409 on a stale `key_version`, 413 above 4 KB) |
 
 `403` means "not a member of this group" (or "not the owner" on member
 management) — not an authentication failure, which is `401`. Every revocation
 bumps `key_version`: the client re-encrypts the group vault with a fresh `K_g`,
-and a member whose local key is older must scan the new code. Deleting a group's
-last member drops the group and its blob (cascade).
+and a member whose local key is older must get the new one (from the owner's QR,
+or from a seal re-published by one of their own devices). A rotation also drops
+every seal of that group — they describe the old `K_g`. Deleting a group's
+last member drops the group, its blob and its seals (cascade).
+
+A sealed key is never served to another member: each account reads only its own
+row (and it could not unseal anyone else's anyway).
 
 ## Conflicts
 

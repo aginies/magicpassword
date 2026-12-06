@@ -336,6 +336,13 @@ class SyncServer {
 
   /// Longueurs maximales des champs stockés en base (anti-déni de service :
   /// pas de lignes de plusieurs Mo dans SQLite).
+  /// Plafond du sceau de clé de groupe (`PUT api/groups/{id}/key`).
+  ///
+  /// Un sceau fait 118 octets (`GroupKeySeal.blobLength` dans `core`) : la
+  /// marge laisse de la place à un format futur sans permettre à un membre de
+  /// faire stocker un blob arbitraire à la place d'une clé.
+  static const int _maxSealedKeyBytes = 4 * 1024;
+
   static const int _maxEmailLength = 254; // RFC 5321 : longueur max d'une adresse
   static const int _maxPasswordLength = 256;
   static const int _maxChecksumLength = 128; // le client envoie un SHA-256 hex (64)
@@ -903,6 +910,11 @@ class SyncServer {
       if (request.method == 'GET') return _getGroupVaultMeta(request, groupId);
       throw _ApiError('method not allowed', 405);
     }
+    if (segments.length == 4 && segments[3] == 'key') {
+      if (request.method == 'GET') return _getGroupKey(request, groupId);
+      if (request.method == 'PUT') return _putGroupKey(request, groupId);
+      throw _ApiError('method not allowed', 405);
+    }
     if (segments.length == 4 && segments[3] == 'members') {
       if (request.method == 'POST') return _addGroupMember(request, groupId);
       throw _ApiError('method not allowed', 405);
@@ -1042,6 +1054,66 @@ class SyncServer {
     _audit(self ? 'GROUP_LEAVE' : 'GROUP_REMOVE', _emailOf(userId),
         'g=$groupId uid=$targetUserId');
     return Response(204);
+  }
+
+  /// Sceau de `K_g` de l'appelant (`GET api/groups/{id}/key`).
+  ///
+  /// Le blob est **opaque** pour le serveur : scellé côté client avec la clé du
+  /// coffre personnel de l'utilisateur (`GroupKeySeal`), il ne permet qu'à ses
+  /// **autres appareils** de retrouver la clé du groupe sans rescanner le QR.
+  /// 404 quand l'appelant n'a rien déposé, ou après une rotation de clé (les
+  /// sceaux décrivent alors l'ancienne `K_g` et sont purgés).
+  Future<Response> _getGroupKey(Request request, int groupId) async {
+    final (userId, _) = _requireMember(request, groupId);
+    final seal = _db.getGroupMemberKey(groupId, userId);
+    if (seal == null) {
+      _audit('GROUP_KEY_PULL', _emailOf(userId), 'g=$groupId 404 no seal');
+      return _json({'error': 'no sealed key'}, 404);
+    }
+    _audit('GROUP_KEY_PULL', _emailOf(userId),
+        'g=$groupId v=${seal.keyVersion} size=${seal.sealedKey.lengthInBytes}B');
+    return _json({
+      'key_version': seal.keyVersion,
+      'sealed_key': base64.encode(seal.sealedKey),
+    });
+  }
+
+  /// Dépose le sceau de `K_g` de l'appelant (`PUT api/groups/{id}/key`).
+  ///
+  /// La version déposée doit être la version courante du groupe : un sceau
+  /// d'une ancienne `K_g` ne servirait à personne et ferait croire à un autre
+  /// appareil qu'il a la bonne clé (409 sinon). Le serveur ne vérifie **pas**
+  /// le contenu du blob (il n'a pas de quoi le lire) : seule sa taille est
+  /// bornée.
+  Future<Response> _putGroupKey(Request request, int groupId) async {
+    final (userId, _) = _requireMember(request, groupId);
+    final group = _db.groupById(groupId)!;
+    final body = await _body(request, maxBytes: _maxAccountBodyBytes);
+    final keyVersion = body['key_version'] as int?;
+    final sealedB64 = body['sealed_key'] as String?;
+    if (keyVersion == null || sealedB64 == null) {
+      throw _ApiError('key_version, sealed_key required', 400);
+    }
+    if (keyVersion != group.keyVersion) {
+      _audit('GROUP_KEY_PUSH', _emailOf(userId),
+          'g=$groupId 409 stale key v$keyVersion != ${group.keyVersion}');
+      throw _ApiError('stale key version', 409);
+    }
+    final Uint8List sealedKey;
+    try {
+      sealedKey = base64.decode(sealedB64);
+    } on FormatException {
+      throw _ApiError('invalid base64 sealed_key', 400);
+    }
+    if (sealedKey.isEmpty) throw _ApiError('empty sealed_key', 400);
+    if (sealedKey.lengthInBytes > _maxSealedKeyBytes) {
+      throw _ApiError('sealed_key too large', 413);
+    }
+    final now = DateTime.now().millisecondsSinceEpoch;
+    _db.putGroupMemberKey(groupId, userId, keyVersion, sealedKey, now);
+    _audit('GROUP_KEY_PUSH', _emailOf(userId),
+        'g=$groupId v=$keyVersion size=${sealedKey.lengthInBytes}B stored');
+    return _json({'stored': true, 'key_version': keyVersion});
   }
 
   Future<Response> _getGroupVault(Request request, int groupId) async {
