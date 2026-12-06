@@ -937,6 +937,23 @@ class AppLocalizationsDe extends AppLocalizations {
       'Synchronisieren Sie Ihren Tresor mit einem Server (Ende-zu-Ende verschlüsselt).';
 
   @override
+  String get recoverFromServerBtn => 'Vorhandenen Tresor wiederherstellen';
+
+  @override
+  String get recoverDialogTitle => 'Von einem Server wiederherstellen';
+
+  @override
+  String get recoverBtn => 'Wiederherstellen';
+
+  @override
+  String get recoverNote =>
+      'Zwei unterschiedliche Passwörter: das Kontopasswort öffnet die Serversitzung; das Master-Passwort verschlüsselt den Tresor (der Server sieht es nie) und entriegelt die App nach der Wiederherstellung.';
+
+  @override
+  String get recoverNoVault =>
+      'Keinen Tresor auf diesem Server. Adresse und Konto prüfen oder einen neuen Tresor erstellen.';
+
+  @override
   String get syncMasterPasswordNote =>
       'Zwei verschiedene Passwörter: das Passwort des Serverkontos (oben) meldet Sie an, das Master-Passwort entsperrt den Tresor. Nach der Synchronisierung ist der Tresor auf dem Server maßgeblich: es gilt sein Master-Passwort, auch nach einer Änderung auf einem anderen Gerät. Ohne es ist der Tresor nicht wiederherstellbar — auch nicht durch den Server.';
 

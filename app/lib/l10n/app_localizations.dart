@@ -1663,6 +1663,36 @@ abstract class AppLocalizations {
   /// **'Synchronisez votre coffre sur un serveur (chiffré de bout en bout).'**
   String get syncConnectHint;
 
+  /// No description provided for @recoverFromServerBtn.
+  ///
+  /// In fr, this message translates to:
+  /// **'Récupérer un coffre existant'**
+  String get recoverFromServerBtn;
+
+  /// No description provided for @recoverDialogTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Récupérer depuis un serveur'**
+  String get recoverDialogTitle;
+
+  /// No description provided for @recoverBtn.
+  ///
+  /// In fr, this message translates to:
+  /// **'Récupérer'**
+  String get recoverBtn;
+
+  /// No description provided for @recoverNote.
+  ///
+  /// In fr, this message translates to:
+  /// **'Deux mots de passe distincts : celui du compte ouvre la session serveur ; le mot de passe maître chiffre le coffre (le serveur ne le voit jamais) et le déverrouille après récupération.'**
+  String get recoverNote;
+
+  /// No description provided for @recoverNoVault.
+  ///
+  /// In fr, this message translates to:
+  /// **'Aucun coffre sur ce serveur. Vérifiez l\'adresse et le compte, ou créez un nouveau coffre.'**
+  String get recoverNoVault;
+
   /// No description provided for @syncMasterPasswordNote.
   ///
   /// In fr, this message translates to:

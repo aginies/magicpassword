@@ -944,6 +944,23 @@ class AppLocalizationsFr extends AppLocalizations {
       'Synchronisez votre coffre sur un serveur (chiffré de bout en bout).';
 
   @override
+  String get recoverFromServerBtn => 'Récupérer un coffre existant';
+
+  @override
+  String get recoverDialogTitle => 'Récupérer depuis un serveur';
+
+  @override
+  String get recoverBtn => 'Récupérer';
+
+  @override
+  String get recoverNote =>
+      'Deux mots de passe distincts : celui du compte ouvre la session serveur ; le mot de passe maître chiffre le coffre (le serveur ne le voit jamais) et le déverrouille après récupération.';
+
+  @override
+  String get recoverNoVault =>
+      'Aucun coffre sur ce serveur. Vérifiez l\'adresse et le compte, ou créez un nouveau coffre.';
+
+  @override
   String get syncMasterPasswordNote =>
       'Deux mots de passe différents : celui du compte serveur (ci-dessus) sert à se connecter, le mot de passe maître sert à déverrouiller le coffre. Après la synchro, le coffre déverrouillé est celui du serveur : c\'est donc son mot de passe maître qui s\'applique, y compris s\'il a été changé depuis un autre appareil. Sans lui, le coffre est irrécupérable — même par le serveur.';
 

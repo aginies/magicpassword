@@ -929,6 +929,23 @@ class AppLocalizationsEn extends AppLocalizations {
       'Sync your vault to a server (end-to-end encrypted).';
 
   @override
+  String get recoverFromServerBtn => 'Retrieve an existing vault';
+
+  @override
+  String get recoverDialogTitle => 'Retrieve from a server';
+
+  @override
+  String get recoverBtn => 'Retrieve';
+
+  @override
+  String get recoverNote =>
+      'Two different passwords: the account one opens the server session; the master password encrypts the vault (the server never sees it) and unlocks the app after retrieval.';
+
+  @override
+  String get recoverNoVault =>
+      'No vault on this server. Check the URL and the account, or create a new vault.';
+
+  @override
   String get syncMasterPasswordNote =>
       'Two different passwords: the server account password (above) signs you in, the master password unlocks the vault. After syncing, the vault you unlock is the one on the server: its master password applies, including after a change made on another device. Without it the vault cannot be recovered — not even by the server.';
 

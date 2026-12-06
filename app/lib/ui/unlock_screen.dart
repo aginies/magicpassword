@@ -9,7 +9,11 @@ import '../platform/biometric_factory.dart';
 import '../state/master_password_policy.dart';
 import '../state/settings.dart';
 import '../state/vault_controller.dart';
+import '../sync/http_transport.dart';
+import '../sync/sync_service.dart';
 import 'vault_error_text.dart';
+import 'widgets/busy_button.dart';
+import 'widgets/dialog_error_text.dart';
 import 'widgets/strength_meter.dart';
 
 /// Écran de déblocage : mot de passe maître, ou création du coffre si
@@ -51,14 +55,23 @@ class _UnlockScreenState extends State<UnlockScreen> {
   }
 
   Future<void> _init() async {
-    final exists = await VaultController.vaultExists();
-    final availability = await _biometric.availability();
+    // Chemin du contrôleur sur lequel on opère — pas le défaut plateforme :
+    // dans l'app les deux confondent, en test le contrôleur pointe vers un
+    // temporaire et l'écran doit refléter SON état (c'est lui que `unlock()`
+    // ouvraura).
+    final path = context.read<VaultController>().vaultPath;
+    final exists = await VaultController.vaultExists(path: path);
     if (!mounted) return;
+    // L'état du coffre d'abord : la sonde biométrique (D-Bus/fprintd sur
+    // Linux) peut tarde — l'écran de création/déverrouillage doit s'afficher
+    // sans attendre, le bouton biométrie complètera au retour.
     setState(() {
       _vaultExists = exists;
       _isCreating = !exists;
-      _biometricAvailability = availability;
     });
+    final availability = await _biometric.availability();
+    if (!mounted) return;
+    setState(() => _biometricAvailability = availability);
   }
 
   @override
@@ -118,6 +131,20 @@ class _UnlockScreenState extends State<UnlockScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Ouvre le dialogue « Récupérer depuis un serveur » (première ouverture).
+  ///
+  /// Quel qu'en soit l'issue, l'état réel est revérifié après coup : une
+  /// récupération aboutie (ou échouée après téléchargement) a créé le fichier
+  /// local — l'écran bascule alors en mode déverrouillage.
+  Future<void> _openRecoverDialog() async {
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const _ServerRecoverDialog(),
+    );
+    if (mounted) await _init();
   }
 
   /// Affiche (traduite) l'erreur retenue par le contrôleur.
@@ -424,6 +451,18 @@ class _UnlockScreenState extends State<UnlockScreen> {
                         ),
                       ),
                     ),
+                    // Première ouverture : au lieu de créer un coffre neuf, on
+                    // peut récupérer celui déjà stocké sur un serveur de sync
+                    // (blob chiffré téléchargé, puis déverrouillé avec SON mot
+                    // de passe maître — voir [_ServerRecoverDialog]).
+                    if (_isCreating) ...[
+                      const SizedBox(height: 12),
+                      OutlinedButton.icon(
+                        onPressed: _busy ? null : _openRecoverDialog,
+                        icon: const Icon(Icons.cloud_download),
+                        label: Text(l10n.recoverFromServerBtn),
+                      ),
+                    ],
                     if (_vaultExists &&
                         settings.biometricEnabled &&
                         _biometricAvailability !=
@@ -469,6 +508,163 @@ class _UnlockScreenState extends State<UnlockScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Dialogue « Récupérer depuis un serveur » (première ouverture).
+///
+/// Connecte au serveur de sync ([SyncService.connect] : session + pull), le
+/// coffre serveur — s'il existe — **remplace le fichier local** (blob chiffré,
+/// jamais déchiffré ici), puis déverrouille le coffre récupéré avec **son**
+/// mot de passe maître. Au succès : le dialogue se ferme et la racine bascule
+/// sur le coffre (l'état `isUnlocked` du contrôleur fait le reste).
+///
+/// Échecs gérés sans fermer le dialogue : champs conservés, erreur affichée
+/// en dessous (même convention que le dialogue de connexion des réglages).
+class _ServerRecoverDialog extends StatefulWidget {
+  const _ServerRecoverDialog();
+
+  @override
+  State<_ServerRecoverDialog> createState() => _ServerRecoverDialogState();
+}
+
+class _ServerRecoverDialogState extends State<_ServerRecoverDialog> {
+  final _urlCtrl = TextEditingController();
+  final _emailCtrl = TextEditingController();
+  final _serverPwCtrl = TextEditingController();
+  final _masterPwCtrl = TextEditingController();
+
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _urlCtrl.dispose();
+    _emailCtrl.dispose();
+    _serverPwCtrl.dispose();
+    _masterPwCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final l10n = AppLocalizations.of(context);
+    final url = _urlCtrl.text.trim();
+    final email = _emailCtrl.text.trim();
+    final serverPw = _serverPwCtrl.text;
+    final masterPw = _masterPwCtrl.text;
+    if (url.isEmpty ||
+        email.isEmpty ||
+        serverPw.isEmpty ||
+        masterPw.isEmpty) {
+      setState(() => _error = l10n.required);
+      return;
+    }
+    final sync = context.read<SyncService>();
+    final vault = context.read<VaultController>();
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      // Connexion + téléchargement : un coffre serveur plus récent remplace
+      // le fichier local (blob chiffré — voir [SyncService.pullIfNeeded]).
+      await sync.connect(url, email, serverPw);
+      if (!await VaultController.vaultExists(path: vault.vaultPath)) {
+        // Le compte n'a pas de coffre sur le serveur : rien à récupérer.
+        if (mounted) {
+          setState(() {
+            _busy = false;
+            _error = l10n.recoverNoVault;
+          });
+        }
+        return;
+      }
+      // Déverrouille le coffre récupéré avec SON mot de passe maître.
+      await vault.unlock(masterPw);
+      if (!vault.isUnlocked) {
+        if (mounted) {
+          setState(() {
+            _busy = false;
+            // `unlock()` ne lève pas : il retient la raison de l'échec.
+            final error = vault.error;
+            if (error != null) _error = vaultErrorText(l10n, error);
+          });
+        }
+        return;
+      }
+      if (mounted) Navigator.pop(context);
+    } on Exception catch (e) {
+      // Le dialogue reste ouvert : les champs conservent les valeurs saisies,
+      // l'erreur s'affiche en dessous.
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _error = e is SyncException ? e.message : e.toString();
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return AlertDialog(
+      title: Text(l10n.recoverDialogTitle),
+      // Défilable : la note sur les deux mots de passe dépasse sur un
+      // petit écran.
+      scrollable: true,
+      content: SizedBox(
+        width: 320,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: _urlCtrl,
+              enabled: !_busy,
+              decoration: const InputDecoration(
+                labelText: 'https://…',
+                hintText: 'https://sync.example.com',
+              ),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _emailCtrl,
+              enabled: !_busy,
+              decoration: InputDecoration(labelText: l10n.syncEmail),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _serverPwCtrl,
+              enabled: !_busy,
+              obscureText: true,
+              decoration: InputDecoration(labelText: l10n.syncPassword),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _masterPwCtrl,
+              enabled: !_busy,
+              obscureText: true,
+              decoration: InputDecoration(labelText: l10n.masterPassword),
+            ),
+            const SizedBox(height: 12),
+            Text(l10n.recoverNote,
+                style: Theme.of(context).textTheme.bodySmall),
+            DialogErrorText(_error),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: _busy ? null : () => Navigator.pop(context),
+          child: Text(l10n.cancel),
+        ),
+        BusyFilledButton(
+          busy: _busy,
+          label: l10n.recoverBtn,
+          onPressed: _submit,
+        ),
+      ],
     );
   }
 }
