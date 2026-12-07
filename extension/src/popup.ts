@@ -563,7 +563,7 @@ function mapSyncError(code?: string): string {
     case 'permission':
       return t(
         'errorServerPermission',
-        'Autorisation requise : activez « Accéder à vos données sur tous les sites » pour l’extension.',
+        'Autorisation requise : autorisez l’extension à joindre votre serveur (réglages → adresse du serveur).',
       );
     case 'sync':
       return t('errorSync', 'Erreur de synchronisation.');

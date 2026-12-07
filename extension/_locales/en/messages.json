@@ -140,7 +140,7 @@
     "message": "Server unreachable."
   },
   "errorServerPermission": {
-    "message": "Permission required: in the add-ons manager, enable \"Access your data for all websites\" for MagicPassword."
+    "message": "Permission required: in ⚙️ Settings, re-save the server address and allow access in the browser prompt. Otherwise: add-ons manager → MagicPassword → Permissions."
   },
   "errorSync": {
     "message": "Synchronization error."

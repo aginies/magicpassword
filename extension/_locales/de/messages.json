@@ -140,7 +140,7 @@
     "message": "Server nicht erreichbar."
   },
   "errorServerPermission": {
-    "message": "Berechtigung erforderlich: Aktivieren Sie im Add-on-Manager „Zugriff auf Ihre Daten auf allen Websites“ für MagicPassword."
+    "message": "Berechtigung erforderlich: Speichern Sie in ⚙️ Einstellungen die Serveradresse neu und erlauben Sie den Zugriff in der Browser-Abfrage. Oder: Add-on-Manager → MagicPassword → Berechtigungen."
   },
   "errorSync": {
     "message": "Synchronisationsfehler."

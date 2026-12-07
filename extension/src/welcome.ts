@@ -81,8 +81,39 @@ serverUrlInput?.addEventListener('change', () => {
   // pas enregistrée ; le hint explique pourquoi.
   const invalid = value !== '' && !isAllowedServerUrl(value);
   if (serverUrlError) serverUrlError.hidden = !invalid;
-  if (!invalid) void sendRequest({ type: 'SET_SETTINGS', serverUrl: value });
+  if (invalid) return;
+  void sendRequest({ type: 'SET_SETTINGS', serverUrl: value });
+  // Permission hôte pour CE serveur : le manifeste ne la déclare plus en
+  // dur (« Accéder à vos données sur tous les sites »), on la demande ici —
+  // au geste de saisie de l'URL, contexte fiable pour permissions.request().
+  void requestServerPermission(value);
 });
+
+/**
+ * Demande la permission hôte optionnelle sur l'origine du serveur saisi.
+ *
+ * Sans elle, le `fetch` de synchronisation est bloqué par le navigateur (le
+ * serveur ne renvoie pas d'en-têtes CORS) — ce qui ressemblait au faux
+ * « serveur injoignable ». La permission est demandée par origine
+ * (`https://mont-serveur/*`), pas pour « tous les sites ».
+ */
+async function requestServerPermission(serverUrl: string): Promise<void> {
+  if (!serverUrl) return;
+  let origin: string;
+  try {
+    origin = new URL(serverUrl).origin;
+  } catch {
+    return; // URL invalide déjà signalée par le hint.
+  }
+  const permission = { origins: [`${origin}/*`] };
+  try {
+    if (await browser.permissions.contains(permission)) return;
+    await browser.permissions.request(permission);
+  } catch {
+    // request() peut rejeter (politique du navigateur, pas de gesture) :
+    // ensureHostPermission() du background re-tentera à la connexion.
+  }
+}
 emailInput?.addEventListener('change', () => {
   void sendRequest({ type: 'SET_SETTINGS', email: emailInput.value });
 });

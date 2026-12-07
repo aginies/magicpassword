@@ -393,8 +393,7 @@ async function ensureHostPermission(serverUrl: string): Promise<void> {
     // navigateur) : on tombe dans le message d'aide ci-dessous.
   }
   throw new SyncPermissionError(
-    'permission requise : autoriser « Accéder à vos données sur tous les sites » '
-      + `pour joindre ${origin}`,
+    `permission requise : autoriser l'extension à joindre ${origin}`,
   );
 }
 
