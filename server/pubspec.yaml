@@ -4,7 +4,7 @@ description: >-
   Ne stocke que le coffre chiffré (E2E) : ni mot de passe maître, ni contenu
   en clair, ni clé de déchiffrement. Le canal de production est TLS ; le blob
   est déjà encapsulé PQC côté client.
-version: 0.9.20
+version: 0.9.22
 publish_to: none
 
 environment:
