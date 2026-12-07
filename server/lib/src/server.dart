@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:shelf/shelf.dart';
@@ -420,9 +421,37 @@ class SyncServer {
       return _json({'error': 'not found'}, 404);
     } on _ApiError catch (e) {
       return _json({'error': e.message}, e.status);
-    } catch (_) {
-      return _json({'error': 'internal error'}, 500);
+    } catch (e, st) {
+      return _internalError(request, e, st);
     }
+  }
+
+  /// Traduit une exception inattendue en 500 **et la rend débuggable**.
+  ///
+  /// Un `catch (_)` muet rendait tout 500 de production indébogable : ni pile,
+  /// ni chemin, aucun moyen de relier la réponse reçue par le client à une
+  /// ligne de journal. On génère donc un court `id` aléatoire, on journalise
+  /// `id + méthode + chemin + exception + pile`, et on renvoie cet `id` au
+  /// client (`{"error":"internal error","id":"…"}`) : l'utilisateur peut
+  /// alors cite cet `id` pour qu'on retrouve la ligne exacte dans le journal.
+  ///
+  /// La pile et le chemin sont journalisés tels quels (stdout déjà filtré côté
+  /// opérateur) mais **jamais** renvoyés au client — pas de fuite d'implémentation.
+  Response _internalError(Request request, Object error, StackTrace stack) {
+    final id = _newErrorId();
+    final ts = DateTime.now().toIso8601String();
+    _log('$ts INTERNAL id=$id ${request.method} /api/${request.url.path} '
+        'ip=${_clientIp(request)}\n$error\n$stack');
+    return _json({'error': 'internal error', 'id': id}, 500);
+  }
+
+  /// Court identifiant aléatoire (8 caractères hex) pour corréler une réponse
+  /// 500 à sa ligne de journal. Source : [Random.secure] — prévisible n'aurait
+  /// aucun coût ici mais évite toute tentation de déviation.
+  static String _newErrorId() {
+    final rnd = Random.secure();
+    final bytes = List<int>.generate(4, (_) => rnd.nextInt(256));
+    return bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
   }
 
   // --- helpers -----------------------------------------------------------

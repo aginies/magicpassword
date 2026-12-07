@@ -553,4 +553,36 @@ void main() {
     expect(check.$1, isTrue);
     expect(check.$2, isFalse);
   });
+
+  test('erreur inattendue → 500 avec id corrélé et ligne de journal', () async {
+    // Une base fermée sous les pieds du serveur : la requête lève une exception
+    // sqlite (pas une _ApiError), qui tombe dans le catch global de `_route`.
+    final lines = <String>[];
+    final db = Db.open(':memory:');
+    final server = SyncServer(db, null, const Duration(hours: 24), lines.add);
+    db.close();
+
+    final res = await server.handler(Request(
+      'POST',
+      Uri.parse('http://localhost/api/login'),
+      headers: {'content-type': 'application/json'},
+      body: jsonEncode({'email': 'a@b.com', 'password': 'secret123'}),
+    ));
+
+    expect(res.statusCode, 500);
+    final body = jsonDecode(await res.readAsString()) as Map<String, dynamic>;
+    expect(body['error'], 'internal error');
+    // L'id de corrélation : 8 caractères hex, présent dans la réponse…
+    expect(body['id'], matches(RegExp(r'^[0-9a-f]{8}$')));
+    // …et dans le journal, avec la pile et le chemin (rien de secret).
+    final logged =
+        lines.where((l) => l.contains('id=${body['id']}')).toList();
+    expect(logged, isNotEmpty);
+    expect(logged.first, contains('INTERNAL'));
+    expect(logged.first, contains('/api/login'));
+    // La pile est journalisée (au moins une ligne « # » de StackTrace).
+    expect(logged.first, contains(RegExp(r'#\d+\s+')));
+    // Le corps de la réponse ne fuite pas la pile.
+    expect(jsonEncode(body), isNot(contains('#0 ')));
+  });
 }
