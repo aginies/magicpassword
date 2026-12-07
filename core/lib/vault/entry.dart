@@ -2,41 +2,6 @@ import 'package:kdbx/kdbx.dart';
 
 import 'group.dart';
 
-/// Entrée typée d'un coffre.
-///
-/// Wrapper léger autour de [KdbxEntry] qui expose les champs standard du
-/// format KDBX4 (titre, URL, utilisateur, mot de passe, notes, tags, OTP,
-/// carte bancaire, identité), les champs personnalisés et le flag favori.
-///
-/// Le mot de passe est stocké en [ProtectedValue] (chiffrement au repos du
-/// format KDBX4) ; les autres champs en [PlainValue]. Les setters sont
-/// idempotents : reposer la même valeur ne marque pas l'entrée comme modifiée.
-///
-/// ## Convention « vide == absent »
-///
-/// Une seule règle pour tous les champs, quel que soit leur type Dart :
-///
-/// - écrire la valeur vide (`''` pour les champs texte non nullables, `null`
-///   pour [password] et [otpAuth]) **supprime** le champ s'il existe et ne fait
-///   rien s'il est déjà absent — un champ vide n'est jamais écrit dans le
-///   fichier ;
-/// - lire un champ absent renvoie sa valeur d'absence : `''` pour les getters
-///   non nullables, `null` pour [password] et [otpAuth] ;
-/// - `null` et `''` sont donc synonymes à l'écriture : `entry.title = ''` ne
-///   crée pas un champ `Title` vide, elle l'enlève.
-///
-/// Un champ écrit **vide par un autre logiciel** se lit `''` (nos setters ne le
-/// suppriment pas tant qu'on n'y touche pas) : [password] peut donc renvoyer
-/// `''` sur un fichier tiers, jamais sur un champ posé par MagicPassword.
-///
-/// ## Wrapper jetable
-///
-/// Comme [Group] : chaque accès à une liste (`Group.entries`,
-/// `UnlockedVault.entries`…) alloue de nouveaux [Entry]. [==] et [hashCode]
-/// passent par l'objet [KdbxEntry] sous-jacent (donc par son uuid) — les
-/// comparaisons et les `Set`/`Map` fonctionnent, l'identité Dart (`identical`)
-/// n'est pas stable.
-
 /// Type d'entrée (serveur, carte, identité, …).
 ///
 /// Source de vérité partagée entre le cœur et l'app. Stocké dans le coffre
@@ -84,6 +49,40 @@ enum EntryType {
   String toStorage() => name;
 }
 
+/// Entrée typée d'un coffre.
+///
+/// Wrapper léger autour de [KdbxEntry] qui expose les champs standard du
+/// format KDBX4 (titre, URL, utilisateur, mot de passe, notes, tags, OTP,
+/// carte bancaire, identité), les champs personnalisés et le flag favori.
+///
+/// Le mot de passe est stocké en [ProtectedValue] (chiffrement au repos du
+/// format KDBX4) ; les autres champs en [PlainValue]. Les setters sont
+/// idempotents : reposer la même valeur ne marque pas l'entrée comme modifiée.
+///
+/// ## Convention « vide == absent »
+///
+/// Une seule règle pour tous les champs, quel que soit leur type Dart :
+///
+/// - écrire la valeur vide (`''` pour les champs texte non nullables, `null`
+///   pour [password] et [otpAuth]) **supprime** le champ s'il existe et ne fait
+///   rien s'il est déjà absent — un champ vide n'est jamais écrit dans le
+///   fichier ;
+/// - lire un champ absent renvoie sa valeur d'absence : `''` pour les getters
+///   non nullables, `null` pour [password] et [otpAuth] ;
+/// - `null` et `''` sont donc synonymes à l'écriture : `entry.title = ''` ne
+///   crée pas un champ `Title` vide, elle l'enlève.
+///
+/// Un champ écrit **vide par un autre logiciel** se lit `''` (nos setters ne le
+/// suppriment pas tant qu'on n'y touche pas) : [password] peut donc renvoyer
+/// `''` sur un fichier tiers, jamais sur un champ posé par MagicPassword.
+///
+/// ## Wrapper jetable
+///
+/// Comme [Group] : chaque accès à une liste (`Group.entries`,
+/// `UnlockedVault.entries`…) alloue de nouveaux [Entry]. [==] et [hashCode]
+/// passent par l'objet [KdbxEntry] sous-jacent (donc par son uuid) — les
+/// comparaisons et les `Set`/`Map` fonctionnent, l'identité Dart (`identical`)
+/// n'est pas stable.
 class Entry {
   Entry(this._entry);
 

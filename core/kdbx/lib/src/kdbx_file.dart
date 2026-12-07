@@ -325,7 +325,11 @@ class KdbxFile {
 
   /// Merges the given file into this file.
   /// Both files must have the same origin (ie. same root group UUID).
-  /// FIXME: THiS iS NOT YET FINISHED, DO NOT USE.
+  ///
+  /// Deprecated: NOT FINISHED upstream — do not use. Kept only because the
+  /// fork's own test suite exercises it (`test/deleted_objects_test.dart`);
+  /// no MagicPassword code path calls it (sync is whole-blob, not merges).
+  @Deprecated('Upstream FIXME: not finished, do not use.')
   MergeContext merge(KdbxFile other) {
     if (other.body.rootGroup.uuid != body.rootGroup.uuid) {
       throw KdbxUnsupportedException(
