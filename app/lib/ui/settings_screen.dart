@@ -20,7 +20,7 @@ import 'groups_screen.dart';
 import 'import_screen.dart';
 import 'trash_screen.dart';
 import 'vault_history_screen.dart';
-import 'vault_error_text.dart';
+import 'failure_text.dart';
 import 'widgets/busy_button.dart';
 import 'widgets/confirm_dialog.dart';
 import 'widgets/dialog_error_text.dart';
@@ -403,7 +403,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         // message brut de l'exception.
                         final vaultError = vault.error;
                         err = vaultError != null
-                            ? vaultErrorText(l10n, vaultError)
+                            ? failureText(l10n, vaultError)
                             : e.toString();
                       }
                       if (ok) {

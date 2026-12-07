@@ -5,53 +5,8 @@ import 'package:magicpassword_core/magicpassword_core.dart';
 import '../sync/group_client.dart';
 import '../sync/sync_client.dart';
 import '../sync/sync_credentials.dart';
+import 'failure.dart';
 import 'vault_controller.dart' show EntryDraft;
-
-/// Nature d'un échec d'opération de groupe — l'UI la traduit (i18n) au lieu
-/// d'afficher un message serveur en anglais.
-enum GroupErrorKind {
-  /// Pas de session de sync : les groupes passent par le même serveur.
-  notConnected,
-
-  /// Code de partage illisible (faute de recopie, QR abîmé).
-  invalidCode,
-
-  /// Le compte n'est pas (encore) membre : le propriétaire doit l'ajouter.
-  notMember,
-
-  /// Aucune clé `K_g` locale pour ce groupe : il faut scanner le QR.
-  keyMissing,
-
-  /// `key_version` serveur supérieure à celle de la clé locale : un membre a
-  /// été révoqué, la clé a tourné — il faut re-scanner le nouveau QR.
-  keyStale,
-
-  /// Le groupe n'a pas encore de blob (création interrompue avant le 1er push).
-  noBlob,
-
-  /// Le groupe a été modifié ailleurs : la version serveur (plus récente) a
-  /// remplacé la version locale.
-  conflict,
-
-  /// La clé ne déchiffre pas le blob (mauvais code, ou blob d'un autre groupe).
-  wrongKey,
-
-  /// Serveur injoignable / timeout.
-  network,
-
-  /// Erreur serveur (4xx/5xx) ou action refusée (rôle insuffisant).
-  server,
-}
-
-/// Exception des opérations de groupe : un [kind] traduisible + un détail
-/// technique (`detail`, pour les logs).
-class GroupException implements Exception {
-  GroupException(this.kind, [this.detail = '']);
-  final GroupErrorKind kind;
-  final String detail;
-  @override
-  String toString() => 'GroupException(${kind.name})${detail.isEmpty ? '' : ': $detail'}';
-}
 
 /// Contrôleur des **groupes de partage** (plan « partage v2 »).
 ///
@@ -275,7 +230,7 @@ class GroupController extends ChangeNotifier {
     try {
       code = GroupKeyCode.decode(rawCode);
     } on FormatException catch (e) {
-      throw GroupException(GroupErrorKind.invalidCode, e.message);
+      throw Failure(FailureKind.groupInvalidCode, e.message);
     }
     final client = _requireClient();
     late int groupId;
@@ -289,7 +244,7 @@ class GroupController extends ChangeNotifier {
         rethrow;
       } on SyncException catch (e) {
         if (e.status == 403 || e.status == 404) {
-          throw GroupException(GroupErrorKind.notMember, e.message);
+          throw Failure(FailureKind.groupNotMember, e.message);
         }
         rethrow;
       }
@@ -337,7 +292,7 @@ class GroupController extends ChangeNotifier {
       final detail = await client.detail(groupId);
       final code = await _resolveCode(client, groupId, detail);
       final remote = await client.pullVaultMeta(groupId);
-      if (remote == null) throw GroupException(GroupErrorKind.noBlob);
+      if (remote == null) throw Failure(FailureKind.groupNoBlob);
       // Même groupe, même version serveur, coffre encore en mémoire : rien à
       // re-télécharger ni à re-déchiffrer.
       if (_vault != null &&
@@ -348,7 +303,7 @@ class GroupController extends ChangeNotifier {
         return;
       }
       final meta = await client.pullVault(groupId);
-      if (meta == null) throw GroupException(GroupErrorKind.noBlob);
+      if (meta == null) throw Failure(FailureKind.groupNoBlob);
       final vault = await _openBlob(meta.blob, code);
       _vault?.lock();
       _active = detail;
@@ -399,7 +354,7 @@ class GroupController extends ChangeNotifier {
   /// Enregistre le coffre du groupe et le pousse. « Pull d'abord, push
   /// ensuite » : si le serveur a une version plus récente, elle **remplace** la
   /// locale (dernier écrivain gagne, comme le coffre personnel) et
-  /// [GroupException] (`conflict`) signale que les modifications locales ont
+  /// [Failure] (`conflict`) signale que les modifications locales ont
   /// été écartées.
   Future<void> saveGroup() async {
     final client = _requireClient();
@@ -414,7 +369,7 @@ class GroupController extends ChangeNotifier {
           remoteMeta.timestamp > _base!.timestamp) {
         final remote = await client.pullVault(id);
         if (remote != null) await _adopt(remote);
-        throw GroupException(GroupErrorKind.conflict,
+        throw Failure(FailureKind.groupConflict,
             'server ts=${remoteMeta.timestamp} > base ts=${_base!.timestamp}');
       }
       final blob = await vault.save();
@@ -437,7 +392,7 @@ class GroupController extends ChangeNotifier {
       } on SyncConflictException catch (e) {
         final current = await client.pullVault(id);
         if (current != null) await _adopt(current);
-        throw GroupException(GroupErrorKind.conflict, e.message);
+        throw Failure(FailureKind.groupConflict, e.message);
       }
     });
   }
@@ -500,7 +455,7 @@ class GroupController extends ChangeNotifier {
     await _run(() async {
       final detail = await client.detail(groupId);
       final mine = detail.members.where((m) => m.email == email).toList();
-      if (mine.isEmpty) throw GroupException(GroupErrorKind.notMember);
+      if (mine.isEmpty) throw Failure(FailureKind.groupNotMember);
       await client.removeMember(groupId, mine.first.userId);
       await _store.delete(_storageKey(groupId));
       _sessionKeys.remove(groupId);
@@ -513,20 +468,20 @@ class GroupController extends ChangeNotifier {
   /// groupe avec cette clé, push, puis mémorisation du nouveau code.
   Future<GroupKeyCode> _rotate(int groupId, GroupClient client) async {
     final old = await storedCode(groupId);
-    if (old == null) throw GroupException(GroupErrorKind.keyMissing);
+    if (old == null) throw Failure(FailureKind.groupKeyMissing);
     final detail = await client.detail(groupId);
     // La rotation prend la version annoncée par le serveur : `key_version` a
     // déjà été incrémentée par la révocation.
     final fresh = GroupKeyCode.generate(groupId, keyVersion: detail.keyVersion);
     if (fresh.keyVersion < old.keyVersion) {
-      throw GroupException(GroupErrorKind.server,
+      throw Failure(FailureKind.groupServer,
           'server key_version ${fresh.keyVersion} < local ${old.keyVersion}');
     }
 
     var vault = _vault != null && _active?.id == groupId ? _vault! : null;
     if (vault == null) {
       final meta = await client.pullVault(groupId);
-      if (meta == null) throw GroupException(GroupErrorKind.noBlob);
+      if (meta == null) throw Failure(FailureKind.groupNoBlob);
       vault = await _openBlob(meta.blob, old);
     }
     // `changePassword` ré-encapsule le même contenu (aucune perte d'entrée).
@@ -549,7 +504,7 @@ class GroupController extends ChangeNotifier {
         checksum: result.checksum,
       );
     } on SyncConflictException catch (e) {
-      throw GroupException(GroupErrorKind.conflict, e.message);
+      throw Failure(FailureKind.groupConflict, e.message);
     }
     await _store.write(_storageKey(groupId), fresh.encode());
     _sessionKeys[groupId] = fresh;
@@ -576,7 +531,7 @@ class GroupController extends ChangeNotifier {
   ///
   /// Dans l'ordre : la clé locale (session, puis keystore) si elle est à jour,
   /// sinon le **sceau** déposé par un autre appareil du compte. Lève
-  /// [GroupException] (`keyMissing` / `keyStale`) quand aucune des deux
+  /// [Failure] (`keyMissing` / `keyStale`) quand aucune des deux
   /// sources ne convient : l'UI propose alors de scanner le QR.
   Future<GroupKeyCode> _resolveCode(
     GroupClient client,
@@ -593,8 +548,8 @@ class GroupController extends ChangeNotifier {
       _sessionKeys[groupId] = sealed;
       return sealed;
     }
-    if (local == null) throw GroupException(GroupErrorKind.keyMissing);
-    throw GroupException(GroupErrorKind.keyStale,
+    if (local == null) throw Failure(FailureKind.groupKeyMissing);
+    throw Failure(FailureKind.groupKeyStale,
         'server v${detail.keyVersion} > local v${local.keyVersion}');
   }
 
@@ -656,20 +611,20 @@ class GroupController extends ChangeNotifier {
     final existing = _client;
     if (existing != null) return existing;
     final created = _clientFactory();
-    if (created == null) throw GroupException(GroupErrorKind.notConnected);
+    if (created == null) throw Failure(FailureKind.groupNotConnected);
     return _client = created;
   }
 
   int _requireActiveId() {
     final id = _active?.id;
-    if (id == null) throw GroupException(GroupErrorKind.keyMissing, 'no active group');
+    if (id == null) throw Failure(FailureKind.groupKeyMissing, 'no active group');
     return id;
   }
 
   UnlockedVault _requireVault() {
     final vault = _vault;
     if (vault == null || _active == null) {
-      throw GroupException(GroupErrorKind.keyMissing, 'no group vault open');
+      throw Failure(FailureKind.groupKeyMissing, 'no group vault open');
     }
     return vault;
   }
@@ -678,42 +633,42 @@ class GroupController extends ChangeNotifier {
     try {
       return await VaultFile.open(blob, code.vaultPassword);
     } on WrongPasswordException catch (e) {
-      throw GroupException(GroupErrorKind.wrongKey, e.toString());
+      throw Failure(FailureKind.groupWrongKey, e.toString());
     } on CorruptVaultException catch (e) {
-      throw GroupException(GroupErrorKind.wrongKey, e.toString());
+      throw Failure(FailureKind.groupWrongKey, e.toString());
     }
   }
 
   /// Adopte l'état serveur [meta] (version plus récente) : rouvre le coffre.
   Future<void> _adopt(VaultMeta meta) async {
     final code = _key;
-    if (code == null) throw GroupException(GroupErrorKind.keyMissing);
+    if (code == null) throw Failure(FailureKind.groupKeyMissing);
     _vault?.lock();
     _vault = await _openBlob(meta.blob, code);
     _base = meta;
   }
 
   /// Exécute [action] en positionnant [isBusy], en traduisant les exceptions de
-  /// transport en [GroupException] et en notifiant une fois à la fin.
+  /// transport en [Failure] et en notifiant une fois à la fin.
   Future<void> _run(Future<void> Function() action) async {
     _busy = true;
     _notify();
     try {
       await action();
-    } on GroupException {
+    } on Failure {
       rethrow;
     } on SyncAuthException catch (e) {
       // Jeton refusé : la session a changé (déconnexion, autre compte). Le
       // client en cache est périmé ; le prochain appel en reconstruira un avec
       // le jeton courant.
       resetClient();
-      throw GroupException(GroupErrorKind.notConnected, e.message);
+      throw Failure(FailureKind.groupNotConnected, e.message);
     } on SyncConflictException catch (e) {
-      throw GroupException(GroupErrorKind.conflict, e.message);
+      throw Failure(FailureKind.groupConflict, e.message);
     } on SyncNetworkException catch (e) {
-      throw GroupException(GroupErrorKind.network, e.message);
+      throw Failure(FailureKind.groupNetwork, e.message);
     } on SyncException catch (e) {
-      throw GroupException(GroupErrorKind.server, e.message);
+      throw Failure(FailureKind.groupServer, e.message);
     } finally {
       _busy = false;
       _notify();

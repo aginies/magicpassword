@@ -3,13 +3,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/app_localizations.dart';
+import '../state/failure.dart';
 import '../lock/user_activity.dart';
 import 'mono_font.dart';
 import '../platform/camera.dart';
 import '../state/group_controller.dart';
 import '../sync/group_client.dart';
 import 'group_detail_screen.dart';
-import 'group_error_text.dart';
+import 'failure_text.dart';
 import 'widgets/confirm_dialog.dart';
 import 'widgets/group_code_dialog.dart';
 import 'widgets/qr_scanner_screen.dart';
@@ -37,7 +38,7 @@ class GroupsScreen extends StatefulWidget {
 
 class _GroupsScreenState extends State<GroupsScreen> {
   /// Dernier échec de transport (serveur injoignable, session expirée…).
-  GroupException? _error;
+  Failure? _error;
   bool _loading = true;
 
   @override
@@ -80,7 +81,7 @@ class _GroupsScreenState extends State<GroupsScreen> {
     });
     try {
       await groups.refresh();
-    } on GroupException catch (e) {
+    } on Failure catch (e) {
       if (mounted) setState(() => _error = e);
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -104,8 +105,8 @@ class _GroupsScreenState extends State<GroupsScreen> {
       // Le créateur est propriétaire de la clé : le QR s'affiche tout de
       // suite (c'est l'étape suivante — inviter), jamais une demande de scan.
       if (mounted) await _showCode(id, name);
-    } on GroupException catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(groupErrorText(l10n, e))));
+    } on Failure catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(failureText(l10n, e))));
     }
   }
 
@@ -123,8 +124,8 @@ class _GroupsScreenState extends State<GroupsScreen> {
       await groups.join(code);
       _redraw();
       messenger.showSnackBar(SnackBar(content: Text(l10n.groupJoined)));
-    } on GroupException catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(groupErrorText(l10n, e))));
+    } on Failure catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(failureText(l10n, e))));
     }
   }
 
@@ -160,8 +161,8 @@ class _GroupsScreenState extends State<GroupsScreen> {
     try {
       await groups.leave(group.id);
       _redraw();
-    } on GroupException catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(groupErrorText(l10n, e))));
+    } on Failure catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(failureText(l10n, e))));
     }
   }
 
@@ -225,7 +226,7 @@ class _GroupsScreenState extends State<GroupsScreen> {
                 color: Theme.of(context).colorScheme.outline,
               ),
               const SizedBox(height: 12),
-              Text(groupErrorText(l10n, error), textAlign: TextAlign.center),
+              Text(failureText(l10n, error), textAlign: TextAlign.center),
               const SizedBox(height: 12),
               OutlinedButton.icon(
                 icon: const Icon(Icons.refresh),

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:magicpassword/state/failure.dart';
 import 'package:magicpassword/state/group_controller.dart';
 import 'package:magicpassword/sync/group_client.dart';
 import 'package:magicpassword/sync/sync_client.dart';
@@ -54,8 +55,8 @@ void main() {
     connected = false;
     await expectLater(
       controller.refresh(),
-      throwsA(isA<GroupException>()
-          .having((GroupException e) => e.kind, 'kind', GroupErrorKind.notConnected)),
+      throwsA(isA<Failure>()
+          .having((Failure e) => e.kind, 'kind', FailureKind.groupNotConnected)),
     );
   });
 
@@ -83,8 +84,8 @@ void main() {
   test('join rejects an unreadable code', () async {
     await expectLater(
       controller.join('not a code'),
-      throwsA(isA<GroupException>()
-          .having((GroupException e) => e.kind, 'kind', GroupErrorKind.invalidCode)),
+      throwsA(isA<Failure>()
+          .having((Failure e) => e.kind, 'kind', FailureKind.groupInvalidCode)),
     );
   });
 
@@ -102,8 +103,8 @@ void main() {
     );
     await expectLater(
       other.join(code.encode()),
-      throwsA(isA<GroupException>()
-          .having((GroupException e) => e.kind, 'kind', GroupErrorKind.notMember)),
+      throwsA(isA<Failure>()
+          .having((Failure e) => e.kind, 'kind', FailureKind.groupNotMember)),
     );
     expect(store.values, isEmpty, reason: 'no key must be kept on refusal');
   });
@@ -197,8 +198,8 @@ void main() {
 
     await expectLater(
       controller.open(group.id),
-      throwsA(isA<GroupException>()
-          .having((GroupException e) => e.kind, 'kind', GroupErrorKind.keyMissing)),
+      throwsA(isA<Failure>()
+          .having((Failure e) => e.kind, 'kind', FailureKind.groupKeyMissing)),
     );
   });
 
@@ -241,8 +242,8 @@ void main() {
 
     await expectLater(
       controller.open(id),
-      throwsA(isA<GroupException>()
-          .having((GroupException e) => e.kind, 'kind', GroupErrorKind.keyStale)),
+      throwsA(isA<Failure>()
+          .having((Failure e) => e.kind, 'kind', FailureKind.groupKeyStale)),
     );
   });
 
@@ -262,8 +263,8 @@ void main() {
 
     await expectLater(
       controller.open(group.id),
-      throwsA(isA<GroupException>()
-          .having((GroupException e) => e.kind, 'kind', GroupErrorKind.wrongKey)),
+      throwsA(isA<Failure>()
+          .having((Failure e) => e.kind, 'kind', FailureKind.groupWrongKey)),
     );
   });
 
@@ -342,8 +343,8 @@ void main() {
 
     await expectLater(
       controller.saveGroup(),
-      throwsA(isA<GroupException>()
-          .having((GroupException e) => e.kind, 'kind', GroupErrorKind.conflict)),
+      throwsA(isA<Failure>()
+          .having((Failure e) => e.kind, 'kind', FailureKind.groupConflict)),
     );
     expect(controller.entries.map((e) => e.title),
         ['From another device', 'GitHub'],
@@ -391,8 +392,8 @@ void main() {
     server.unauthorized = true;
     await expectLater(
       controller.refresh(),
-      throwsA(isA<GroupException>()
-          .having((GroupException e) => e.kind, 'kind', GroupErrorKind.notConnected)),
+      throwsA(isA<Failure>()
+          .having((Failure e) => e.kind, 'kind', FailureKind.groupNotConnected)),
     );
     // Back online with a fresh client (the cached one was discarded).
     server.unauthorized = false;
@@ -495,9 +496,9 @@ void main() {
     await second.refresh();
     await expectLater(
       second.open(id),
-      throwsA(isA<GroupException>()
-          .having((GroupException e) => e.kind, 'kind',
-              GroupErrorKind.keyMissing)),
+      throwsA(isA<Failure>()
+          .having((Failure e) => e.kind, 'kind',
+              FailureKind.groupKeyMissing)),
     );
     expect(second.isGroupOpen, isFalse);
   });
@@ -511,9 +512,9 @@ void main() {
     await second.refresh();
     await expectLater(
       second.open(id),
-      throwsA(isA<GroupException>()
-          .having((GroupException e) => e.kind, 'kind',
-              GroupErrorKind.keyMissing)),
+      throwsA(isA<Failure>()
+          .having((Failure e) => e.kind, 'kind',
+              FailureKind.groupKeyMissing)),
     );
   });
 

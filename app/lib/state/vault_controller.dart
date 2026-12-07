@@ -5,7 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:magicpassword_core/magicpassword_core.dart';
 
 import '../storage/vault_storage.dart';
-import 'vault_error.dart';
+import 'failure.dart';
 
 /// Filtre de la liste du coffre.
 enum EntryFilter { all, favorites, weak, reused, breached }
@@ -40,7 +40,7 @@ class VaultController extends ChangeNotifier {
   final String _vaultPath;
 
   UnlockedVault? _vault;
-  VaultError? _error;
+  Failure? _error;
   bool _busy = false;
 
   /// Sauvegarde différée en cours (voir [scheduleSave]).
@@ -152,7 +152,7 @@ class VaultController extends ChangeNotifier {
 
   bool get isUnlocked => _vault != null && !_vault!.isLocked;
   bool get isBusy => _busy;
-  VaultError? get error => _error;
+  Failure? get error => _error;
 
   /// Clé du statut d'avancement (voir [_status]), pour l'écran de déblocage.
   String? get status => _status;
@@ -619,7 +619,7 @@ class VaultController extends ChangeNotifier {
       // `Object` et non `Exception` : un `Error` (une API absente de la
       // plateforme, un `RangeError`…) traversait ce `catch` — l'écran restait
       // sans message ni progression.
-      _error = VaultError(VaultErrorKind.createFailed, detail: '$e');
+      _error = Failure(FailureKind.vaultCreateFailed, '$e');
       notifyListeners();
       rethrow;
     } finally {
@@ -634,7 +634,7 @@ class VaultController extends ChangeNotifier {
     _setStatus('loading');
     try {
       if (!vaultStorage.exists(_vaultPath)) {
-        _error = const VaultError(VaultErrorKind.missing);
+        _error = Failure(FailureKind.vaultMissing);
         notifyListeners();
         return;
       }
@@ -647,15 +647,15 @@ class VaultController extends ChangeNotifier {
       _invalidateCaches();
       notifyListeners();
     } on WrongPasswordException {
-      _error = const VaultError(VaultErrorKind.wrongPassword);
+      _error = Failure(FailureKind.vaultWrongPassword);
       notifyListeners();
     } on CorruptVaultException catch (e) {
-      _error = VaultError(VaultErrorKind.corrupt, detail: e.message);
+      _error = Failure(FailureKind.vaultCorrupt, e.message);
       notifyListeners();
     } catch (e) {
       // `Object` : voir `create()` — un `Error` doit produire un message, pas
       // un déverrouillage silencieusement mort.
-      _error = VaultError(VaultErrorKind.openFailed, detail: '$e');
+      _error = Failure(FailureKind.vaultOpenFailed, '$e');
       notifyListeners();
     } finally {
       _setStatus(null);
@@ -696,7 +696,7 @@ class VaultController extends ChangeNotifier {
       _writeVault(vault)
           .then((bytes) => onSaved?.call(bytes))
           .catchError((Object e) {
-            _error = VaultError(VaultErrorKind.saveFailed, detail: '$e');
+            _error = Failure(FailureKind.vaultSaveFailed, '$e');
             notifyListeners();
           })
           .whenComplete(vault.lock),
@@ -722,7 +722,7 @@ class VaultController extends ChangeNotifier {
       await onSaved?.call(bytes);
       notifyListeners();
     } on Exception catch (e) {
-      _error = VaultError(VaultErrorKind.saveFailed, detail: '$e');
+      _error = Failure(FailureKind.vaultSaveFailed, '$e');
       notifyListeners();
     } finally {
       _setBusy(false);
@@ -774,7 +774,7 @@ class VaultController extends ChangeNotifier {
       // resterait chiffré avec l'ancien mot de passe.
       await save(force: true);
     } on Exception catch (e) {
-      _error = VaultError(VaultErrorKind.changePasswordFailed, detail: '$e');
+      _error = Failure(FailureKind.vaultChangePasswordFailed, '$e');
       notifyListeners();
       rethrow;
     } finally {

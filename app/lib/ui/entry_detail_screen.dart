@@ -6,10 +6,11 @@ import 'package:magicpassword_core/magicpassword_core.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/app_localizations.dart';
+import '../state/failure.dart';
 import '../state/group_controller.dart';
 import '../state/vault_controller.dart';
 import 'entry_edit_screen.dart';
-import 'group_error_text.dart';
+import 'failure_text.dart';
 import 'open_url.dart';
 import 'share_in_group.dart';
 import 'share_screen.dart';
@@ -107,19 +108,19 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
     setState(() {});
     try {
       await groups.saveGroup();
-    } on GroupException catch (e) {
+    } on Failure catch (e) {
       if (!mounted) return;
       // `conflict` : le coffre du groupe a été remplacé par la version du
       // serveur, donc l'entrée de cet écran n'appartient plus au coffre
       // courant — on retourne à la liste, qui affiche la version à jour.
-      if (e.kind == GroupErrorKind.conflict) {
+      if (e.kind == FailureKind.groupConflict) {
         messenger.showSnackBar(
           SnackBar(content: Text(l10n.groupConflictReloaded)),
         );
         Navigator.of(context).pop();
         return;
       }
-      messenger.showSnackBar(SnackBar(content: Text(groupErrorText(l10n, e))));
+      messenger.showSnackBar(SnackBar(content: Text(failureText(l10n, e))));
     }
   }
 
@@ -142,17 +143,17 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
       if (!mounted) return;
       messenger.showSnackBar(SnackBar(content: Text(l10n.groupUnshared)));
       Navigator.of(context).pop();
-    } on GroupException catch (e) {
+    } on Failure catch (e) {
       if (!mounted) return;
       // `conflict` : le retrait a été rejoué sur la version serveur.
-      if (e.kind == GroupErrorKind.conflict) {
+      if (e.kind == FailureKind.groupConflict) {
         messenger.showSnackBar(
           SnackBar(content: Text(l10n.groupConflictReloaded)),
         );
         Navigator.of(context).pop();
         return;
       }
-      messenger.showSnackBar(SnackBar(content: Text(groupErrorText(l10n, e))));
+      messenger.showSnackBar(SnackBar(content: Text(failureText(l10n, e))));
     }
   }
 

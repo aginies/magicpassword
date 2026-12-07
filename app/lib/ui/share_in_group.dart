@@ -3,10 +3,11 @@ import 'package:magicpassword_core/magicpassword_core.dart' show Entry;
 import 'package:provider/provider.dart';
 
 import '../l10n/app_localizations.dart';
+import '../state/failure.dart';
 import '../state/group_controller.dart';
 import '../state/vault_controller.dart';
 import '../sync/group_client.dart';
-import 'group_error_text.dart';
+import 'failure_text.dart';
 
 /// Préfixe du tag ajouté à l'entrée **personnelle** quand elle est copiée dans
 /// un groupe (`partagé:<nom>`). Sert de repère visuel dans la liste du coffre ;
@@ -28,8 +29,8 @@ Future<void> shareEntryInGroup(BuildContext context, Entry entry) async {
   // ouvert) : on la charge ici pour proposer les groupes du compte.
   try {
     if (groups.groups.isEmpty) await groups.refresh();
-  } on GroupException catch (e) {
-    messenger.showSnackBar(SnackBar(content: Text(groupErrorText(l10n, e))));
+  } on Failure catch (e) {
+    messenger.showSnackBar(SnackBar(content: Text(failureText(l10n, e))));
     return;
   }
   if (!context.mounted) return;
@@ -100,7 +101,7 @@ Future<void> shareEntryInGroup(BuildContext context, Entry entry) async {
     messenger.showSnackBar(
       SnackBar(content: Text(l10n.groupSharedIn(chosen.name))),
     );
-  } on GroupException catch (e) {
-    messenger.showSnackBar(SnackBar(content: Text(groupErrorText(l10n, e))));
+  } on Failure catch (e) {
+    messenger.showSnackBar(SnackBar(content: Text(failureText(l10n, e))));
   }
 }

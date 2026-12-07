@@ -3,11 +3,12 @@ import 'package:magicpassword_core/magicpassword_core.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/app_localizations.dart';
+import '../state/failure.dart';
 import '../lock/user_activity.dart';
 import '../state/group_controller.dart';
 import '../sync/group_client.dart';
 import 'entry_detail_screen.dart';
-import 'group_error_text.dart';
+import 'failure_text.dart';
 import 'widgets/confirm_dialog.dart';
 import 'widgets/empty_state.dart';
 import 'widgets/entry_tile.dart';
@@ -35,7 +36,7 @@ class GroupDetailScreen extends StatefulWidget {
 }
 
 class _GroupDetailScreenState extends State<GroupDetailScreen> {
-  GroupException? _error;
+  Failure? _error;
   bool _loading = true;
 
   /// Recherche en haut de la liste : le champ (contrôleur) et la requête
@@ -64,7 +65,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
     });
     try {
       await groups.open(widget.groupId);
-    } on GroupException catch (e) {
+    } on Failure catch (e) {
       if (mounted) setState(() => _error = e);
     } finally {
       if (mounted) setState(() => _loading = false);
@@ -153,8 +154,8 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
       await groups.addMember(email);
       if (sheet.mounted) Navigator.pop(sheet);
       messenger.showSnackBar(SnackBar(content: Text(l10n.groupMemberAdded)));
-    } on GroupException catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(groupErrorText(l10n, e))));
+    } on Failure catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(failureText(l10n, e))));
     }
   }
 
@@ -179,8 +180,8 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
         builder: (_) =>
             GroupCodeDialog(code: fresh, groupName: widget.groupName),
       );
-    } on GroupException catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(groupErrorText(l10n, e))));
+    } on Failure catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(failureText(l10n, e))));
     }
   }
 
@@ -191,8 +192,8 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
     entry.isFavorite = !entry.isFavorite;
     try {
       await groups.saveGroup();
-    } on GroupException catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(groupErrorText(l10n, e))));
+    } on Failure catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(failureText(l10n, e))));
     }
   }
 
@@ -213,8 +214,8 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
     try {
       await groups.deleteEntry(entry);
       messenger.showSnackBar(SnackBar(content: Text(l10n.groupUnshared)));
-    } on GroupException catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(groupErrorText(l10n, e))));
+    } on Failure catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(failureText(l10n, e))));
     }
   }
 
@@ -286,8 +287,8 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
     }
     if (error != null) {
       // Clé périmée / absente : le seul remède est de rescanner le QR.
-      final needsKey = error.kind == GroupErrorKind.keyStale ||
-          error.kind == GroupErrorKind.keyMissing;
+      final needsKey = error.kind == FailureKind.groupKeyStale ||
+          error.kind == FailureKind.groupKeyMissing;
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -300,7 +301,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
                 color: Theme.of(context).colorScheme.outline,
               ),
               const SizedBox(height: 12),
-              Text(groupErrorText(l10n, error), textAlign: TextAlign.center),
+              Text(failureText(l10n, error), textAlign: TextAlign.center),
               const SizedBox(height: 12),
               OutlinedButton.icon(
                 icon: const Icon(Icons.refresh),

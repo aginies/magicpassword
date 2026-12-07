@@ -11,7 +11,7 @@ import '../state/settings.dart';
 import '../state/vault_controller.dart';
 import '../sync/http_transport.dart';
 import '../sync/sync_service.dart';
-import 'vault_error_text.dart';
+import 'failure_text.dart';
 import 'widgets/busy_button.dart';
 import 'widgets/dialog_error_text.dart';
 import 'widgets/strength_meter.dart';
@@ -124,7 +124,7 @@ class _UnlockScreenState extends State<UnlockScreen> {
         final error = vault.error;
         setState(
           () => _error = error != null
-              ? vaultErrorText(AppLocalizations.of(context), error)
+              ? failureText(AppLocalizations.of(context), error)
               : e.toString(),
         );
       }
@@ -150,14 +150,14 @@ class _UnlockScreenState extends State<UnlockScreen> {
   /// Affiche (traduite) l'erreur retenue par le contrôleur.
   ///
   /// `unlock()` ne lève pas d'exception : il stocke la raison de l'échec
-  /// (`VaultError`) — sans ce report, un mot de passe erroné ne produisait
+  /// (`Failure`) — sans ce report, un mot de passe erroné ne produisait
   /// aucun message.
   void _showVaultError(VaultController vault) {
     if (vault.isUnlocked || !mounted) return;
     final error = vault.error;
     if (error == null) return;
     final l10n = AppLocalizations.of(context);
-    setState(() => _error = vaultErrorText(l10n, error));
+    setState(() => _error = failureText(l10n, error));
   }
 
   Future<void> _biometricUnlock() async {
@@ -588,7 +588,7 @@ class _ServerRecoverDialogState extends State<_ServerRecoverDialog> {
             _busy = false;
             // `unlock()` ne lève pas : il retient la raison de l'échec.
             final error = vault.error;
-            if (error != null) _error = vaultErrorText(l10n, error);
+            if (error != null) _error = failureText(l10n, error);
           });
         }
         return;

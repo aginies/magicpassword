@@ -532,7 +532,13 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Rejoindre'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Code illisible.'), findsOneWidget);
+    // Le détail technique (longueur du code) est ajouté entre parenthèses,
+    // comme `vaultErrorText` le fait pour les erreurs du coffre.
+    expect(
+      find.textContaining('Code illisible.'),
+      findsOneWidget,
+      reason: 'message traduit + détail technique entre parenthèses',
+    );
     expect(store.values, isEmpty, reason: 'aucune clé ne doit être gardée');
   });
 }
