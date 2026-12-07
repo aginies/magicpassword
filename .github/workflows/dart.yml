@@ -6,6 +6,8 @@ name: Dart CI
 # - `app` (l'application Flutter : analyze + test + build linux/android),
 # - `app-windows` (la même app compilée sur Windows, runner MSVC),
 # - `server` (le serveur de sync REST + SQLite : analyze + test),
+# - `server-windows` (le même serveur compilé sur Windows : analyze + test +
+#   binaire autonome, packagé sur tag),
 # - `extension` (l'extension navigateur TypeScript : typecheck + exports + test
 #   + build + packager Chrome/Firefox + lint).
 #
@@ -409,6 +411,132 @@ jobs:
           if-no-files-found: error
           path: ${{ runner.temp }}/magicpassword-sync-*-linux-x64.tar.gz
 
+  # Même serveur, compilé avec la chaîne native Windows : `dart compile exe`
+  # n'y croise pas les libc de Linux, donc le binaire serveur Windows doit être
+  # produit sur un runner Windows (comme `app-windows` pour l'application).
+  # Les tests y tournent aussi : le serveur manipule des fichiers SQLite et des
+  # sockets — une régression propre à Windows passerait sinon inaperçue.
+  server-windows:
+    name: server (Windows) — analyze + test + build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+
+      - name: Resolve dependencies (server)
+        working-directory: server
+        run: dart pub get
+
+      - name: Analyze server
+        working-directory: server
+        run: dart analyze lib test bin
+
+      - name: Test server
+        working-directory: server
+        run: dart test
+
+      # ── Artefacts de publication (tag uniquement) ────────────────────────
+      # Binaire `magicpassword-sync-server.exe` + `sqlite3.dll` + aide-mémoire,
+      # dans une archive zip (pas de tar.gz : la cible Windows dé zippe
+      # nativement).
+      #
+      # `package:sqlite3` charge la bibliothèque native par nom
+      # (`DynamicLibrary.open('sqlite3.dll')`, voir load_library.dart) : sans
+      # le DLL **à côté de l'exécutable**, le serveur plante au démarrage sur
+      # une machine Windows vierge. Le zip l'embarque donc.
+      #
+      # Le smoke test `--version` (qui ouvre la base : le DLL est chargé là)
+      # prouve que le binaire et sa bibliothèque démarrent sur Windows avant
+      # d'être publiés.
+      - name: Build server exe (tag)
+        if: startsWith(github.ref, 'refs/tags/')
+        working-directory: server
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # SQLite officiel (zip DLL win-x64) : version épinglée, avec repli sur
+          # la dernière listée sur sqlite.org/download.html si l'URL épinglée
+          # disparaît un jour.
+          $zipUrl = 'https://sqlite.org/2025/sqlite-dll-win-x64-3500400.zip'
+          try {
+            Invoke-WebRequest -Uri $zipUrl -OutFile "$env:RUNNER_TEMP\sqlite3.zip"
+          } catch {
+            $page = (Invoke-WebRequest -Uri 'https://sqlite.org/download.html').Content
+            $name = [regex]::Match($page, 'sqlite-dll-win-x64-\d+\.zip').Value
+            if (-not $name) { throw 'sqlite-dll-win-x64 introuvable sur sqlite.org' }
+            Invoke-WebRequest -Uri "https://sqlite.org/2025/$name" -OutFile "$env:RUNNER_TEMP\sqlite3.zip"
+          }
+          Expand-Archive "$env:RUNNER_TEMP\sqlite3.zip" -DestinationPath "$env:RUNNER_TEMP\sqlite3" -Force
+          Copy-Item "$env:RUNNER_TEMP\sqlite3\sqlite3.dll" "$env:RUNNER_TEMP\sqlite3.dll"
+
+          dart compile exe bin/server.dart -o "${env:RUNNER_TEMP}\magicpassword-sync-server.exe"
+          # Smoke test : `--version` n'ouvre pas la base ; on force le chargement
+          # du DLL en démarrant réellement le serveur une seconde sur un port
+          # libre, puis on le tue.
+          $env:PATH = "$env:RUNNER_TEMP;$env:PATH"
+          $proc = Start-Process -FilePath "${env:RUNNER_TEMP}\magicpassword-sync-server.exe" `
+            -ArgumentList '--port', '18888', '--db', "$env:RUNNER_TEMP\smoke.db", '--stale-days', '0' `
+            -PassThru -NoNewWindow
+          Start-Sleep -Seconds 3
+          if ($proc.HasExited) {
+            throw "Le serveur Windows a quitté au démarrage (code $($proc.ExitCode)) — sqlite3.dll manquant ou incompatibilité."
+          }
+          try {
+            $r = Invoke-WebRequest -Uri 'http://127.0.0.1:18888/api/vault' -UseBasicParsing -SkipHttpErrorCheck
+            if ($r.StatusCode -ne 401) { throw "réponse inattendue : HTTP $($r.StatusCode)" }
+          } finally {
+            Stop-Process -Id $proc.Id -Force
+          }
+
+      - name: Package server windows (tag)
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "magicpassword-sync-$env:GITHUB_REF_NAME"
+          New-Item -ItemType Directory -Path $dir | Out-Null
+          Copy-Item "${env:RUNNER_TEMP}\magicpassword-sync-server.exe" $dir
+          Copy-Item "${env:RUNNER_TEMP}\sqlite3.dll" $dir
+          @'
+          MagicPassword — serveur de synchronisation (Windows)
+
+          Lancer :      magicpassword-sync-server.exe --help
+          Port :        --port N (ou variable d'environnement PORT, défaut 8888)
+          Base SQLite : --db C:\chemin\vers\serveur.db (ou DB_PATH)
+
+          Contenu :     magicpassword-sync-server.exe + sqlite3.dll (bibliothèque
+                        native SQLite, à garder dans le même répertoire que
+                        l'exécutable).
+
+          Note Windows : extraire l'archive puis lancer l'exécutable.
+          En cas d'erreur de DLL, installer le redistribuable
+          Visual C++ : https://aka.ms/vs/17/release/vc_redist.x64.exe
+
+          La sqlite3.dll embarquée provient du zip officiel SQLite :
+          https://sqlite.org/2025/sqlite-dll-win-x64-3500400.zip
+
+          En production, placer derrière un reverse proxy TLS (Caddy, IIS,
+          nginx…) : le serveur n'écoute que du HTTP en clair.
+
+          Pour en faire un service Windows, envelopper l'exécutable avec
+          NSSM ou WinSW (le serveur est un simple processus console).
+
+          Voir INSTALL.md à la racine du dépôt pour la documentation complète.
+          '@ | Set-Content -Path (Join-Path $dir "README-windows.txt") -Encoding utf8
+          $zip = "${env:RUNNER_TEMP}\magicpassword-sync-$env:GITHUB_REF_NAME-windows-x64.zip"
+          Compress-Archive -Path $dir -DestinationPath $zip -Force
+          Get-Item $zip | Format-List Name, Length
+
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          name: server-release-windows
+          if-no-files-found: error
+          path: ${{ runner.temp }}/magicpassword-sync-*-windows-x64.zip
+
   extension:
     name: extension — typecheck + test + build + package (Chrome + Firefox)
     runs-on: ubuntu-latest
@@ -491,7 +619,7 @@ jobs:
   # sur un tag.
   release:
     name: release — Release GitHub (tag vX.Y.Z)
-    needs: [docs, core, kdbx-fork, app, app-windows, server, extension]
+    needs: [docs, core, kdbx-fork, app, app-windows, server, server-windows, extension]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     timeout-minutes: 10

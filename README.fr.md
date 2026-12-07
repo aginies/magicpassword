@@ -377,7 +377,8 @@ La release porte `magicpassword-v0.8.2-linux-x64.tar.gz`,
 `magicpassword-v0.8.2-windows-x64.zip`
 (décompresser, lancer `magicpassword.exe`), `magicpassword-v0.8.2.apk`,
 `magicpassword-sync-v0.8.2-linux-x64.tar.gz` (binaire serveur autonome + unité
-systemd durcie), `magicpassword-v0.8.2-chrome.zip`,
+systemd durcie), `magicpassword-sync-v0.8.2-windows-x64.zip` (exe serveur +
+`sqlite3.dll`), `magicpassword-v0.8.2-chrome.zip`,
 `magicpassword-v0.8.2-firefox.xpi`, `magicpassword-v0.8.2-extension-source.tar.gz`
 (les sources de l'extension, pour la revue des stores — le paquet livré est
 minifié) et `SHA256SUMS` (vérification : `sha256sum -c SHA256SUMS`). Un tag contenant un `-` (`v0.9.0-rc1`) est publié en

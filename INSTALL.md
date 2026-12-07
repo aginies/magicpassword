@@ -82,6 +82,28 @@ STALE_DAYS=0
 Back up that directory (stop the service first, or use SQLite's `.backup`) — it
 holds every account and every encrypted vault.
 
+### On Windows
+
+A Windows build ships with every GitHub Release:
+`magicpassword-sync-<tag>-windows-x64.zip`. Unzip it anywhere and run
+`magicpassword-sync-server.exe` — keep `sqlite3.dll` (bundled in the same zip)
+next to the executable: `package:sqlite3` loads it by name at startup. Options
+are the same as on Linux (`--port`, `--db`, `--stale-days`, `--help`).
+
+To run it as a service, wrap the console executable with [NSSM] or WinSW. To
+build it yourself on a Windows machine: `dart compile exe bin/server.dart -o
+magicpassword-sync-server.exe` in `server/` (the CI job `server-windows`,
+`.github/workflows/dart.yml`, is the reference — it also smoke-tests the
+binary).
+
+> **Windows**: extract the zip and run the executable. If you see a DLL error,
+> install the [Visual C++ Redistributable]. The bundled `sqlite3.dll` comes
+> from the official SQLite zip:
+> <https://sqlite.org/2025/sqlite-dll-win-x64-3500400.zip>.
+
+[Visual C++ Redistributable]: https://aka.ms/vs/17/release/vc_redist.x64.exe
+[NSSM]: https://nssm.cc/
+
 In the app (*Settings → sync account*), enter the server URL
 (`http://<host>:8888`, or the HTTPS URL behind the proxy), then register.
 

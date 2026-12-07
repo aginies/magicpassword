@@ -84,6 +84,29 @@ STALE_DAYS=0
 Sauvegarder ce répertoire (service arrêté, ou via `.backup` de SQLite) : il
 contient tous les comptes et tous les coffres chiffrés.
 
+### Sous Windows
+
+Une build Windows est publiée à chaque Release GitHub :
+`magicpassword-sync-<tag>-windows-x64.zip`. La décompresser où l'on veut et
+lancer `magicpassword-sync-server.exe` — garder `sqlite3.dll` (embarqué dans le
+même zip) à côté de l'exécutable : `package:sqlite3` le charge par nom au
+démarrage. Les options sont les mêmes que sur Linux (`--port`, `--db`,
+`--stale-days`, `--help`).
+
+Pour en faire un service, envelopper l'exécutable console avec [NSSM] ou WinSW.
+Pour la construire soi-même sur une machine Windows :
+`dart compile exe bin/server.dart -o magicpassword-sync-server.exe` dans
+`server/` (le job CI `server-windows`, `.github/workflows/dart.yml`, est la
+référence — il fume aussi le binaire).
+
+> **Windows** : décompresser le zip puis lancer l'exécutable. En cas d'erreur
+> de DLL, installer le [Visual C++ Redistributable]. La `sqlite3.dll` embarquée
+> provient du zip officiel SQLite :
+> <https://sqlite.org/2025/sqlite-dll-win-x64-3500400.zip>.
+
+[Visual C++ Redistributable] : https://aka.ms/vs/17/release/vc_redist.x64.exe
+[NSSM] : https://nssm.cc/
+
 Dans l'app (*Réglages → compte de sync*), saisir l'URL du serveur
 (`http://<hôte>:8888`, ou l'URL HTTPS derrière le proxy), puis s'enregistrer.
 
