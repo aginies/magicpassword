@@ -287,6 +287,15 @@ stocké).
    pour le déchiffrer, et un jeton refusé (401) redemande toujours le mot de
    passe serveur.
 
+> **Note (permission du navigateur)** : le mode en ligne a besoin de la
+> permission « Accéder à vos données sur tous les sites » (permissions hôte).
+> L'extension la demande, mais sur **Firefox** elle est *optionnelle* à
+> l'installation : si elle est refusée puis retirée (gestionnaire de compléments
+> → MagicPassword → Permissions), le navigateur bloque silencieusement la
+> requête vers le serveur. L'extension détecte ce cas et affiche un message
+> « autorisation requise » explicite plutôt que « serveur injoignable » —
+> réactivez la permission pour vous reconnecter.
+
 #### Dans les deux modes
 
 - **Remplissage automatique au chargement** (case dans le popup) remplit le

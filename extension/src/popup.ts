@@ -560,6 +560,11 @@ function mapSyncError(code?: string): string {
       return t('errorServerAuth', 'Identifiants serveur incorrects.');
     case 'network':
       return t('errorServerUnreachable', 'Serveur injoignable.');
+    case 'permission':
+      return t(
+        'errorServerPermission',
+        'Autorisation requise : activez « Accéder à vos données sur tous les sites » pour l’extension.',
+      );
     case 'sync':
       return t('errorSync', 'Erreur de synchronisation.');
     case 'corrupt vault':

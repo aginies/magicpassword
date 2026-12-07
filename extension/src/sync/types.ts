@@ -46,3 +46,17 @@ export class SyncNetworkError extends SyncError {
     this.name = 'SyncNetworkError';
   }
 }
+
+/**
+ * Permission hôte manquante : l'utilisateur a refusé ou retiré l'autorisation
+ * « Accéder à vos données sur tous les sites ». Sans elle, le `fetch` du
+ * background est bloqué par le navigateur — ce qui ressemble à un serveur
+ * injoignable alors que le serveur, lui, répond. Erreur dédiée pour que
+ * l'UI affiche le vrai problème.
+ */
+export class SyncPermissionError extends SyncError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SyncPermissionError';
+  }
+}

@@ -141,6 +141,9 @@
   "errorServerUnreachable": {
     "message": "Serveur injoignable."
   },
+  "errorServerPermission": {
+    "message": "Autorisation requise : dans le gestionnaire de compléments, activez « Accéder à vos données sur tous les sites » pour MagicPassword."
+  },
   "errorSync": {
     "message": "Erreur de synchronisation."
   },

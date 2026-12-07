@@ -38,7 +38,12 @@ import type {
   VaultSource,
 } from './messages.js';
 import { SyncClient } from './sync/sync_client.js';
-import { SyncAuthError, SyncNetworkError, SyncError } from './sync/types.js';
+import {
+  SyncAuthError,
+  SyncNetworkError,
+  SyncPermissionError,
+  SyncError,
+} from './sync/types.js';
 import { matchesUrl } from './url_match.js';
 import browser from './browser.js';
 import type { Runtime } from 'webextension-polyfill';
@@ -359,6 +364,41 @@ interface CachedBlob {
 }
 
 /**
+ * Vérifie que l'extension détient la permission hôte sur le serveur avant
+ * toute requête réseau.
+ *
+ * Sans cette permission (l'utilisateur l'a refusée ou retirée — Firefox la
+ * propose en option à l'installation), le `fetch` est bloqué par le
+ * navigateur avec une erreur générique qui ressemblerait à un « serveur
+ * injoignable » alors que le serveur, lui, répond. On vérifie donc d'abord,
+ * on propose un `permissions.request` (une invite propre), et sinon on lève
+ * une [SyncPermissionError] explicite.
+ */
+async function ensureHostPermission(serverUrl: string): Promise<void> {
+  let origin: string;
+  try {
+    origin = new URL(serverUrl).origin;
+  } catch {
+    return; // URL invalide : [SyncClient] la refusera avec le bon message.
+  }
+  if (origin === 'null') return; // opaque — rien à vérifier.
+  const permission = { origins: [`${origin}/*`] };
+  if (await browser.permissions.contains(permission)) return;
+  // Demande explicite : l'invite native du navigateur (gesture requis dans
+  // certains contextes ; en cas d'échec, contains() restera faux ci-dessous).
+  try {
+    if (await browser.permissions.request(permission)) return;
+  } catch {
+    // request() peut rejeter (pas de gesture utilisateur, politique du
+    // navigateur) : on tombe dans le message d'aide ci-dessous.
+  }
+  throw new SyncPermissionError(
+    'permission requise : autoriser « Accéder à vos données sur tous les sites » '
+      + `pour joindre ${origin}`,
+  );
+}
+
+/**
  * Déverrouillage en ligne : connexion (si [serverPassword]) + pull +
  * déchiffrement, puis mise en cache du coffre (même `StoredVault` que le mode
  * local). Lecture seule : aucun push.
@@ -370,7 +410,8 @@ interface CachedBlob {
  *   session). Un jeton invalide (401/403) ne déclenche jamais le repli.
  *
  * Lève [WrongPasswordError] (mot de passe maître), [KdbxError] (blob corrompu),
- * [SyncAuthError] (connexion serveur), [SyncNetworkError] (serveur injoignable).
+ * [SyncAuthError] (connexion serveur), [SyncNetworkError] (serveur injoignable),
+ * [SyncPermissionError] (permission hôte retirée — voir [ensureHostPermission]).
  */
 async function syncUnlock(
   serverPassword: string | undefined,
@@ -380,6 +421,7 @@ async function syncUnlock(
   if (!settings.serverUrl || !settings.email) {
     throw new SyncError('serveur non configuré');
   }
+  await ensureHostPermission(settings.serverUrl);
 
   const client = new SyncClient(settings.serverUrl);
 
@@ -922,6 +964,7 @@ browser.runtime.onMessage.addListener(
         else if (e instanceof KdbxError) error = 'corrupt vault';
         else if (e instanceof CorruptVaultError || e instanceof UnsupportedVaultError)
           error = 'corrupt vault';
+        else if (e instanceof SyncPermissionError) error = 'permission';
         else if (e instanceof SyncAuthError) error = 'auth';
         else if (e instanceof SyncNetworkError) error = 'network';
         else if (e instanceof SyncError) error = 'sync';

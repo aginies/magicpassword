@@ -139,6 +139,9 @@
   "errorServerUnreachable": {
     "message": "Server nicht erreichbar."
   },
+  "errorServerPermission": {
+    "message": "Berechtigung erforderlich: Aktivieren Sie im Add-on-Manager „Zugriff auf Ihre Daten auf allen Websites“ für MagicPassword."
+  },
   "errorSync": {
     "message": "Synchronisationsfehler."
   },
