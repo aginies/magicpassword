@@ -271,13 +271,14 @@ again (the master password is never stored).
    the master password is still required to decrypt it, and a rejected token
    (401) always asks for the server password again.
 
-> **Note (browser permission):** online mode needs the permission
-> *“Access your data for all websites”* (host permissions). The extension asks
-> for it, but on **Firefox** it is *optional* at install: if it is declined or
-> later revoked (Add-ons manager → MagicPassword → Permissions), the browser
-> silently blocks the request to the server. The extension detects this and
-> shows an explicit “permission required” message instead of “server
-> unreachable” — re-enable the permission to reconnect.
+> **Note (browser permission):** online mode needs the browser to allow the
+> extension to reach your server. The permission is requested **per server**:
+> when you save the server address in ⚙️ Settings, the browser shows a prompt —
+> accept it. Without it, the browser silently blocks the request (the server
+> sends no CORS headers); the extension detects this and shows an explicit
+> “permission required” message instead of “server unreachable”. If you
+> declined it, re-save the address (or grant it in the add-ons manager →
+> MagicPassword → Permissions) and reconnect.
 
 #### Both modes
 
