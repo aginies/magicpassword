@@ -10,6 +10,24 @@ import 'package:sqlite3/sqlite3.dart' as sqlite;
 /// Le serveur ne stocke que du chiffré (E2E) : le blob `vaults.blob` est le
 /// coffre déjà encapsulé PQC côté client. Aucune donnée en clair (ni mot de
 /// passe maître, ni clé de déchiffrement, ni contenu).
+/// Table de stockage d'un coffre chiffré et sa colonne de clé.
+///
+/// **Liste blanche interne** : table et colonne sont interpolées dans le SQL
+/// des helpers de stockage partagés (voir `Db._vaultMeta` et cousins), d'où
+/// une énumération plutôt qu'une chaîne libre — jamais une valeur venue du
+/// client.
+enum _VaultStore {
+  /// Coffre personnel : une ligne par utilisateur.
+  personal('vaults', 'user_id'),
+
+  /// Coffre d'un groupe de partage : une ligne par groupe.
+  group('group_vaults', 'group_id');
+
+  const _VaultStore(this.table, this.keyColumn);
+  final String table;
+  final String keyColumn;
+}
+
 class Db {
   Db._(this._db, this.historyBytesQuota);
 
@@ -45,8 +63,49 @@ class Db {
     return d;
   }
 
+  /// Version du schéma décrivante l'état **courant** de la base.
+  ///
+  /// Toute migration ajoutée doit incrémenter cette constante.
+  static const int schemaVersion = 5;
+
+  /// Version de schéma stockée dans la base (`PRAGMA user_version`).
+  int _userVersion() {
+    final rs = _db.select('PRAGMA user_version');
+    return (rs.first.values.first as int?) ?? 0;
+  }
+
+  void _setUserVersion(int version) =>
+      _db.execute('PRAGMA user_version = $version');
+
+  /// Applique les migrations **ordonnées** dont la version dépasse la version
+  /// stockée dans la base, puis stampede chaque étape atteinte.
+  ///
+  /// Les bases créées avant ce système portent `user_version = 0` : toutes les
+  /// étapes s'appliquent alors, chacune étant idempotente (`IF NOT EXISTS`,
+  /// garde de colonne) — même résultat qu'aujourd'hui, mais dans un ordre
+  /// explicite et versionné. Une étape qui lève laisse la version inchangée :
+  /// elle sera rejouée au prochain démarrage.
+  ///
+  /// Pour ajouter un changement de schéma : ajouter une entrée à la fin de la
+  /// liste et incrémenter [schemaVersion].
   void _migrate() {
-    _db.execute('''
+    final migrations = <(int version, void Function() apply)>[
+      (1, _createUsersTable),
+      (2, _addUserLastAccessAt),
+      (3, _hashSessionTokens),
+      (4, _ensureSessionsTable),
+      (5, _createVaultAndGroupTables),
+    ];
+    var version = _userVersion();
+    for (final (stepVersion, apply) in migrations) {
+      if (stepVersion <= version) continue;
+      apply();
+      _setUserVersion(stepVersion);
+      version = stepVersion;
+    }
+  }
+
+  void _createUsersTable() => _db.execute('''
       CREATE TABLE IF NOT EXISTS users (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         email TEXT NOT NULL UNIQUE,
@@ -55,44 +114,53 @@ class Db {
         created_at INTEGER NOT NULL
       );
     ''');
-    // Ajoute `last_access_at` si absent (migration des bases existantes), et
-    // rétro-remplit avec `created_at` (sinon les comptes existants seraient
-    // purgés au premier démarrage).
-    final cols = _db
-        .select('PRAGMA table_info(users)')
-        .map((r) => r['name'] as String)
-        .toSet();
-    if (!cols.contains('last_access_at')) {
-      _db.execute(
-          'ALTER TABLE users ADD COLUMN last_access_at INTEGER NOT NULL DEFAULT 0');
-      _db.execute(
-          'UPDATE users SET last_access_at = created_at WHERE last_access_at = 0');
-    }
-    // --- sessions ---------------------------------------------------------
-    // Seule l'empreinte SHA-256 du jeton est stockée (colonnes `token_hash`) :
-    // une fuite de la base (sauvegarde, dump de maintenance, disque volé) ne
-    // fournit donc aucune session utilisable. Un simple SHA-256 suffit : le
-    // jeton est un aléa de 256 bits (aucune entropie à deviner), contrairement à
-    // un mot de passe.
-    final sessionCols = _db
-        .select('PRAGMA table_info(sessions)')
-        .map((r) => r['name'] as String)
-        .toSet();
-    if (sessionCols.contains('token')) {
+
+  /// Ajoute `last_access_at` si absent (migration des bases existantes), et
+  /// rétro-remplit avec `created_at` (sinon les comptes existants seraient
+  /// purgés au premier démarrage).
+  void _addUserLastAccessAt() {
+    final cols = _columnNames('users');
+    if (cols.contains('last_access_at')) return;
+    _db.execute(
+        'ALTER TABLE users ADD COLUMN last_access_at INTEGER NOT NULL DEFAULT 0');
+    _db.execute(
+        'UPDATE users SET last_access_at = created_at WHERE last_access_at = 0');
+  }
+
+  // --- sessions ---------------------------------------------------------
+  // Seule l'empreinte SHA-256 du jeton est stockée (colonnes `token_hash`) :
+  // une fuite de la base (sauvegarde, dump de maintenance, disque volé) ne
+  // fournit donc aucune session utilisable. Un simple SHA-256 suffit : le
+  // jeton est un aléa de 256 bits (aucune entropie à deviner), contrairement à
+  // un mot de passe.
+
+  /// Convertit une table `sessions` historique (colonne `token`, jeton en
+  /// clair) vers le schéma `token_hash`, si besoin.
+  void _hashSessionTokens() {
+    if (_columnNames('sessions').contains('token')) {
       _migratePlaintextSessions();
     }
+  }
+
+  /// Crée la table `sessions` au schéma courant si elle n'existe pas, et
+  /// ajoute `label` si absent (nom d'appareil fourni par le client, affiché
+  /// par « Vos appareils »).
+  void _ensureSessionsTable() {
     _createSessionsTable();
-    // Ajoute `label` si absent (migration des bases existantes) : nom donné
-    // par le client à l'appareil (« Android », « Linux »…), affiché par la
-    // gestion des sessions (« Vos appareils »).
-    final sessionCols2 = _db
-        .select('PRAGMA table_info(sessions)')
-        .map((r) => r['name'] as String)
-        .toSet();
-    if (!sessionCols2.contains('label')) {
+    if (!_columnNames('sessions').contains('label')) {
       _db.execute(
           "ALTER TABLE sessions ADD COLUMN label TEXT NOT NULL DEFAULT ''");
     }
+  }
+
+  /// Noms des colonnes d'une table (garde des migrations).
+  Set<String> _columnNames(String table) => _db
+      .select('PRAGMA table_info($table)')
+      .map((r) => r['name'] as String)
+      .toSet();
+
+  /// Coffres (personnel, groupes) et tables de support.
+  void _createVaultAndGroupTables() {
     _db.execute('''
       CREATE TABLE IF NOT EXISTS vaults (
         user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -375,11 +443,18 @@ class Db {
 
   /// Supprime les utilisateurs dont `last_access_at` est antérieur à
   /// [thresholdMs] (comptes orphelins / inactifs). Renvoie le nombre supprimé.
+  /// Supprime les lignes dont [column] est antérieur à [thresholdMs], et
+  /// renvoie le nombre supprimé. [table] et [column] viennent de litteraux
+  /// internes (jamais d'une requête cliente).
+  int _purgeOlderThan(String table, String column, int thresholdMs) {
+    _db.execute('DELETE FROM $table WHERE $column < ?', [thresholdMs]);
+    return _changed();
+  }
+
   int purgeStaleUsers(int thresholdMs) {
     late int purged;
     _tx(() {
-      _db.execute('DELETE FROM users WHERE last_access_at < ?', [thresholdMs]);
-      purged = _changed();
+      purged = _purgeOlderThan('users', 'last_access_at', thresholdMs);
       // Les appartenances sont parties en cascade : les groupes devenus vides
       // suivent (sinon leur blob resterait orphelin, sans aucun ayant droit).
       purgeEmptyGroups();
@@ -522,18 +597,23 @@ class Db {
 
   // --- vaults ------------------------------------------------------------
 
-  /// État du coffre stocké **sans le blob** (`null` s'il n'y en a pas).
-  ///
-  /// Sert à `GET /api/vault/meta` : le client compare [timestamp] au sien et
-  /// ne télécharge l'enveloppe que si le serveur est plus récent. `size` est la
-  /// taille réelle du blob, sans le lire en mémoire (`length()` côté SQLite).
-  ({int version, int timestamp, String checksum, int size})? vaultMeta(
-    int userId,
-  ) {
+  // --- coffres : stockage partagé ------------------------------------------
+  //
+  // Le coffre personnel (`vaults`, clé `user_id`) et le coffre d'un groupe
+  // (`group_vaults`, clé `group_id`) ont **les mêmes colonnes et les mêmes
+  // invariants** : même SELECT de méta, même lecture, même upsert
+  // « last write wins » horodaté par le serveur. Le code vit donc une fois,
+  // paramétré par [_VaultStore] — une **liste blanche interne** : nom de table
+  // et colonne de clé sont interpolés dans le SQL, d'où l'enum (jamais une
+  // valeur venue du client).
+
+  /// État d'un coffre stocké **sans le blob** (`null` s'il n'y en a pas).
+  ({int version, int timestamp, String checksum, int size})? _vaultMeta(
+      _VaultStore store, int key) {
     final rs = _db.select(
       'SELECT version, timestamp, checksum, length(blob) AS size '
-      'FROM vaults WHERE user_id = ?',
-      [userId],
+      'FROM ${store.table} WHERE ${store.keyColumn} = ?',
+      [key],
     );
     if (rs.isEmpty) return null;
     final row = rs.first;
@@ -545,17 +625,48 @@ class Db {
     );
   }
 
-  /// Renvoie le coffre stocké `(blob, version, timestamp, checksum)` ou `null`.
-  (Uint8List, int, int, String)? getVault(int userId) {
+  /// Upsert « last write wins » horodaté par le serveur : le timestamp est
+  /// monotone (`max(now, stocké + 1)`) même si l'horloge du serveur recule.
+  void _upsertVault(_VaultStore store, int key, Uint8List blob, int version,
+      String checksum, int nowMs) {
+    _db.execute('''
+      INSERT INTO ${store.table} (${store.keyColumn}, blob, version, timestamp, checksum, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+      ON CONFLICT(${store.keyColumn}) DO UPDATE SET
+        blob = excluded.blob,
+        version = excluded.version,
+        timestamp = MAX(excluded.timestamp, ${store.table}.timestamp + 1),
+        checksum = excluded.checksum,
+        updated_at = excluded.updated_at
+    ''', [key, blob, version, nowMs, checksum, nowMs]);
+  }
+
+  /// État du coffre stocké **sans le blob** (`null` s'il n'y en a pas).
+  ///
+  /// Sert à `GET /api/vault/meta` : le client compare [timestamp] au sien et
+  /// ne télécharge l'enveloppe que si le serveur est plus récent. `size` est la
+  /// taille réelle du blob, sans le lire en mémoire (`length()` côté SQLite).
+  ({int version, int timestamp, String checksum, int size})? vaultMeta(
+    int userId,
+  ) =>
+      _vaultMeta(_VaultStore.personal, userId);
+
+  /// Renvoie le blob d'un coffre `(blob, version, timestamp, checksum)` ou `null`.
+  (Uint8List, int, int, String)? _getVaultBlob(_VaultStore store, int key) {
     final rs = _db.select(
-      'SELECT blob, version, timestamp, checksum FROM vaults WHERE user_id = ?',
-      [userId],
+      'SELECT blob, version, timestamp, checksum FROM ${store.table} '
+      'WHERE ${store.keyColumn} = ?',
+      [key],
     );
     if (rs.isEmpty) return null;
     final row = rs.first;
     return (row['blob'] as Uint8List, row['version'] as int, row['timestamp'] as int,
         row['checksum'] as String);
   }
+
+  /// Renvoie le coffre stocké `(blob, version, timestamp, checksum)` ou `null`.
+  (Uint8List, int, int, String)? getVault(int userId) =>
+      _getVaultBlob(_VaultStore.personal, userId);
 
   /// Stocke le coffre et renvoie le timestamp **assigné par le serveur**.
   ///
@@ -570,16 +681,7 @@ class Db {
   /// dernier push reçu gagne (« last write wins », ordonné par le serveur).
   int putVault(int userId, Uint8List blob, int version, String checksum, int nowMs) {
     _tx(() {
-      _db.execute('''
-        INSERT INTO vaults (user_id, blob, version, timestamp, checksum, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?)
-        ON CONFLICT(user_id) DO UPDATE SET
-          blob = excluded.blob,
-          version = excluded.version,
-          timestamp = MAX(excluded.timestamp, vaults.timestamp + 1),
-          checksum = excluded.checksum,
-          updated_at = excluded.updated_at
-      ''', [userId, blob, version, nowMs, checksum, nowMs]);
+      _upsertVault(_VaultStore.personal, userId, blob, version, checksum, nowMs);
       _appendVaultHistory(userId, blob, version, checksum, nowMs);
     });
     return vaultMeta(userId)!.timestamp;
@@ -722,16 +824,8 @@ class Db {
     final entry = getVaultHistoryEntry(userId, historyId);
     if (entry == null) return null;
     _tx(() {
-      _db.execute('''
-        INSERT INTO vaults (user_id, blob, version, timestamp, checksum, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?)
-        ON CONFLICT(user_id) DO UPDATE SET
-          blob = excluded.blob,
-          version = excluded.version,
-          timestamp = MAX(excluded.timestamp, vaults.timestamp + 1),
-          checksum = excluded.checksum,
-          updated_at = excluded.updated_at
-      ''', [userId, entry.blob, entry.version, nowMs, entry.checksum, nowMs]);
+      _upsertVault(
+          _VaultStore.personal, userId, entry.blob, entry.version, entry.checksum, nowMs);
     });
     final meta = vaultMeta(userId)!;
     return (
@@ -938,11 +1032,8 @@ class Db {
   /// Purge les groupes dont la dernière activité est antérieure à
   /// [thresholdMs] (même politique que les comptes : `--stale-days`).
   /// Renvoie le nombre de groupes supprimés.
-  int purgeStaleGroups(int thresholdMs) {
-    _db.execute('DELETE FROM groups WHERE last_activity_at < ?',
-        [thresholdMs]);
-    return _changed();
-  }
+  int purgeStaleGroups(int thresholdMs) =>
+      _purgeOlderThan('groups', 'last_activity_at', thresholdMs);
 
   void _touchGroup(int groupId, int nowMs) {
     _db.execute('UPDATE groups SET last_activity_at = ? WHERE id = ?',
@@ -961,54 +1052,19 @@ class Db {
   /// Blob du groupe « `(blob, version, timestamp, checksum)` » ou `null`.
   ({int version, int timestamp, String checksum, int size})? groupVaultMeta(
     int groupId,
-  ) {
-    final rs = _db.select(
-      'SELECT version, timestamp, checksum, length(blob) AS size '
-      'FROM group_vaults WHERE group_id = ?',
-      [groupId],
-    );
-    if (rs.isEmpty) return null;
-    final row = rs.first;
-    return (
-      version: row['version'] as int,
-      timestamp: row['timestamp'] as int,
-      checksum: row['checksum'] as String,
-      size: (row['size'] as int?) ?? 0,
-    );
-  }
+  ) =>
+      _vaultMeta(_VaultStore.group, groupId);
 
   /// Blob du groupe `(blob, version, timestamp, checksum)` ou `null`.
-  (Uint8List, int, int, String)? getGroupVault(int groupId) {
-    final rs = _db.select(
-      'SELECT blob, version, timestamp, checksum FROM group_vaults '
-      'WHERE group_id = ?',
-      [groupId],
-    );
-    if (rs.isEmpty) return null;
-    final row = rs.first;
-    return (
-      row['blob'] as Uint8List,
-      row['version'] as int,
-      row['timestamp'] as int,
-      row['checksum'] as String,
-    );
-  }
+  (Uint8List, int, int, String)? getGroupVault(int groupId) =>
+      _getVaultBlob(_VaultStore.group, groupId);
 
   /// Stocke le blob du groupe et renvoie le timestamp **assigné par le
   /// serveur** (même règle que [putVault] : horloge serveur, monotone —
   /// l'horloge des membres n'est pas fiable).
   int putGroupVault(int groupId, Uint8List blob, int version, String checksum,
       int nowMs) {
-    _db.execute('''
-      INSERT INTO group_vaults (group_id, blob, version, timestamp, checksum, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?)
-      ON CONFLICT(group_id) DO UPDATE SET
-        blob = excluded.blob,
-        version = excluded.version,
-        timestamp = MAX(excluded.timestamp, group_vaults.timestamp + 1),
-        checksum = excluded.checksum,
-        updated_at = excluded.updated_at
-    ''', [groupId, blob, version, nowMs, checksum, nowMs]);
+    _upsertVault(_VaultStore.group, groupId, blob, version, checksum, nowMs);
     _touchGroup(groupId, nowMs);
     return groupVaultMeta(groupId)!.timestamp;
   }
