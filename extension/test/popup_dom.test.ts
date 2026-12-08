@@ -449,9 +449,9 @@ async function main(): Promise<void> {
     const btn = env.document.getElementById('generateBtn');
     check('button present', !!btn);
     check(
-      'icon to the left of the "Autofill" checkbox',
+      '« Remplissage auto » checkbox left of the generator icon',
       btn.closest('.vault-name') !== null &&
-        btn.nextElementSibling?.classList.contains('autofill-quick') === true,
+        btn.previousElementSibling?.classList.contains('autofill-quick') === true,
     );
     btn.dispatchEvent(new env.window.Event('click', { bubbles: true }));
     await tick();

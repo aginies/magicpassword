@@ -164,8 +164,8 @@
     }
     .vault-name .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
     .vault-name #vaultName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    /* Case « remplissage auto » à droite du nom du coffre (accès rapide,
-       synchronisée avec la case des réglages plus bas). */
+    /* Case « remplissage auto » à droite du nom du coffre, avant l'icône de
+       génération (accès rapide, synchronisée avec la case des réglages). */
     .autofill-quick {
       display: flex; align-items: center; gap: 5px; margin: 0;
       font-size: 11px; color: var(--muted); cursor: pointer; white-space: nowrap;
@@ -346,13 +346,13 @@
     <section id="unlockedView" hidden>
       <div class="vault-name">
         <span class="dot"></span><span id="vaultName"></span>
-        <button id="generateBtn" class="gen-icon" data-i18n-title="generatePassword">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="5.5" cy="5.5" r="1.1" fill="currentColor"/><circle cx="10.5" cy="5.5" r="1.1" fill="currentColor"/><circle cx="5.5" cy="10.5" r="1.1" fill="currentColor"/><circle cx="10.5" cy="10.5" r="1.1" fill="currentColor"/></svg>
-        </button>
         <label class="autofill-quick" data-i18n-title="autofillOnLoad">
           <input type="checkbox" id="autofillQuickChk">
           <span data-i18n="autofillShort">Remplissage auto</span>
         </label>
+        <button id="generateBtn" class="gen-icon" data-i18n-title="generatePassword">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="5.5" cy="5.5" r="1.1" fill="currentColor"/><circle cx="10.5" cy="5.5" r="1.1" fill="currentColor"/><circle cx="5.5" cy="10.5" r="1.1" fill="currentColor"/><circle cx="10.5" cy="10.5" r="1.1" fill="currentColor"/></svg>
+        </button>
         <button id="configBtn" class="gen-icon" data-i18n-title="openConfig" title="Configuration">⚙️</button>
       </div>
       <!-- Bandeau « Enregistrer ce login ? » : login tapé sur une page web,
