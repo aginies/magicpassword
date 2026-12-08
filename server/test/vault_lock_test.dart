@@ -266,4 +266,44 @@ void main() {
     }
     expect(h.db.vaultLockInfo(userId, now), isNull);
   });
+
+  test('le label affiché est borné au compte : un rowid de session réattribué '
+      'à un autre compte ne fuit pas', () async {
+    // `sessions` n'a pas d'AUTOINCREMENT : un rowid supprimé peut être
+    // réattribué à un autre compte. La jointure de `vaultLockInfo` est bornée
+    // au compte du verrou : un label étranger ne peut jamais fuiter dans un
+    // 423.
+    final tokenA = await h.register('a@b.com');
+    await h.register('b@b.com'); // le second compte du test
+    final userIdA = h.db.userByEmail('a@b.com')!.$1;
+    final userIdB = h.db.userByEmail('b@b.com')!.$1;
+    await h.call('POST', 'api/vault/lock', token: tokenA);
+
+    // Le verrou de A est relâché (tout chemin de suppression de session le
+    // libère), puis la session de A disparaît : son rowid redevient libre.
+    await h.call('DELETE', 'api/vault/lock', token: tokenA);
+    h.db.deleteSession(tokenA);
+
+    // Une session du compte **B** (créée directement, label lisible) occupe un
+    // rowid de `sessions`.
+    final now = DateTime.now().millisecondsSinceEpoch;
+    h.db.createSession('tok-b', userIdB, now + 3600000, now + 7200000,
+        label: 'Appareil de B');
+    final rowIdB = h.db.sessionRowIdForToken('tok-b')!;
+
+    // Que le rowid ait été réattribué ou non, le garde de la jointure joue :
+    // un verrou de A pointant sur un rowid de session du compte B ne doit
+    // renvoyer un label **vide**, pas « Appareil de B » (fuite inter-comptes
+    // dans le message 423).
+    h.db.acquireVaultLock(userIdA, rowIdB, now, 60000);
+    final infoA = h.db.vaultLockInfo(userIdA, now)!;
+    expect(infoA.lockedBy, '',
+        reason: 'le label de session appartient à un autre compte');
+
+    // Inversement, le verrou légitime de B affiche bien son label.
+    h.db.releaseVaultLockFor(userIdA, rowIdB);
+    h.db.acquireVaultLock(userIdB, rowIdB, now, 60000);
+    expect(h.db.vaultLockInfo(userIdB, now)!.lockedBy, 'Appareil de B',
+        reason: 'le label du compte légitime est bien affiché');
+  });
 }

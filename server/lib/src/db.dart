@@ -719,7 +719,12 @@ class Db {
   ) {
     final rs = _db.select(
       'SELECT l.session_id, l.expires_at, COALESCE(s.label, \'\') AS label '
-      'FROM vault_lock l LEFT JOIN sessions s ON s.rowid = l.session_id '
+      'FROM vault_lock l '
+      // Le rowid de session peut être réattribué à un compte différent
+      // (`sessions` n'a pas d'AUTOINCREMENT) : la jointure est bornée au
+      // compte du verrou — un label étranger ne peut jamais fuiter ici.
+      'LEFT JOIN sessions s ON s.rowid = l.session_id '
+      '  AND s.user_id = l.user_id '
       'WHERE l.user_id = ? AND l.expires_at > ?',
       [userId, nowMs],
     );
