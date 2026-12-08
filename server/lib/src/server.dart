@@ -146,6 +146,12 @@ class _AsyncSemaphore {
 ///   serveur, monotone) — l'horloge des appareils n'est pas fiable, et un
 ///   push « en retard » ne doit pas être rejeté (une suppression faite sur un
 ///   téléphone à l'horloge en retard serait perdue).
+/// - `POST /api/vault/lock` (auth) → `{locked: true, expires_at}` : acquiert
+///   (ou re-prend) le verrou de push ; **423** `{error, locked_by,
+///   expires_at}` si un autre appareil le tient. Protocole d'écriture :
+///   `lock → pull → push → unlock`. TTL 60 s ([SyncServer.vaultLockTtl]).
+/// - `DELETE /api/vault/lock` (auth) → `{released: true}` : libère le verrou
+///   de la session appelante (idempotent).
 /// - `POST /api/password`  (auth) `{currentPassword, newPassword}` → `{changed: true}`
 ///   ou 401 (mot de passe courant erroné) ; déconnecte les autres sessions
 /// - `DELETE /api/account` (auth) → 204
@@ -232,6 +238,12 @@ class SyncServer {
         _rateLimiter = rateLimiter ?? RateLimiter(),
         _authSemaphore = _AsyncSemaphore(maxConcurrentAuth),
         _trustProxy = trustProxy;
+
+  /// Durée de vie du verrou de push (voir [acquireVaultLock] dans [Db]).
+  /// 60 s : un push tient largement dans cette fenêtre ; un client mort ne
+  /// bloque pas le coffre plus d'une minute. Paramétrable par un montage
+  /// direct de `SyncServer` pour les tests.
+  Duration vaultLockTtl = const Duration(seconds: 60);
 
   final Db _db;
   final Auth _auth;
@@ -389,6 +401,12 @@ class SyncServer {
       if (request.method == 'GET' && path == 'api/vault/meta') {
         return await _getVaultMeta(request);
       }
+      if (request.method == 'POST' && path == 'api/vault/lock') {
+        return await _acquireVaultLock(request);
+      }
+      if (request.method == 'DELETE' && path == 'api/vault/lock') {
+        return await _releaseVaultLock(request);
+      }
       if (request.method == 'PUT' && path == 'api/vault') {
         return await _putVault(request);
       }
@@ -512,6 +530,19 @@ class SyncServer {
         body: jsonEncode(body),
         headers: {'content-type': 'application/json'},
       );
+
+  /// `(userId, rowid de session)` du Bearer appelant.
+  ///
+  /// Le verrou de push identifie son détenteur par le **rowid de session**
+  /// (jamais le jeton) : il apparaît dans les messages 423 et dans « Vos
+  /// appareils » sans rien exposer de sensible.
+  (int, int) _requireAuthAndSession(Request request) {
+    final userId = _requireAuth(request);
+    final token = _bearerToken(request)!;
+    final sessionId = _db.sessionRowIdForToken(token);
+    if (sessionId == null) throw _ApiError('unauthorized', 401);
+    return (userId, sessionId);
+  }
 
   // --- handlers ----------------------------------------------------------
 
@@ -661,6 +692,42 @@ class SyncServer {
     });
   }
 
+  /// `POST /api/vault/lock` — acquiert (ou re-prend) le verrou de push.
+  ///
+  /// Pas de verrou, verrou expiré, ou verrou de **cette session** (renouvellement)
+  /// → 200 `{locked: true, expires_at}`. Verrou d'une **autre session** non
+  /// expiré → 423 `{error, locked_by, expires_at}` : le client affiche par
+  /// exemple « un autre appareil (Pixel 8) synchronize… » et réessaie après
+  /// [vaultLockTtl].
+  Future<Response> _acquireVaultLock(Request request) async {
+    final (userId, sessionId) = _requireAuthAndSession(request);
+    final email = _emailOf(userId);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final result =
+        _db.acquireVaultLock(userId, sessionId, now, vaultLockTtl.inMilliseconds);
+    if (!result.acquired) {
+      _audit('LOCK', email,
+          '423 held by session=${result.lockedBy.isEmpty ? "?" : result.lockedBy}');
+      return _json({
+        'error': 'vault is locked by another device',
+        'locked_by': result.lockedBy,
+        'expires_at': result.expiresAt,
+      }, 423);
+    }
+    _audit('LOCK', email, 'ok until=${result.expiresAt}');
+    return _json({'locked': true, 'expires_at': result.expiresAt});
+  }
+
+  /// `DELETE /api/vault/lock` — libère le verrou de push de la session
+  /// appelante. Idempotent : 200 même s'il n'y avait pas de verrou (un client
+  /// qui abandonne un push peut appeler sans savoir s'il l'a acquis).
+  Future<Response> _releaseVaultLock(Request request) async {
+    final (userId, sessionId) = _requireAuthAndSession(request);
+    final released = _db.releaseVaultLockFor(userId, sessionId);
+    _audit('UNLOCK', _emailOf(userId), released ? 'ok' : 'no lock');
+    return _json({'released': true});
+  }
+
   /// `PUT /api/vault` — push du coffre.
   ///
   /// `{blob, version[, timestamp], checksum}` →
@@ -671,8 +738,28 @@ class SyncServer {
   /// timestamp (horloge serveur, monotone — voir [Db.putVault]). Un appareil
   /// dont l'horloge est en retard ne se fait donc plus rejeter son push, et
   /// ses changements (suppressions comprises) atteignent le serveur.
+  ///
+  /// ## Verrou de push
+  ///
+  /// 423 si un verrou non expiré d'une **autre** session existe — sémantique
+  /// stricte : même un client ancien qui pousse sans connaître le protocole est
+  /// refusé (il rejouera au tick suivant ; le serveur ayant refusé
+  /// l'écriture, aucune écrasement silencieuse n'est possible). Un push **avec**
+  /// le verrou de la session appelante le **libère automatiquement** : fin de
+  /// transaction logique.
   Future<Response> _putVault(Request request) async {
-    final userId = _requireAuth(request);
+    final (userId, sessionId) = _requireAuthAndSession(request);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final lock = _db.vaultLockInfo(userId, now);
+    if (lock != null && lock.sessionId != sessionId) {
+      _audit('PUSH', _emailOf(userId),
+          '423 vault locked by session=${lock.lockedBy.isEmpty ? "?" : lock.lockedBy}');
+      return _json({
+        'error': 'vault is locked by another device',
+        'locked_by': lock.lockedBy,
+        'expires_at': lock.expiresAt,
+      }, 423);
+    }
     final body = await _body(request, maxBytes: _maxVaultBodyBytes);
     final blobB64 = body['blob'] as String?;
     final version = body['version'] as int?;
@@ -692,8 +779,12 @@ class SyncServer {
     if (blob.lengthInBytes > _maxVaultBlobBytes) {
       throw _ApiError('vault blob too large', 413);
     }
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final ts = _db.putVault(userId, blob, version, checksum, now);
+    final nowTs = DateTime.now().millisecondsSinceEpoch;
+    final ts = _db.putVault(userId, blob, version, checksum, nowTs);
+    // Push réussi : libération automatique du verrou du détenteur (s'il y en
+    // avait un — un client qui pousse sans le protocole ne l'a pas). Le garde
+    // `session_id` interdit de relâcher le verrou d'un autre appareil.
+    _db.releaseVaultLockFor(userId, sessionId);
     _audit('PUSH', _emailOf(userId), 'v=$version ts=$ts size=${blob.lengthInBytes}B stored');
     return _json(
         {'stored': true, 'version': version, 'timestamp': ts, 'checksum': checksum});
@@ -707,7 +798,7 @@ class SyncServer {
   /// - `PUT api/vault/history/{id}/restore` → restaure comme coffre courant
   Future<Response> _vaultHistoryRoute(
       Request request, List<String> segments) async {
-    final userId = _requireAuth(request);
+    final (userId, sessionId) = _requireAuthAndSession(request);
     final email = _emailOf(userId);
     if (segments.length == 3) {
       if (request.method != 'GET') {
@@ -751,12 +842,26 @@ class SyncServer {
     if (segments.length == 5 &&
         segments[4] == 'restore' &&
         request.method == 'PUT') {
+      // La restauration écrit le coffre : mêmes règles que `PUT /api/vault`
+      // (423 sous le verrou d'un autre appareil, libération auto du détenteur).
+      final nowLock = DateTime.now().millisecondsSinceEpoch;
+      final lock = _db.vaultLockInfo(userId, nowLock);
+      if (lock != null && lock.sessionId != sessionId) {
+        _audit('RESTORE', email,
+            '423 vault locked by session=${lock.lockedBy.isEmpty ? "?" : lock.lockedBy}');
+        return _json({
+          'error': 'vault is locked by another device',
+          'locked_by': lock.lockedBy,
+          'expires_at': lock.expiresAt,
+        }, 423);
+      }
       final now = DateTime.now().millisecondsSinceEpoch;
       final restored = _db.restoreVaultFromHistory(userId, historyId, now);
       if (restored == null) {
         _audit('RESTORE', email, 'id=$historyId 404');
         return _json({'error': 'not found'}, 404);
       }
+      _db.releaseVaultLockFor(userId, sessionId);
       _audit('RESTORE', email,
           'id=$historyId → v=${restored.version} ts=${restored.timestamp}');
       return _json({
