@@ -52,6 +52,13 @@ void main() {
     final authed =
         request.headers['authorization'] == 'Bearer tok' &&
         (state['tokenValid'] as bool? ?? true);
+    // `state['failAfterLock']` : le réseau tombe après l'acquisition du
+    // verrou (pull/push en échec) — le unlock best-effort échoue aussi.
+    if (state['failAfterLock'] as bool? ?? false) {
+      if (path != '/api/vault/lock') {
+        throw http.ClientException('connection refused');
+      }
+    }
     if (path == '/api/vault/meta' && request.method == 'GET') {
       state['metas'] = (state['metas'] as int? ?? 0) + 1;
       if (!authed) return json({'error': 'unauthorized'}, 401);
@@ -70,6 +77,29 @@ void main() {
       final v = state['vault'];
       if (v == null) return json({'error': 'no vault'}, 404);
       return json(v);
+    }
+    if (path == '/api/vault/lock' && request.method == 'POST') {
+      if (!authed) return json({'error': 'unauthorized'}, 401);
+      state['locks'] = (state['locks'] as int? ?? 0) + 1;
+      // `state['lockedByOther']` simule un verrou tenu par un autre appareil.
+      if (state['lockedByOther'] as bool? ?? false) {
+        return json({
+          'error': 'vault is locked by another device',
+          'locked_by': 'Autre appareil',
+          'expires_at':
+              DateTime.now().add(const Duration(minutes: 1)).millisecondsSinceEpoch,
+        }, 423);
+      }
+      return json({
+        'locked': true,
+        'expires_at':
+            DateTime.now().add(const Duration(minutes: 1)).millisecondsSinceEpoch,
+      });
+    }
+    if (path == '/api/vault/lock' && request.method == 'DELETE') {
+      if (!authed) return json({'error': 'unauthorized'}, 401);
+      state['unlocks'] = (state['unlocks'] as int? ?? 0) + 1;
+      return json({'released': true});
     }
     if (path == '/api/vault' && request.method == 'PUT') {
       state['pushes'] = (state['pushes'] as int? ?? 0) + 1;
@@ -412,6 +442,72 @@ void main() {
       s.dispose();
     },
   );
+
+  test(
+    'push verrouillé par un autre appareil → 423 → pushPending, coffre intact',
+    () async {
+      final s = makeService();
+      await s.connect('https://x', 'a@b.com', 'pw', register: true);
+      // Le serveur détient déjà un coffre : le push divergent ne doit PAS
+      // l'écraser pendant que l'autre appareil synchronise.
+      state['vault'] = {
+        'blob': base64.encode([7, 7]),
+        'version': 3,
+        'timestamp': 1000,
+        'checksum': 'c-server',
+      };
+      state['lockedByOther'] = true;
+      await s.pushAfterSave(Uint8List.fromList([1, 2, 3]));
+      expect(s.pushPending, true);
+      expect(state['vault']['blob'], base64.encode([7, 7]));
+      expect(s.error, contains('Autre appareil'));
+      // Le verrou a bien été tenté (et la 2 s d'attente du réessai unique).
+      expect(state['locks'], 2);
+      s.dispose();
+    },
+  );
+
+  test('push sous verrou : serveur plus récent → conflit, pas d’écrasement',
+      () async {
+    final s = makeService();
+    await s.connect('https://x', 'a@b.com', 'pw', register: true);
+    // Autre appareil vient de pousser entre-temps (timestamp plus récent que
+    // le dernier vu) : le pullMeta sous verrou le détecte, on ne pousse pas.
+    state['vault'] = {
+      'blob': base64.encode([8, 8]),
+      'version': 4,
+      'timestamp': 99999999999999,
+      'checksum': 'c-fresh',
+    };
+    final pushed = await s.pushAfterSave(Uint8List.fromList([1, 2, 3]));
+    expect(pushed, false);
+    expect(s.serverHasNewer, true);
+    expect(state['vault']['blob'], base64.encode([8, 8]));
+    // Le verrou acquis a été libéré (best-effort dans le finally).
+    expect(state['unlocks'], 1);
+    s.dispose();
+  });
+
+  test('push réussi → lock puis unlock (libération confirmée)', () async {
+    final s = makeService();
+    await s.connect('https://x', 'a@b.com', 'pw', register: true);
+    final pushed = await s.pushAfterSave(Uint8List.fromList([1, 2, 3]));
+    expect(pushed, true);
+    expect(state['locks'], 1);
+    expect(state['unlocks'], 1);
+    s.dispose();
+  });
+
+  test('push hors ligne sous verrou possible → unlock best-effort échoue sans ' 
+      'planter, pushPending conservé', () async {
+    final s = makeService();
+    await s.connect('https://x', 'a@b.com', 'pw', register: true);
+    // Le verrou s'acquiert, puis le réseau tombe pendant le pull/push.
+    state['failAfterLock'] = true;
+    await s.pushAfterSave(Uint8List.fromList([1, 2, 3]));
+    expect(s.pushPending, true);
+    s.dispose();
+  });
 
   test(
     'push 401 → session lost + pushPending; reconnecting → pushed',

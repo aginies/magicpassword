@@ -895,7 +895,9 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   /// Après une sauvegarde locale : pousse le blob [blob] **immédiatement** (le
-  /// fichier local a déjà été écrit par le contrôleur). En cas de conflit
+  /// fichier local a déjà été écrit par le contrôleur), sous le **verrou de
+  /// push** (`lock → pull → push → unlock`, même protocole que l'extension) :
+  /// un appareil qui pousse n'est ni écrasé ni écrasant. En cas de conflit
   /// (serveur plus récent), ne surcharge pas le local et signale
   /// [serverHasNewer]. En cas d'échec réseau/session, marque [pushPending] :
   /// le push sera rejoué au prochain tick / retour au premier plan.
@@ -911,20 +913,57 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
       // Le serveur détient déjà exactement ce blob : rien à envoyer (et rien à
       // réessayer). Cas courant : un pull vient de remplacer le local, ou
       // l'utilisateur re-bascule un favori qu'il venait de basculer.
+      // Vérifié AVANT le verrou : un cycle lock/unlock pour rien serait du
+      // trafic gaspillé (et une fenêtre de 423 inutile pour les autres).
       if (checksum == _lastPushedChecksum) {
         _pushPending = false;
         _error = null;
         notifyListeners();
         return false;
       }
-      final meta = VaultMeta(
-        blob: blob,
-        version: version + 1,
-        timestamp: DateTime.now().millisecondsSinceEpoch,
-        checksum: checksum,
-      );
+
+      // 1) Verrou de push. 423 : un autre appareil synchronise — on attend
+      //    un instant et on réessaie UNE fois, sinon on diffère au tick
+      //    suivant (le push est déjà rejouable via [pushPending]).
       try {
+        await client.lockVault(token);
+      } on SyncVaultLockedException {
+        await Future<void>.delayed(const Duration(seconds: 2));
+        try {
+          await client.lockVault(token);
+        } on SyncVaultLockedException catch (e) {
+          _pushPending = true;
+          _error = e.lockedBy.isNotEmpty
+              ? 'Un autre appareil (${e.lockedBy}) synchronise le coffre — '
+                  'nouvelle tentative au prochain cycle.'
+              : e.message;
+          notifyListeners();
+          return false;
+        }
+      }
+
+      try {
+        // 2) Pull sous verrou : le serveur ne doit pas avoir reçu de version
+        //    plus récente entre notre dernier pull et ce push. Sinon on ne
+        //    l'écrase pas (la résolution est un pull — même sémantique que
+        //    [SyncConflictException]).
+        final serverMeta = await client.pullMeta(token);
+        if (serverMeta != null && serverMeta.timestamp > timestamp) {
+          _serverNewer = true;
+          _pushPending = false;
+          _lastPushedChecksum = null;
+          notifyListeners();
+          return false;
+        }
+        final meta = VaultMeta(
+          blob: blob,
+          version: version + 1,
+          timestamp: DateTime.now().millisecondsSinceEpoch,
+          checksum: checksum,
+        );
         final result = await client.push(token, meta);
+        // Succès : le serveur a libéré le verrou automatiquement (le
+        // `finally` ci-dessous ne fera que reconfirmer, de façon idempotente).
         await _prefs.setInt(_kVersion, result.version);
         await _prefs.setInt(_kTimestamp, result.timestamp);
         await _prefs.setInt(_kLastSyncAt, DateTime.now().millisecondsSinceEpoch);
@@ -944,11 +983,28 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
         _lastPushedChecksum = null;
         notifyListeners();
         return false;
+      } finally {
+        // Libération best-effort du verrou : sur échec du push (réseau, 5xx),
+        // sans cela le coffre resterait bloqué jusqu'au TTL (60 s) pour tous
+        // les autres appareils. Idempotent, y compris après un succès.
+        try {
+          await client.unlockVault(token);
+        } on SyncException {
+          // Hors ligne / jeton perdu : le TTL libérera le verrou.
+        }
       }
     } on SyncAuthException catch (e) {
       // Jeton expiré : même traitement que le pull — session perdue, config
       // conservée. Le push reste en attente : la reconnexion poussera le local.
       await _clearSession();
+      _pushPending = true;
+      _error = e.message;
+      notifyListeners();
+      return false;
+    } on SyncVaultLockedException catch (e) {
+      // 423 au push lui-même : notre verrou a expiré en cours de route (push
+      // lent) et un autre appareil l'a repris. On ne force pas : au tick
+      // suivant, le pull remplacera le local puis le push repartira proprement.
       _pushPending = true;
       _error = e.message;
       notifyListeners();
