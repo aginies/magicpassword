@@ -3,5 +3,5 @@
   "compilerOptions": {
     "types": ["chrome", "node"]
   },
-  "include": ["test/**/*.ts", "src/**/*.ts"]
+  "include": ["test/**/*.ts", "src/**/*.ts", "tool/**/*.ts"]
 }

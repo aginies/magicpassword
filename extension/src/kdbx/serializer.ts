@@ -336,6 +336,48 @@ function applySetCredentials(
   }
 }
 
+/**
+ * Date KDBX4 : secondes depuis l'an 1 (uint64 LE) en base64 — le format que
+ * le fork Dart écrit (`DateTimeUtcNode.encode`, EpochSeconds).
+ */
+function kdbx4DateBase64(date: Date): string {
+  const seconds = Math.floor(date.getTime() / 1000) + 62135596800;
+  const buf = new Uint8Array(8);
+  new DataView(buf.buffer).setBigUint64(0, BigInt(seconds), true);
+  return base64Encode(buf);
+}
+
+/**
+ * Nœud `<Times>` d'une entrée ajoutée — exigé par tout lecteur KDBX4 sérieux
+ * (le fork Dart le lis en `.single`). Écrit dans le même ordre et avec les
+ * mêmes valeurs que `KdbxTimes.create` du fork (maintenant, sans expiration).
+ * Inséré juste après l'`<UUID>`, avant les `<String>` (ordre du schéma).
+ */
+function addTimes(doc: any, entryEl: any): void {
+  const now = kdbx4DateBase64(new Date());
+  const timesEl = doc.createElement('Times');
+  const fields: ReadonlyArray<readonly [string, string]> = [
+    ['CreationTime', now],
+    ['LastModificationTime', now],
+    ['LastAccessTime', now],
+    ['ExpiryTime', now],
+    ['Expires', 'false'],
+    ['UsageCount', '0'],
+    ['LocationChanged', now],
+  ];
+  for (const [name, value] of fields) {
+    const el = doc.createElement(name);
+    el.textContent = value;
+    timesEl.appendChild(el);
+  }
+  const uuidEl = child(entryEl, 'UUID');
+  if (uuidEl?.nextSibling) {
+    entryEl.insertBefore(timesEl, uuidEl.nextSibling);
+  } else {
+    entryEl.appendChild(timesEl);
+  }
+}
+
 /** `add-login` : nouvelle entrée de login dans le groupe racine. */
 function applyAddLogin(doc: any, patch: Extract<VaultPatch, { op: 'add-login' }>): void {
   const rootNode = child(doc.documentElement, 'Root');
@@ -347,6 +389,7 @@ function applyAddLogin(doc: any, patch: Extract<VaultPatch, { op: 'add-login' }>
   const uuidEl = doc.createElement('UUID');
   uuidEl.textContent = base64Encode(randomBytes(16));
   entryEl.appendChild(uuidEl);
+  addTimes(doc, entryEl);
   addString(doc, entryEl, 'Title', patch.title, false);
   addString(doc, entryEl, 'UserName', patch.username, false);
   addString(doc, entryEl, 'Password', patch.password, true);

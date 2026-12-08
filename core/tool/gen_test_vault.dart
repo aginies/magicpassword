@@ -3,7 +3,10 @@
 // Usage : dart run tool/gen_test_vault.dart <sortie.mpvault>
 //
 // Le coffre contient des entrées connues pour vérifier le parsing dans
-// l'extension. Le mot de passe maître est "test-master-password".
+// l'extension, plus un champ personnalisé et un historique de révisions —
+// les deux doivent survivre aux round-trips d'interop (TS ↔ Dart, voir
+// core/test/ts_sealed_interop_test.dart). Le mot de passe maître est
+// "test-master-password".
 
 import 'dart:io';
 
@@ -24,30 +27,58 @@ Future<void> main(List<String> args) async {
   final ex = web.createEntry()
     ..title = 'Example'
     ..username = 'alice@example.com'
-    ..password = 'P@ssw0rd!Example'
+    ..password = 'old-pass-1'
     ..url = 'https://example.com/login';
-  final gh = web.createEntry()
+
+  // Champ personnalisé (inconnu des parsers tiers) : doit survivre aux
+  // round-trips d'interop — le serializer TS manipule le XML DOM et ne doit
+  // toucher que les nœuds qu'il patche.
+  ex.setCustomField('custom-note', 'keep-me');
+
+  web.createEntry()
     ..title = 'GitHub'
     ..username = 'agines'
     ..password = 'gh-token-12345'
     ..url = 'https://github.com';
 
   // Entrée racine.
-  final cb = root.createEntry()
+  root.createEntry()
     ..title = 'Carte bleue'
     ..username = '1234 5678 9012 3456'
     ..password = '123'
     ..notes = 'CB test';
 
-  // Vérifie que tout est en place avant de sauvegarder.
-  assert(ex.title == 'Example');
-  assert(gh.username == 'agines');
-  assert(cb.notes == 'CB test');
+  // Historique de Example : deux révisions d'anciens mots de passe. Une
+  // révision n'est journalisée que sur la première modification d'un objet
+  // propre — donc une édition par session de lecture (recette du test
+  // d'historique du fork kdbx).
+  var reopened = await VaultFile.open(await vault.save(), password);
+  _entry(reopened, 'Example').password = 'old-pass-2';
+  reopened = await VaultFile.open(await reopened.save(), password);
+  _entry(reopened, 'Example').password = 'P@ssw0rd!Example';
+
+  // Vérifie que tout est en place avant de sauvegarder (asserts : lancer
+  // avec --enable-asserts).
+  final finalVault = await VaultFile.open(await reopened.save(), password);
+  final fex = _entry(finalVault, 'Example');
+  assert(fex.title == 'Example');
+  assert(fex.password == 'P@ssw0rd!Example');
+  assert(_entry(finalVault, 'GitHub').username == 'agines');
+  assert(_entry(finalVault, 'Carte bleue').notes == 'CB test');
+  assert(fex.customFields['custom-note'] == 'keep-me',
+      'le champ personnalisé aurait dû survivre');
+  assert(fex.kdbxEntry.history.length == 2,
+      'les deux révisions d\'historique auraient dû être journalisées');
 
   // Sauvegarde.
-  final bytes = await vault.save();
-  File(outPath).writeAsBytesSync(bytes);
-  stderr.writeln('✓ coffre de test écrit : $outPath (${bytes.length} o)');
+  final outFile = File(outPath);
+  await outFile.writeAsBytes(await finalVault.save());
+  final size = (await outFile.stat()).size;
+  stderr.writeln('✓ coffre de test écrit : $outPath ($size o)');
   stderr.writeln('  mot de passe : $password');
-  stderr.writeln('  entrées : Example, GitHub, Carte bleue');
+  stderr.writeln('  entrées : Example (champ personnalisé + historique), GitHub, Carte bleue');
 }
+
+/// Cherche une entrée par titre (coffre rechargé).
+Entry _entry(UnlockedVault vault, String title) =>
+    vault.entries.firstWhere((e) => e.title == title);
