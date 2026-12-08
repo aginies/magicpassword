@@ -144,6 +144,21 @@ async function main(): Promise<void> {
     check(ex?.password === tricky, 'unicode + espaces préservés');
   }
 
+  // 5bis. Retours chariot dans un mot de passe protégé : le XML DOM normalise
+  // CR / CRLF en LF à la lecture — mais le mot de passe n'est jamais sérialisé
+  // en clair (rechiffré en base64 avant écriture), donc il doit survivre tel
+  // quel. Régression : un CR non protégé serait corrompu silencieusement.
+  console.log('→ mot de passe avec retours chariot...');
+  {
+    const cr = 'p\rass\r\nw0rd\n\r';
+    const out = await patchKdbx(innerKdbx, kdfKey, [
+      { op: 'set-credentials', uuid: example.uuid, password: cr },
+    ]);
+    const reparsed = await parseKdbx(out, kdfKey);
+    const ex = findEntry(reparsed.entries, 'Example');
+    check(ex?.password === cr, 'CR / CRLF / LF préservés dans le mot de passe');
+  }
+
   // 6. Les deux patches ensemble (chemin syncPush).
   console.log('→ patches combinés...');
   {

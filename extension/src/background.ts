@@ -1261,15 +1261,24 @@ browser.runtime.onMessage.addListener(
             const vault = await getVault();
             const settings = await getSettings();
             const c = msg.capture;
+            // Validation de TOUS les champs (typeof + bornes) : un message
+            // malformé (page compromise, extension tierce) doit être rejeté
+            // proprement — jamais propager un TypeError dans le catch global,
+            // ni stocker un champ non-string qui partirait tel quel en patch.
             if (
               !vault ||
               settings.vaultSource !== 'online' ||
               !c ||
+              typeof c.siteTitle !== 'string' ||
+              c.siteTitle.length === 0 ||
+              c.siteTitle.length > 512 ||
+              typeof c.username !== 'string' ||
+              c.username.length > 1024 ||
+              typeof c.url !== 'string' ||
+              c.url.length > 2048 ||
               typeof c.password !== 'string' ||
               !c.password ||
-              c.password.length > 4096 ||
-              c.siteTitle.length > 512 ||
-              c.username.length > 1024
+              c.password.length > 4096
             ) {
               return { ok: false };
             }
