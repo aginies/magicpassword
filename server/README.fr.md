@@ -100,6 +100,8 @@ Toutes les réponses sont JSON. L'auth utilise `Authorization: Bearer <token>`.
 | POST | `/api/login`    | `{email, password}` | `{token}` (401 si mauvais) |
 | GET  | `/api/vault`    | — (auth) | `{blob, version, timestamp, checksum}` (404 si vide) |
 | PUT  | `/api/vault`    | `{blob, version[, timestamp], checksum}` (auth) | `{stored:true, version, timestamp, checksum}` |
+| POST | `/api/vault/lock` | — (auth) | `{locked:true, expires_at}` — 423 `{error, locked_by, expires_at}` si un autre verrou est tenu |
+| DELETE | `/api/vault/lock` | — (auth) | `{released:true}` (idempotent) |
 | DELETE | `/api/account` | — (auth) | 204 |
 | DELETE | `/api/session` | — (auth) | `{revoked:true}` (401 sans jeton valide) |
 | GET | `/api/vault/history` | — (auth) | `{entries:[{id, version, timestamp, checksum, size}]}` (plus récent d'abord, sans blob) |
@@ -118,6 +120,19 @@ chaque push archive le blob précédent, en conservant les 20 dernières
 versions par compte (`Db.maxVaultHistoryPerUser`) ; les plus anciennes sont
 élaguées. `PUT …/restore` réassigne un timestamp monotone neuf : les autres
 appareils tirent la version restaurée à leur prochain sync.
+
+**Verrou de push.** Les clients qui écrivent se coordonnent via un verrou par
+coffre (`lock → pull → push → unlock`) : `POST /api/vault/lock` l'acquiert
+pour la session appelante, TTL 60 s (re-`POST` le renouvelle ; verrou expiré
+ou propre à la session → reacquisition ; verrou d'une **autre** session vivante
+→ **423** avec `locked_by` — le label de session — pour nommer l'appareil).
+Tant qu'un verrou d'une autre session est vivant, `PUT /api/vault` et
+`PUT …/restore` sont refusés avec 423 **à tous les autres aussi** (règle
+stricte : les vieux clients qui poussent sans le protocole rejouent simplement
+au tick suivant — l'écriture est refusée, jamais écrasée en silence). Un
+`PUT /api/vault` ou une restauration réussis **libèrent le verrou du porteur
+automatiquement** ; `DELETE /api/vault/lock` le libère explicitement
+(idempotent, p. ex. après un push en échec).
 
 `blob` est en base64. `timestamp` est en millisecondes. Les mots de passe font
 au moins 8 caractères à la **création** (inscription, changement) ; le login

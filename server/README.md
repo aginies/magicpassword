@@ -95,6 +95,8 @@ All responses are JSON. Auth uses `Authorization: Bearer <token>`.
 | POST | `/api/login`    | `{email, password}` | `{token}` (401 if wrong) |
 | GET  | `/api/vault`    | — (auth) | `{blob, version, timestamp, checksum}` (404 if empty) |
 | PUT  | `/api/vault`    | `{blob, version[, timestamp], checksum}` (auth) | `{stored:true, version, timestamp, checksum}` |
+| POST | `/api/vault/lock` | — (auth) | `{locked:true, expires_at}` — 423 `{error, locked_by, expires_at}` if another session holds the lock |
+| DELETE | `/api/vault/lock` | — (auth) | `{released:true}` (idempotent) |
 | DELETE | `/api/account` | — (auth) | 204 |
 | DELETE | `/api/session` | — (auth) | `{revoked:true}` (401 without a valid token) |
 | GET | `/api/vault/history` | — (auth) | `{entries:[{id, version, timestamp, checksum, size}]}` (newest first, no blob) |
@@ -113,6 +115,18 @@ each push archives the previous blob, keeping the last 20 versions per
 account (`Db.maxVaultHistoryPerUser`); older ones are pruned. `PUT …/restore`
 re-assigns a fresh monotonic timestamp, so other devices pull the restored
 version at their next sync.
+
+**Push lock.** Clients that write coordinate through a per-vault lock
+(`lock → pull → push → unlock`): `POST /api/vault/lock` acquires it for the
+calling session with a 60 s TTL (re-`POST` renews it; an expired lock or the
+holder's own lock is re-acquirable, any other session's live lock answers
+**423** with `locked_by` — the session label — so the message can name the
+device). While a lock of another session is live, `PUT /api/vault` and
+`PUT …/restore` are refused with 423 for **everyone else** too (strict: old
+clients that push without the protocol just retry at their next tick — the
+write is refused, never silently overwritten). A successful `PUT /api/vault`
+or restore **releases the caller's lock automatically**; `DELETE /api/vault/lock`
+releases it explicitly (idempotent, e.g. after a failed push).
 
 `blob` is base64. `timestamp` is in milliseconds. Passwords must be at
 least 8 characters when **created** (register, change); login is not
