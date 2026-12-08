@@ -69,6 +69,7 @@ import { filterEntries } from './search.js';
 import { otpFromEntry, totpCodeAt, totpSecondsLeft } from './totp.js';
 import browser from './browser.js';
 import { matchesUrl } from './url_match.js';
+import { sha256 } from './crypto/hash.js';
 
 /** Réglage utilisateur : remplissage automatique (désactivé par défaut). */
 const AUTOFILL_KEY = 'autofillOnLoad';
@@ -1284,11 +1285,23 @@ document.addEventListener(
 // ─── Capture : « enregistrer ce login ? » ────────────────────────────────────
 
 /**
- * Dernier login proposé (origine + identifiant + mot de passe) : évite de
- * renvoyer la même capture à chaque soumission du même formulaire. Le mot de
- * passe ne sert qu'à la déduplication, en mémoire de frame uniquement.
+ * Empreinte (SHA-256 hex) de la dernière capture proposée — évite de renvoyer
+ * la même à chaque soumission du même formulaire.
+ *
+ * C'est un **hash**, pas la clé en clair : le mot de passe tapé ne doit pas
+ * subsister dans une seconde variable de frame après l'envoi (il ne sert qu'à
+ * la déduplication). Promesse plutôt que chaîne : deux soumissions rapprochées
+ * comparent la même empreinte une fois calculée, sans double envoi.
  */
-let lastCaptureKey: string | null = null;
+let lastCaptureKey: Promise<string> | null = null;
+
+/** SHA-256 hex d'une chaîne (même encodage UTF-8 que le reste de l'extension). */
+async function fingerprint(value: string): Promise<string> {
+  const digest = await sha256(new TextEncoder().encode(value));
+  let hex = '';
+  for (const b of digest) hex += b.toString(16).padStart(2, '0');
+  return hex;
+}
 
 /**
  * Soumission d'un formulaire de connexion → proposition d'enregistrer le login
@@ -1311,8 +1324,13 @@ async function maybeCaptureLogin(form: HTMLFormElement): Promise<void> {
   const username = (login.user?.value ?? '').trim();
   const password = login.pass.value;
   if (!username || !password) return;
-  const key = `${location.origin}\u0000${username}\u0000${password}`;
-  if (key === lastCaptureKey) return;
+  // Déduplication sur l'empreinte : le mot de passe n'est jamais conservé en
+  // clair dans la frame au-delà de cet envoi.
+  const keyPromise = fingerprint(
+    `${location.origin}\u0000${username}\u0000${password}`,
+  );
+  const key = await keyPromise;
+  if (lastCaptureKey && (await lastCaptureKey) === key) return;
   try {
     // Réponse déjà filtrée par le background sur l'URL de cette frame.
     const resp = await sendRequest<GetEntriesResponse>({ type: 'GET_ENTRIES' });
@@ -1323,7 +1341,7 @@ async function maybeCaptureLogin(form: HTMLFormElement): Promise<void> {
   } catch {
     return;
   }
-  lastCaptureKey = key;
+  lastCaptureKey = keyPromise;
   const siteTitle = document.title.trim() || location.hostname;
   void sendRequest({
     type: 'CAPTURED_LOGIN',

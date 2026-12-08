@@ -399,6 +399,11 @@ function makeEnv(opts: {
         navigator: { userAgent: 'node' },
         // The in-page generator uses `crypto.getRandomValues` (Web Crypto).
         crypto: globalThis.crypto,
+        // Globals texte standard du navigateur (aussi présents dans un content
+        // script réel) : utilisés notamment par l'empreinte de déduplication
+        // des captures de login.
+        TextEncoder: globalThis.TextEncoder,
+        TextDecoder: globalThis.TextDecoder,
         MutationObserver: class {
           private readonly cb: () => void;
           constructor(cb: () => void) {
