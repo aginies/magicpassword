@@ -132,6 +132,28 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   /// qu'un pull remplace le local.
   bool _pushPending = false;
 
+  /// Réessai différé d'un push refusé par le verrou d'un autre appareil (423).
+  ///
+  /// Le verrou dure au plus 60 s (TTL serveur) et un appareil qui pousse libère
+  /// le sien en finissant : un court délai suffit souvent. Mais on ne **dort**
+  /// pas sur le chemin de la sauvegarde (`VaultController.save` attend
+  /// `onSaved`) : on rend la main avec [pushPending] et on relance le push
+  /// depuis un timer.
+  Timer? _pushRetryTimer;
+
+  /// Tentatives de verrou restantes (voir [_pushLockAttempts]) — réarmées dès
+  /// qu'un verrou s'acquiert, pour qu'une future contention reparte de zéro.
+  int _pushLockAttemptsLeft = _pushLockAttempts;
+
+  /// Délai avant le réessai différé d'un push refusé (423).
+  static const _pushRetryDelay = Duration(seconds: 2);
+
+  /// Nombre de tentatives d'acquisition du verrou avant de laisser le push en
+  /// attente au prochain tick / retour au premier plan (le verrou peut durer
+  /// 60 s : boucler toutes les 2 s serait inutilement bavard). Même borné que
+  /// l'extension (`PUSH_LOCK_ATTEMPTS`).
+  static const _pushLockAttempts = 3;
+
   /// Dernier checksum **connu côté serveur** (pull ou push réussi).
   ///
   /// Deux économies : le tick de synchro s'arrête sur `GET /api/vault/meta`
@@ -299,6 +321,29 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
+  /// Programme le réessai différé d'un push refusé par le verrou d'un autre
+  /// appareil (423) — voir [_pushRetryTimer]. Un seul timer actif : deux
+  /// sauvegardes rapprochées ne multiplient pas les relances.
+  ///
+  /// Borné à [_pushLockAttempts] tentatives : au-delà, le push reste simplement
+  /// [pushPending] et sera rejoué par le tick de synchro / le retour au premier
+  /// plan — le coffre n'est bloqué que par le TTL du verrou de l'autre appareil.
+  void _schedulePushRetry() {
+    if (_pushLockAttemptsLeft <= 0) {
+      _pushLockAttemptsLeft = _pushLockAttempts;
+      return;
+    }
+    _pushLockAttemptsLeft--;
+    _pushRetryTimer?.cancel();
+    _pushRetryTimer = Timer(_pushRetryDelay, () {
+      _pushRetryTimer = null;
+      // Rien à rejouer si le push est déjà passé (tick de synchro, retour au
+      // premier plan) ou si une autre opération est en cours.
+      if (!_pushPending || !isAuthenticated || _busy) return;
+      unawaited(_pushLocalVault());
+    });
+  }
+
   // --- cycle de vie : pull au retour au premier plan -----------------------
 
   bool _observing = false;
@@ -338,6 +383,8 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
       _observing = false;
     }
     _stopAutoSyncTimer();
+    _pushRetryTimer?.cancel();
+    _pushRetryTimer = null;
     super.dispose();
   }
 
@@ -922,26 +969,31 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
         return false;
       }
 
-      // 1) Verrou de push. 423 : un autre appareil synchronise — on attend
-      //    un instant et on réessaie UNE fois, sinon on diffère au tick
-      //    suivant (le push est déjà rejouable via [pushPending]).
+      // 1) Verrou de push. 423 : un autre appareil synchronise — on rend la
+      //    main immédiatement ([pushPending]) et on relance le push plus tard
+      //    (voir [_schedulePushRetry]), sans bloquer la sauvegarde qui vient
+      //    de terminer sur une attente de quelques secondes.
+      var locked = false;
       try {
         await client.lockVault(token);
-      } on SyncVaultLockedException {
-        await Future<void>.delayed(const Duration(seconds: 2));
-        try {
-          await client.lockVault(token);
-        } on SyncVaultLockedException catch (e) {
-          _pushPending = true;
-          _error = e.lockedBy.isNotEmpty
-              ? 'Un autre appareil (${e.lockedBy}) synchronise le coffre — '
-                  'nouvelle tentative au prochain cycle.'
-              : e.message;
-          notifyListeners();
-          return false;
-        }
+        locked = true;
+        // Verrou acquis : le budget de tentatives est remis à neuf (une future
+        // contention repartira de zéro).
+        _pushLockAttemptsLeft = _pushLockAttempts;
+      } on SyncVaultLockedException catch (e) {
+        _pushPending = true;
+        _error = e.lockedBy.isNotEmpty
+            ? 'Un autre appareil (${e.lockedBy}) synchronise le coffre — '
+                'nouvelle tentative dans un instant.'
+            : e.message;
+        notifyListeners();
+        _schedulePushRetry();
+        return false;
       }
 
+      // Un push accepté libère le verrou côté serveur : le `finally` ci-dessous
+      // ne fera pas d'aller-retour de confirmation inutile.
+      var pushed = false;
       try {
         // 2) Pull sous verrou : le serveur ne doit pas avoir reçu de version
         //    plus récente entre notre dernier pull et ce push. Sinon on ne
@@ -972,6 +1024,7 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
         _lastPushedChecksum = result.checksum;
         _error = null;
         notifyListeners();
+        pushed = true;
         return true;
       } on SyncConflictException {
         // Le serveur a une version plus récente : on ne surcharge pas le local.
@@ -984,13 +1037,16 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
         notifyListeners();
         return false;
       } finally {
-        // Libération best-effort du verrou : sur échec du push (réseau, 5xx),
-        // sans cela le coffre resterait bloqué jusqu'au TTL (60 s) pour tous
-        // les autres appareils. Idempotent, y compris après un succès.
-        try {
-          await client.unlockVault(token);
-        } on SyncException {
-          // Hors ligne / jeton perdu : le TTL libérera le verrou.
+        // Libération best-effort du verrou : sur échec du push (réseau, 5xx,
+        // conflit détecté sous verrou), sans cela le coffre resterait bloqué
+        // jusqu'au TTL (60 s) pour tous les autres appareils. Au succès, le PUT
+        // l'a déjà libéré : on économise l'aller-retour de confirmation.
+        if (locked && !pushed) {
+          try {
+            await client.unlockVault(token);
+          } on SyncException {
+            // Hors ligne / jeton perdu : le TTL libérera le verrou.
+          }
         }
       }
     } on SyncAuthException catch (e) {

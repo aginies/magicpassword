@@ -460,12 +460,50 @@ void main() {
         'checksum': 'c-server',
       };
       state['lockedByOther'] = true;
+      final started = DateTime.now();
       await s.pushAfterSave(Uint8List.fromList([1, 2, 3]));
       expect(s.pushPending, true);
       expect(state['vault']['blob'], base64.encode([7, 7]));
       expect(s.error, contains('Autre appareil'));
-      // Le verrou a bien été tenté (et la 2 s d'attente du réessai unique).
-      expect(state['locks'], 2);
+      // Une seule tentative à l'appel : le réessai est **différé** (timer), pas
+      // en attente active — la sauvegarde qui précède ne bloque pas.
+      expect(state['locks'], 1);
+      expect(
+        DateTime.now().difference(started),
+        lessThan(const Duration(seconds: 1)),
+        reason: 'le push ne doit pas dormir en attendant le verrou',
+      );
+      s.dispose();
+    },
+  );
+
+  test(
+    'push refusé (423) puis verrou libéré → le réessai différé aboutit',
+    () async {
+      final s = makeService();
+      await s.connect('https://x', 'a@b.com', 'pw', register: true);
+      state['vault'] = {
+        'blob': base64.encode([7, 7]),
+        'version': 3,
+        'timestamp': 1000,
+        'checksum': 'c-server',
+      };
+      // Le réessai différé repart du **fichier local** (c'est ce que
+      // `_pushLocalVault` relit) : il doit donc exister. Et le local doit
+      // paraître plus récent que le serveur, sinon le pull sous verrou conclut
+      // à un conflit (comportement voulu : le serveur gagne).
+      File(vaultPath).writeAsBytesSync([1, 2, 3]);
+      await prefs.setInt('sync.timestamp', 5000);
+      state['lockedByOther'] = true;
+      await s.pushAfterSave(Uint8List.fromList([1, 2, 3]));
+      expect(s.pushPending, true);
+      // L'autre appareil a fini : son verrou est parti, le réessai différé
+      // (2 s) pousse le coffre local.
+      state['lockedByOther'] = false;
+      await waitFor(() => (state['pushes'] as int? ?? 0) > 0,
+          reason: 'le réessai différé n\'a pas repoussé le push');
+      expect(base64Decode((state['vault'] as Map)['blob'] as String), [1, 2, 3]);
+      expect(s.pushPending, false);
       s.dispose();
     },
   );
@@ -491,13 +529,16 @@ void main() {
     s.dispose();
   });
 
-  test('push réussi → lock puis unlock (libération confirmée)', () async {
+  test('push réussi → verrou pris, PAS d\'unlock de confirmation', () async {
     final s = makeService();
     await s.connect('https://x', 'a@b.com', 'pw', register: true);
     final pushed = await s.pushAfterSave(Uint8List.fromList([1, 2, 3]));
     expect(pushed, true);
     expect(state['locks'], 1);
-    expect(state['unlocks'], 1);
+    // Le PUT réussi libère le verrou côté serveur : aucun DELETE de plus
+    // (aller-retour économisé sur chaque sauvegarde).
+    expect(state['unlocks'], isNull,
+        reason: 'la libération est implicite au push réussi');
     s.dispose();
   });
 
