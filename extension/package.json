@@ -1,6 +1,6 @@
 {
   "name": "magicpassword-extension",
-  "version": "0.9.24",
+  "version": "0.9.27",
   "private": true,
   "type": "module",
   "description": "Extension navigateur MagicPassword (MV3) — lit le coffre PQC + KDBX4 et remplit les formulaires",
@@ -11,7 +11,7 @@
     "watch:chrome": "node esbuild.config.mjs --watch --chrome",
     "clean": "rm -rf dist dist-artifacts",
     "icons": "bash scripts/icons.sh",
-    "test": "tsx test/url_match.test.ts && tsx test/totp.test.ts && tsx test/search.test.ts && tsx test/autofill.test.ts && tsx test/content_dom.test.ts && tsx test/popup_dom.test.ts && tsx test/i18n.test.ts && tsx test/manifest_csp.test.ts && tsx test/manifest_action.test.ts && tsx test/manifest_version.test.ts && tsx test/manifest_filter.test.ts && tsx test/build_layout.test.ts && tsx test/interop.test.ts && tsx test/sync_client.test.ts && tsx test/source_tarball.test.ts",
+    "test": "tsx test/url_match.test.ts && tsx test/totp.test.ts && tsx test/search.test.ts && tsx test/autofill.test.ts && tsx test/content_dom.test.ts && tsx test/popup_dom.test.ts && tsx test/i18n.test.ts && tsx test/manifest_csp.test.ts && tsx test/manifest_action.test.ts && tsx test/manifest_version.test.ts && tsx test/manifest_filter.test.ts && tsx test/build_layout.test.ts && tsx test/interop.test.ts && tsx test/serializer.test.ts && tsx test/sync_client.test.ts && tsx test/source_tarball.test.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.test.json",
     "check:exports": "node scripts/check-exports.mjs",
     "lint:firefox": "node esbuild.config.mjs && web-ext lint --source-dir dist/firefox",

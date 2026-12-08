@@ -299,5 +299,117 @@
   },
   "clipboardHint": {
     "message": "🧹 Die Zwischenablage wird 45 Sekunden nach dem Kopieren eines Passworts oder Codes geleert."
+  },
+  "addEntry": {
+    "message": "➕ Neuer Eintrag",
+    "description": "Schaltfläche zum Hinzufügen eines Eintrags (Online-Modus)."
+  },
+  "entryFormNew": {
+    "message": "Neuer Eintrag",
+    "description": "Titel des Formulars zum Erstellen eines Eintrags."
+  },
+  "entryFormEdit": {
+    "message": "Eintrag bearbeiten",
+    "description": "Titel des Formulars zum Bearbeiten eines Eintrags."
+  },
+  "editEntry": {
+    "message": "Benutzername / Passwort bearbeiten",
+    "description": "Tooltip des Stifts zum Bearbeiten eines Eintrags."
+  },
+  "fieldTitle": {
+    "message": "Titel",
+    "description": "Feld „Titel“ eines Eintrags."
+  },
+  "fieldUsername": {
+    "message": "Benutzername",
+    "description": "Feld „Benutzername“ eines Eintrags."
+  },
+  "fieldPassword": {
+    "message": "Passwort",
+    "description": "Feld „Passwort“ eines Eintrags."
+  },
+  "fieldUrl": {
+    "message": "URL",
+    "description": "Feld „URL“ eines Eintrags."
+  },
+  "save": {
+    "message": "Speichern",
+    "description": "Schaltfläche „Speichern“ (Formular, Capture-Banner)."
+  },
+  "cancel": {
+    "message": "Abbrechen",
+    "description": "Schaltfläche zum Abbrechen des Formulars."
+  },
+  "saving": {
+    "message": "Wird gespeichert…",
+    "description": "Zustand der Schaltfläche während des Übertragens."
+  },
+  "retry": {
+    "message": "Erneut versuchen",
+    "description": "Schaltfläche zum Wiederholen nach fehlgeschlagener Übertragung."
+  },
+  "pushed": {
+    "message": "✓ Auf den Server übertragen",
+    "description": "Status: Der Patch hat den Server erreicht."
+  },
+  "captureLogin": {
+    "message": "Diesen Login speichern?",
+    "description": "Banner: auf einer Seite eingegebener Login, zum Speichern angeboten."
+  },
+  "captureIgnore": {
+    "message": "Ignorieren",
+    "description": "Banner: den erfassten Login verwerfen."
+  },
+  "errorFieldPassword": {
+    "message": "Passwort eingeben.",
+    "description": "Formular: leeres Passwort."
+  },
+  "errorLockedBy": {
+    "message": "Ein anderes Gerät synchronisiert gerade den Tresor — später erneut versuchen.",
+    "description": "Übertragung abgelehnt: 423, Sperre von einem anderen Gerät."
+  },
+  "errorStale": {
+    "message": "Der Tresor hat sich seit der Anzeige geändert — aktualisieren und erneut versuchen.",
+    "description": "Übertragung abgelehnt: Ziel des Patches ist auf dem Server nicht mehr da."
+  },
+  "errorBadPatch": {
+    "message": "Ungültige Änderung — öffnen Sie den Tresor erneut und versuchen Sie es wieder.",
+    "description": "Übertragung abgelehnt: Änderung als fehlerhaft abgelehnt."
+  },
+  "errorKeysChanged": {
+    "message": "Das Master-Passwort wurde auf einem anderen Gerät geändert — Tresor neu öffnen.",
+    "description": "Übertragung abgelehnt: Tresorschlüssel wurden anderswo geändert."
+  },
+  "errorVaultLocked": {
+    "message": "Tresor gesperrt — zum Speichern erneut öffnen.",
+    "description": "Übertragung abgelehnt: lokaler Tresor ist gesperrt."
+  },
+  "errorLocalMode": {
+    "message": "Lokaler Dateimodus: Schreiben auf den Server ist nicht möglich.",
+    "description": "Übertragung abgelehnt: lokaler Dateimodus."
+  },
+  "syncNow": {
+    "message": "Synchronisieren",
+    "description": "Schaltfläche in der Kopfzeile: Latesten Server-Blob laden."
+  },
+  "lastSyncTitle": {
+    "message": "Letzte Synchro: ",
+    "description": "Präfix des Tooltipps zur letzten Synchronisation."
+  },
+  "neverSynced": {
+    "message": "Nie synchronisiert",
+    "description": "Keine erfolgreiche Synchronisation seit dem Sitzungsbeginn."
+  },
+  "syncFailed": {
+    "message": "Synchro fehlgeschlagen",
+    "description": "Fehlerlabel der Schaltfläche Synchronisieren."
+  },
+  "showPassword": {
+    "message": "Passwort anzeigen",
+    "description": "Tooltip des Auges: zeigt das Passwort des Formulars."
+  },
+  "hidePassword": {
+    "message": "Passwort verbergen",
+    "description": "Tooltip des Auges: verbirgt das Passwort des Formulars."
   }
 }

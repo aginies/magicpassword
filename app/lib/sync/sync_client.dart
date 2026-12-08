@@ -14,6 +14,7 @@ export 'http_transport.dart'
         SyncException,
         SyncAuthException,
         SyncConflictException,
+        SyncVaultLockedException,
         SyncNetworkException,
         isAllowedServerUrl;
 
@@ -23,6 +24,24 @@ export 'http_transport.dart'
 /// Sert aussi d'identité du blob pour la synchro : deux blobs de checksum
 /// identique sont le même contenu, donc rien à pousser.
 String vaultChecksum(Uint8List blob) => sha256.convert(blob).toString();
+
+/// Corps d'erreur 423 (`{error, locked_by, expires_at}`) →
+/// [SyncVaultLockedException]. Corps non-JSON : message générique.
+SyncVaultLockedException vaultLockedFrom(String body) {
+  var message = 'vault is locked by another device';
+  var lockedBy = '';
+  var expiresAt = 0;
+  try {
+    final j = jsonDecode(body) as Map<String, dynamic>;
+    message = j['error'] as String? ?? message;
+    lockedBy = j['locked_by'] as String? ?? '';
+    expiresAt = (j['expires_at'] as num?)?.toInt() ?? 0;
+  } catch (_) {
+    /* corps non-JSON : on garde le message générique */
+  }
+  return SyncVaultLockedException(message,
+      lockedBy: lockedBy, expiresAt: expiresAt);
+}
 
 /// Métadonnées d'un coffre synchronisé (blob chiffré + version/timestamp/
 /// checksum). Le blob est l'enveloppe MPQ1 déjà chiffrée PQC (E2E).
@@ -283,6 +302,28 @@ class SyncClient {
     return VaultMetaInfo.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
   }
 
+  /// Acquiert le verrou de push (protocole `lock → pull → push → unlock`).
+  ///
+  /// Renvoie la date d'expiration (ms epoch) du verrou acquis. Lève
+  /// [SyncVaultLockedException] (423) si un autre appareil le tient :
+  /// [SyncVaultLockedException.lockedBy] est alors son label de session.
+  Future<int> lockVault(String token) async {
+    final res = await _send('POST', 'api/vault/lock', token);
+    if (res.statusCode == 423) throw vaultLockedFrom(res.body);
+    _requireOk(res);
+    final j = jsonDecode(res.body) as Map<String, dynamic>;
+    return j['expires_at'] as int;
+  }
+
+  /// Libère le verrou de push de la session appelante (idempotent côté
+  /// serveur : appelable même si le push l'a déjà libéré, ou si le verrou a
+  /// déjà expiré).
+  Future<void> unlockVault(String token) async {
+    final res = await _send('DELETE', 'api/vault/lock', token);
+    if (res.statusCode == 401) return; // jeton perdu : le TTL libérera
+    _requireOk(res);
+  }
+
   /// Pousse le coffre. Renvoie [PushResult] : soit stocké, soit conflit
   /// (le serveur a une version plus récente, renvoyée dans [PushResult.currentBlob]).
   Future<PushResult> push(String token, VaultMeta meta) async {
@@ -293,6 +334,9 @@ class SyncClient {
         'server has a newer vault',
         base64.decode(j['blob'] as String),
       );
+    }
+    if (res.statusCode == 423) {
+      throw vaultLockedFrom(res.body);
     }
     _requireOk(res);
     final j = jsonDecode(res.body) as Map<String, dynamic>;
@@ -365,10 +409,13 @@ class SyncClient {
 
   /// Restaure une version de l'historique comme coffre courant. Renvoie les
   /// métriques de la version courante après restauration, **ou `null` si
-  /// l'id est inconnu** (404).
+  /// l'id est inconnu** (404). Lève [SyncVaultLockedException] (423) si un
+  /// autre appareil tient le verrou de push — la restauration est soumise au
+  /// même protocole que `PUT /api/vault`.
   Future<VaultMetaInfo?> restoreVault(String token, int id) async {
     final res = await _send('PUT', 'api/vault/history/$id/restore', token);
     if (res.statusCode == 404) return null;
+    if (res.statusCode == 423) throw vaultLockedFrom(res.body);
     _requireOk(res);
     return VaultMetaInfo.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
   }

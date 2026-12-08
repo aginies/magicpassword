@@ -29,6 +29,20 @@ class SyncConflictException extends SyncException {
   final Uint8List? currentBlob;
 }
 
+/// 423 : le coffre est verrouillé par un autre appareil (protocole
+/// `lock → pull → push → unlock`). [lockedBy] est le label de session du
+/// détenteur (« Vos appareils »), `''` si inconnu ; [expiresAt] en
+/// millisecondes epoch — le plus tôt où le verrou pourra être repris.
+class SyncVaultLockedException extends SyncException {
+  SyncVaultLockedException(
+    String message, {
+    this.lockedBy = '',
+    this.expiresAt = 0,
+  }) : super(message, 423);
+  final String lockedBy;
+  final int expiresAt;
+}
+
 /// Erreur réseau (pas de serveur, timeout, DNS, …).
 class SyncNetworkException extends SyncException {
   SyncNetworkException(String message) : super(message, null);

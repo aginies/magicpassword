@@ -66,7 +66,7 @@ class Db {
   /// Version du schéma décrivante l'état **courant** de la base.
   ///
   /// Toute migration ajoutée doit incrémenter cette constante.
-  static const int schemaVersion = 5;
+  static const int schemaVersion = 6;
 
   /// Version de schéma stockée dans la base (`PRAGMA user_version`).
   int _userVersion() {
@@ -95,6 +95,7 @@ class Db {
       (3, _hashSessionTokens),
       (4, _ensureSessionsTable),
       (5, _createVaultAndGroupTables),
+      (6, _createVaultLockTable),
     ];
     var version = _userVersion();
     for (final (stepVersion, apply) in migrations) {
@@ -258,6 +259,22 @@ class Db {
         created_at INTEGER NOT NULL,
         expires_at INTEGER NOT NULL,
         label TEXT NOT NULL DEFAULT ''
+      );
+    ''');
+
+  /// Table du **verrou de push** du coffre personnel : « l'appareil X va
+  /// pousser ». Une ligne par utilisateur (le coffre n'a qu'un seul écrivant à
+  /// la fois), identifiée par le rowid de la session porteuse du jeton.
+  ///
+  /// Pas de clé étrangère vers `sessions` : SQLite ne référence que la clé
+  /// primaire (`token_hash`), pas le rowid exposé aux clients. Les verrous
+  /// orphelins (session révoquée) sont purgés à l'acquisition et expirent
+  /// quand même via `expires_at` (TTL).
+  void _createVaultLockTable() => _db.execute('''
+      CREATE TABLE IF NOT EXISTS vault_lock (
+        user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        session_id INTEGER NOT NULL,
+        expires_at INTEGER NOT NULL
       );
     ''');
 
@@ -483,25 +500,47 @@ class Db {
     // Purge des sessions expirées à la création d'une nouvelle session (login /
     // register) plutôt qu'à chaque requête authentifiée, qui est un chemin de
     // lecture : on évite ainsi une écriture (DELETE) sur chaque GET/PUT /vault.
+    // Une session purgée peut tenir un verrou de push : on libère son verrou
+    // ici, sinon un rowid réattribué hériterait du verrou (même garde que
+    // [deleteSessionById] — `vault_lock` n'a pas de clé étrangère vers
+    // `sessions`).
+    final purgedRowIds = _db
+        .select('SELECT rowid FROM sessions WHERE expires_at <= ?', [nowMs])
+        .map((r) => r['rowid'] as int)
+        .toList();
     _db.execute('DELETE FROM sessions WHERE expires_at <= ?', [nowMs]);
+    for (final rowId in purgedRowIds) {
+      releaseVaultLock(rowId);
+    }
     _db.execute(
       'INSERT INTO sessions (token_hash, user_id, created_at, expires_at, '
       'label) VALUES (?, ?, ?, ?, ?)',
       [tokenHash, userId, nowMs, expiresAtMs, label],
     );
     // Ne garde que les [maxSessionsPerUser] sessions les plus récentes de
-    // l'utilisateur (la courante n'est jamais supprimée).
-    _db.execute('''
-      DELETE FROM sessions
-      WHERE user_id = ?
-        AND token_hash <> ?
-        AND rowid IN (
+    // l'utilisateur (la courante n'est jamais supprimée). La session évincée
+    // peut tenir un verrou de push : on le libère (voir plus haut).
+    final evictedRowIds = _db
+        .select('''
           SELECT rowid FROM sessions
           WHERE user_id = ?
-          ORDER BY created_at DESC, token_hash DESC
-          LIMIT -1 OFFSET ?
-        )
-    ''', [userId, tokenHash, userId, maxSessionsPerUser]);
+            AND token_hash <> ?
+            AND rowid IN (
+              SELECT rowid FROM sessions
+              WHERE user_id = ?
+              ORDER BY created_at DESC, token_hash DESC
+              LIMIT -1 OFFSET ?
+            )
+        ''', [userId, tokenHash, userId, maxSessionsPerUser])
+        .map((r) => r['rowid'] as int)
+        .toList();
+    if (evictedRowIds.isNotEmpty) {
+      _db.execute('DELETE FROM sessions WHERE rowid IN '
+          '(${evictedRowIds.join(',')})');
+      for (final rowId in evictedRowIds) {
+        releaseVaultLock(rowId);
+      }
+    }
   }
 
   /// Renvoie l'id utilisateur du [token] s'il est valide (non expiré), sinon
@@ -520,10 +559,20 @@ class Db {
   /// Utilisé après un changement de mot de passe : les autres appareils sont
   /// déconnectés, l'appareil à l'origine du changement reste connecté.
   void deleteSessionsExcept(int userId, String keepToken) {
+    final rowIds = _db
+        .select(
+          'SELECT rowid FROM sessions WHERE user_id = ? AND token_hash <> ?',
+          [userId, hashToken(keepToken)],
+        )
+        .map((r) => r['rowid'] as int)
+        .toList();
     _db.execute(
       'DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?',
       [userId, hashToken(keepToken)],
     );
+    for (final rowId in rowIds) {
+      releaseVaultLockFor(userId, rowId);
+    }
   }
 
   /// Supprime la session portée par [token] (déconnexion explicite).
@@ -531,10 +580,14 @@ class Db {
   /// Sans effet si le jeton est inconnu ou déjà expiré : la déconnexion est
   /// idempotente, un client peut la rejouer après une coupure réseau.
   void deleteSession(String token) {
+    final rowId = sessionRowIdForToken(token);
     _db.execute(
       'DELETE FROM sessions WHERE token_hash = ?',
       [hashToken(token)],
     );
+    // Libère un éventuel verrou de push tenu par cette session (voir
+    // [deleteSessionById] : rowid réattribué, appareil révoqué).
+    if (rowId != null) releaseVaultLock(rowId);
   }
 
   /// Sessions de l'utilisateur [userId], de la plus récente à la plus ancienne
@@ -579,7 +632,12 @@ class Db {
       'DELETE FROM sessions WHERE rowid = ? AND user_id = ?',
       [rowId, userId],
     );
-    return _changed() > 0;
+    final deleted = _changed() > 0;
+    // Le verrou de push tenu par cette session est libéré : sinon un
+    // rowid réattribué plus tard hériterait du verrou, et un appareil
+    // révoqué pourrait retenir le coffre jusqu'à l'expiration du TTL.
+    if (deleted) releaseVaultLockFor(userId, rowId);
+    return deleted;
   }
 
   /// Renomme la session `rowId` du compte `userId` (label déjà tronqué à 64
@@ -591,6 +649,111 @@ class Db {
     _db.execute(
       'UPDATE sessions SET label = ? WHERE rowid = ? AND user_id = ?',
       [label, rowId, userId],
+    );
+    return _changed() > 0;
+  }
+
+  // --- verrou de push --------------------------------------------------------
+  //
+  // Protocole « lock → pull → push → unlock » : avant de pousser le coffre, un
+  // appareil acquiert un verrou (60 s) ; pendant ce temps, tout autre appareil
+  // (et tout client ancien qui pousse sans connaître le protocole) se voit
+  // répondre 423 sur `PUT /api/vault`. Le push du détenteur **libère
+  // automatiquement** le verrou : une transaction logique finie par un PUT.
+  //
+  // Un verrou mort (client crashé, réseau coupé) expire par lui-même : pas de
+  // heartbeat, pas de libération forcée manuelle.
+
+  /// Résultat de [acquireVaultLock].
+  ///
+  /// - `acquired` : le verrou est (ré)attribué à la session appelante ;
+  ///   [expiresAt] est sa date d'expiration (ms epoch).
+  /// - sinon : un autre appareil détient encore le verrou — [lockedBy] est son
+  ///   label (« Vos appareils », `''` si la session a disparu entre-temps) et
+  ///   [expiresAt] l'expiration du verrou étranger (le client sait alors quand
+  ///   réessayer).
+  ({bool acquired, String lockedBy, int expiresAt}) acquireVaultLock(
+    int userId,
+    int sessionId,
+    int nowMs,
+    int ttlMs,
+  ) {
+    late ({bool acquired, String lockedBy, int expiresAt}) result;
+    _tx(() {
+      // Un verrou expiré (ou porté par une session déjà révoquée) est
+      // écarté avant toute lecture : l'acquisition est ensuite atomique.
+      _db.execute(
+        'DELETE FROM vault_lock WHERE user_id = ? AND expires_at <= ?',
+        [userId, nowMs],
+      );
+      final existing = _db.select(
+        'SELECT session_id FROM vault_lock WHERE user_id = ?',
+        [userId],
+      );
+      if (existing.isNotEmpty && existing.first['session_id'] != sessionId) {
+        final info = vaultLockInfo(userId, nowMs)!;
+        result = (acquired: false, lockedBy: info.lockedBy, expiresAt: info.expiresAt);
+        return;
+      }
+      final expiresAt = nowMs + ttlMs;
+      _db.execute(
+        'INSERT INTO vault_lock (user_id, session_id, expires_at) '
+        'VALUES (?, ?, ?) '
+        'ON CONFLICT(user_id) DO UPDATE SET '
+        '  session_id = excluded.session_id, '
+        '  expires_at = excluded.expires_at',
+        [userId, sessionId, expiresAt],
+      );
+      result = (acquired: true, lockedBy: '', expiresAt: expiresAt);
+    });
+    return result;
+  }
+
+  /// État du verrou de push non expiré de [userId] : session porteuse (rowid),
+  /// son label (`''` si la session n'existe plus) et expiration. `null` s'il n'y
+  /// a pas de verrou (ou s'il est expiré — la lecture seule n'efface pas, la
+  /// purge a lieu à l'acquisition).
+  ({int sessionId, String lockedBy, int expiresAt})? vaultLockInfo(
+    int userId,
+    int nowMs,
+  ) {
+    final rs = _db.select(
+      'SELECT l.session_id, l.expires_at, COALESCE(s.label, \'\') AS label '
+      'FROM vault_lock l '
+      // Le rowid de session peut être réattribué à un compte différent
+      // (`sessions` n'a pas d'AUTOINCREMENT) : la jointure est bornée au
+      // compte du verrou — un label étranger ne peut jamais fuiter ici.
+      'LEFT JOIN sessions s ON s.rowid = l.session_id '
+      '  AND s.user_id = l.user_id '
+      'WHERE l.user_id = ? AND l.expires_at > ?',
+      [userId, nowMs],
+    );
+    if (rs.isEmpty) return null;
+    final row = rs.first;
+    return (
+      sessionId: row['session_id'] as int,
+      lockedBy: (row['label'] as String?) ?? '',
+      expiresAt: row['expires_at'] as int,
+    );
+  }
+
+  /// Libère le verrou de push **de la session [sessionId]** uniquement.
+  /// Renvoie `true` si un verrou a été supprimé (idempotent : `false` si
+  /// aucune session ne le tenait — la déconnexion peut toujours appeler).
+  bool releaseVaultLock(int sessionId) {
+    _db.execute('DELETE FROM vault_lock WHERE session_id = ?', [sessionId]);
+    return _changed() > 0;
+  }
+
+  /// Libère le verrou de push du coffre [userId] **si** c'est bien la session
+  /// [sessionId] qui le tient. Utilisé en fin de push : la libération est
+  /// conditionnée à la détention pour qu'un appareil ne puisse pas relâcher le
+  /// verrou d'un autre (il n'aurait pas pu l'acquérir, mais la garde coûte
+  /// rien et rend l'invariant explicite).
+  bool releaseVaultLockFor(int userId, int sessionId) {
+    _db.execute(
+      'DELETE FROM vault_lock WHERE user_id = ? AND session_id = ?',
+      [userId, sessionId],
     );
     return _changed() > 0;
   }

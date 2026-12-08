@@ -20,7 +20,7 @@
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      width: 420px;
+      width: 480px;
       font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
       background: var(--bg);
       color: var(--text);
@@ -47,7 +47,16 @@
     body.locked header h1 { color: var(--locked-ink); }
     body.locked .gen-icon { background: rgba(28, 25, 23, .16); color: var(--locked-ink); }
     body.locked .gen-icon:hover { background: rgba(28, 25, 23, .3); }
-    .header-actions { display: flex; gap: 8px; }
+    .header-actions { display: flex; align-items: center; gap: 8px; }
+    /* Groupe « Synchroniser » (mode en ligne, coffre déverrouillé) : date +
+       heure de la dernière synchro à gauche du bouton, comme dans l'app. */
+    .sync-group { display: flex; align-items: center; gap: 6px; }
+    .sync-at {
+      font-size: 10px; color: var(--muted); white-space: nowrap;
+      max-width: 92px; overflow: hidden; text-overflow: ellipsis;
+    }
+    .sync-group.busy #syncBtn { opacity: .45; pointer-events: none; }
+    .sync-group.error .sync-at { color: var(--danger); }
     .lock-btn {
       background: var(--panel-2); color: var(--text); border: none;
       padding: 6px 12px; border-radius: 8px; cursor: pointer; font-size: 13px;
@@ -164,8 +173,8 @@
     }
     .vault-name .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
     .vault-name #vaultName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    /* Case « remplissage auto » à droite du nom du coffre (accès rapide,
-       synchronisée avec la case des réglages plus bas). */
+    /* Case « remplissage auto » à droite du nom du coffre, avant l'icône de
+       génération (accès rapide, synchronisée avec la case des réglages). */
     .autofill-quick {
       display: flex; align-items: center; gap: 5px; margin: 0;
       font-size: 11px; color: var(--muted); cursor: pointer; white-space: nowrap;
@@ -218,6 +227,60 @@
     .mode-btn.active { border-color: var(--accent); color: var(--text); background: rgba(56,189,248,.12); }
     /* Champs en lecture seule (URL du serveur, email) : grisés. */
     input.readonly { background: var(--panel-2); color: var(--muted); cursor: default; }
+    /* Bandeau « Enregistrer ce login ? » : login tapé sur une page web, proposé
+       pendant 10 min (mémoire seule côté background). */
+    .capture-banner {
+      display: flex; align-items: center; gap: 8px;
+      margin: 0 0 10px; padding: 8px 10px;
+      background: rgba(56,189,248,.12); border: 1px solid var(--accent);
+      border-radius: 8px; font-size: 12px;
+    }
+    .capture-banner .capture-text {
+      flex: 1; min-width: 0; color: var(--text);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .capture-banner .copy-btn { flex: none; }
+    /* Bouton « Nouvelle entrée » + formulaire en ligne (mode en ligne seul). */
+    .add-btn {
+      width: 100%; margin-top: 8px; padding: 8px;
+      background: var(--panel); color: var(--muted);
+      border: 1px dashed var(--panel-2); border-radius: 8px;
+      font-size: 13px; cursor: pointer;
+    }
+    .add-btn:hover { color: var(--text); border-color: var(--accent); background: rgba(56,189,248,.08); }
+    .entry-form {
+      margin-top: 8px; padding: 12px;
+      background: var(--panel); border: 1px solid var(--panel-2); border-radius: 8px;
+    }
+    .entry-form .form-title { font-size: 13px; font-weight: 700; margin-bottom: 2px; }
+    .entry-form label { margin-top: 8px; }
+    .entry-form input[type="text"], .entry-form input[type="password"] {
+      width: 100%; padding: 8px 10px; font-size: 13px;
+      border-radius: 8px; border: 1px solid var(--panel-2);
+      background: var(--bg); color: var(--text);
+    }
+    /* Œil afficher/masquer à l'intérieur du champ mot de passe (comme l'app). */
+    .pass-wrap { position: relative; }
+    .pass-wrap input { padding-right: 34px; }
+    .pass-toggle {
+      position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+      background: none; border: none; padding: 2px; cursor: pointer;
+      font-size: 14px; line-height: 1; opacity: .55;
+    }
+    .pass-toggle:hover { opacity: 1; }
+    .entry-form .form-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+    /* Statut du push : succès (vert, effacé après quelques secondes) ou échec
+       (rouge, persistant, avec « Réessayer »). */
+    .push-status {
+      display: flex; align-items: center; gap: 8px;
+      margin-top: 8px; padding: 8px 12px; border-radius: 8px; font-size: 13px;
+    }
+    .push-status.ok { background: rgba(52,211,153,.14); color: var(--ok); }
+    .push-status.err { background: rgba(248,113,113,.12); color: var(--danger); }
+    .push-status .push-msg { flex: 1; min-width: 0; }
+    /* Crayon « modifier » d'une entrée (mode en ligne, entrée avec UUID). */
+    .edit-btn { color: var(--muted); }
+    .edit-btn:hover { color: var(--accent); }
     [hidden] { display: none !important; }
   </style>
 </head>
@@ -229,6 +292,14 @@
            (ou d'URL/email, auto-lock) obligeait à déverrouiller d'abord. -->
       <button id="headerConfigBtn" class="gen-icon" data-i18n-title="openConfig"
         title="Configuration" aria-label="Configuration">⚙️</button>
+      <!-- Synchronisation manuelle (mode en ligne, déverrouillé) : tire le
+           dernier blob serveur ; la date + heure de dernière synchro est
+           affichée à gauche du bouton, comme dans l'app. -->
+      <div id="syncGroup" class="sync-group" hidden>
+        <span id="syncAt" class="sync-at"></span>
+        <button id="syncBtn" class="gen-icon" data-i18n-title="syncNow"
+          title="Synchroniser" aria-label="Synchroniser">🔄</button>
+      </div>
       <button id="lockBtn" class="lock-btn" data-i18n="lock" hidden>🔒 Verrouiller</button>
     </div>
   </header>
@@ -301,19 +372,53 @@
     <section id="unlockedView" hidden>
       <div class="vault-name">
         <span class="dot"></span><span id="vaultName"></span>
-        <button id="generateBtn" class="gen-icon" data-i18n-title="generatePassword">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="5.5" cy="5.5" r="1.1" fill="currentColor"/><circle cx="10.5" cy="5.5" r="1.1" fill="currentColor"/><circle cx="5.5" cy="10.5" r="1.1" fill="currentColor"/><circle cx="10.5" cy="10.5" r="1.1" fill="currentColor"/></svg>
-        </button>
         <label class="autofill-quick" data-i18n-title="autofillOnLoad">
           <input type="checkbox" id="autofillQuickChk">
           <span data-i18n="autofillShort">Remplissage auto</span>
         </label>
+        <button id="generateBtn" class="gen-icon" data-i18n-title="generatePassword">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="5.5" cy="5.5" r="1.1" fill="currentColor"/><circle cx="10.5" cy="5.5" r="1.1" fill="currentColor"/><circle cx="5.5" cy="10.5" r="1.1" fill="currentColor"/><circle cx="10.5" cy="10.5" r="1.1" fill="currentColor"/></svg>
+        </button>
         <button id="configBtn" class="gen-icon" data-i18n-title="openConfig" title="Configuration">⚙️</button>
+      </div>
+      <!-- Bandeau « Enregistrer ce login ? » : login tapé sur une page web,
+           capturé par le content script (mode en ligne uniquement). -->
+      <div id="captureBanner" class="capture-banner" hidden>
+        <span class="capture-text" id="captureText"></span>
+        <button id="captureSaveBtn" class="copy-btn" data-i18n="save">Enregistrer</button>
+        <button id="captureIgnoreBtn" class="copy-btn" data-i18n="captureIgnore">Ignorer</button>
       </div>
       <div class="search-wrap">
         <input type="search" id="searchInput" data-i18n-placeholder="searchPlaceholder" placeholder="Rechercher (titre, utilisateur, URL)…">
         <button id="searchClearBtn" class="search-clear" type="button" hidden
           data-i18n-title="searchClear" title="Effacer la recherche" aria-label="Effacer la recherche">✕</button>
+      </div>
+      <!-- Création / édition d'entrée (mode en ligne uniquement) : bouton +
+           formulaire en ligne + statut du push. -->
+      <button id="addEntryBtn" class="add-btn" data-i18n="addEntry" hidden>➕ Nouvelle entrée</button>
+      <form id="entryForm" class="entry-form" hidden>
+        <div class="form-title" id="entryFormTitle"></div>
+        <label for="entryTitleInput" data-i18n="fieldTitle">Titre</label>
+        <input type="text" id="entryTitleInput" autocomplete="off">
+        <label for="entryUserInput" data-i18n="fieldUsername">Identifiant</label>
+        <input type="text" id="entryUserInput" autocomplete="off">
+        <label for="entryPassInput" data-i18n="fieldPassword">Mot de passe</label>
+        <div class="pass-wrap">
+          <input type="password" id="entryPassInput" autocomplete="new-password">
+          <button type="button" id="entryPassToggle" class="pass-toggle"
+            data-i18n-title="showPassword" title="Afficher le mot de passe"
+            aria-label="Afficher le mot de passe">👁️</button>
+        </div>
+        <label for="entryUrlInput" data-i18n="fieldUrl">URL</label>
+        <input type="text" id="entryUrlInput" autocomplete="off" inputmode="url">
+        <div class="form-actions">
+          <button type="button" id="entryCancelBtn" class="copy-btn" data-i18n="cancel">Annuler</button>
+          <button type="submit" id="entrySaveBtn" class="copy-btn" data-i18n="save">Enregistrer</button>
+        </div>
+      </form>
+      <div id="pushStatus" class="push-status" hidden>
+        <span class="push-msg" id="pushMsg"></span>
+        <button type="button" id="pushRetryBtn" class="copy-btn" data-i18n="retry" hidden>Réessayer</button>
       </div>
       <!-- Favoris : section repliée en haut (remplace l'ancien tableau 2FA).
            Le code 2FA de chaque entrée s'affiche dans l'entrée elle-même. -->

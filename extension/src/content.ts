@@ -69,6 +69,7 @@ import { filterEntries } from './search.js';
 import { otpFromEntry, totpCodeAt, totpSecondsLeft } from './totp.js';
 import browser from './browser.js';
 import { matchesUrl } from './url_match.js';
+import { sha256 } from './crypto/hash.js';
 
 /** Réglage utilisateur : remplissage automatique (désactivé par défaut). */
 const AUTOFILL_KEY = 'autofillOnLoad';
@@ -1276,6 +1277,86 @@ document.addEventListener(
     // Cliquer hors du widget referme le panneau.
     if (panel.style.display === 'block' && !host.contains(e.target as Node)) {
       hidePanel();
+    }
+  },
+  true,
+);
+
+// ─── Capture : « enregistrer ce login ? » ────────────────────────────────────
+
+/**
+ * Empreinte (SHA-256 hex) de la dernière capture proposée — évite de renvoyer
+ * la même à chaque soumission du même formulaire.
+ *
+ * C'est un **hash**, pas la clé en clair : le mot de passe tapé ne doit pas
+ * subsister dans une seconde variable de frame après l'envoi (il ne sert qu'à
+ * la déduplication). Promesse plutôt que chaîne : deux soumissions rapprochées
+ * comparent la même empreinte une fois calculée, sans double envoi.
+ */
+let lastCaptureKey: Promise<string> | null = null;
+
+/** SHA-256 hex d'une chaîne (même encodage UTF-8 que le reste de l'extension). */
+async function fingerprint(value: string): Promise<string> {
+  const digest = await sha256(new TextEncoder().encode(value));
+  let hex = '';
+  for (const b of digest) hex += b.toString(16).padStart(2, '0');
+  return hex;
+}
+
+/**
+ * Soumission d'un formulaire de connexion → proposition d'enregistrer le login
+ * tapé (bandeau « Enregistrer ce login ? » dans le popup).
+ *
+ * On ne capture que ce que le coffre **ne connaît pas** : si une entrée du
+ * site porte déjà cet identifiant (même ou autre mot de passe), rien n'est
+ * envoyé — modifier un login existant se fait depuis le popup (crayon), pas
+ * par capture, pour ne pas créer de doublons. Le mot de passe tapé ne part
+ * qu'au background (mémoire seule, TTL 10 min), jamais sur disque.
+ */
+async function maybeCaptureLogin(form: HTMLFormElement): Promise<void> {
+  if (!isPrimaryFrame) return;
+  // Formulaire réellement soumis = celui du formulaire ; on ignore les champs
+  // de création de mot de passe (inscription / changement) : findLoginForm
+  // les écarte déjà.
+  const inputs = Array.from(form.querySelectorAll('input')) as HTMLInputElement[];
+  const login = findLoginForm(inputs);
+  if (!login?.pass) return;
+  const username = (login.user?.value ?? '').trim();
+  const password = login.pass.value;
+  if (!username || !password) return;
+  // Déduplication sur l'empreinte : le mot de passe n'est jamais conservé en
+  // clair dans la frame au-delà de cet envoi.
+  const keyPromise = fingerprint(
+    `${location.origin}\u0000${username}\u0000${password}`,
+  );
+  const key = await keyPromise;
+  if (lastCaptureKey && (await lastCaptureKey) === key) return;
+  try {
+    // Réponse déjà filtrée par le background sur l'URL de cette frame.
+    const resp = await sendRequest<GetEntriesResponse>({ type: 'GET_ENTRIES' });
+    const known = (resp?.entries ?? []).some(
+      (e) => e.username.trim() === username,
+    );
+    if (known) return;
+  } catch {
+    return;
+  }
+  lastCaptureKey = keyPromise;
+  const siteTitle = document.title.trim() || location.hostname;
+  void sendRequest({
+    type: 'CAPTURED_LOGIN',
+    capture: { siteTitle, username, password, url: location.origin },
+  });
+}
+
+document.addEventListener(
+  'submit',
+  (e) => {
+    const form = e.target;
+    // `tagName` (et non `instanceof`) : idiomme du fichier (`allInputs`,
+    // ligne ~189) et robuste dans les contextes où `instanceof` échoue.
+    if ((form as Element | null)?.tagName === 'FORM') {
+      void maybeCaptureLogin(form as HTMLFormElement);
     }
   },
   true,

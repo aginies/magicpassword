@@ -9,14 +9,19 @@
  * page (mutations DOM → GET_ENTRIES) ne reporte jamais le verrouillage.
  *
  * Deux sources de coffre, au choix de l'utilisateur (`vaultSource`) :
- * - **local** : un fichier `.mpvault` chargé par le popup ;
+ * - **local** : un fichier `.mpvault` chargé par le popup ; lecture seule.
  * - **online** : le serveur de synchronisation (login → jeton en
- *   `storage.session`, pull → blob chiffré, déchiffrement local). Lecture
- *   seule : l'extension n'écrit jamais au serveur.
+ *   `storage.session`, pull → blob chiffré, déchiffrement local). Le coffre
+ *   est **modifiable** depuis le popup : sauvegarde immédiate sous verrou
+ *   (`lock → pull → push → unlock`, voir le plan
+ *   `plan/2026-12-08_extension-push.md`).
  *
  * Le mot de passe maître (et le mot de passe serveur, en ligne) ne sont
- * JAMAIS persistés : utilisés une fois, puis jetés. Les préférences non
- * sensibles (source, auto-lock, serveur, dernière entrée) restent en
+ * JAMAIS persistés : utilisés une fois, puis jetés. Seule la **clé KDF**
+ * (dérivée du mot de passe, déjà exposée par les entrées en clair de la
+ * session) est mise en cache en `storage.session` — elle permet de re-sceller
+ * un blob frais sous verrou sans redemander le mot de passe. Les préférences
+ * non sensibles (source, auto-lock, serveur, dernière entrée) restent en
  * `storage.local`.
  *
  * Exposition minimale : `GET_ENTRIES` venu d'un content script ne renvoie que
@@ -25,10 +30,17 @@
  * l'entrée qu'à la frame qui l'accepte, après revalidation de son URL.
  */
 
-import { openEnvelope, WrongPasswordError } from './crypto/vault_open.js';
+import {
+  openEnvelope,
+  openEnvelopeWithKey,
+  VaultKeysChangedError,
+  WrongPasswordError,
+} from './crypto/vault_open.js';
 import { CorruptVaultError, UnsupportedVaultError } from './crypto/envelope.js';
+import { sealVault } from './crypto/vault_seal.js';
 import { sha256 } from './crypto/hash.js';
 import { parseKdbx, KdbxError } from './kdbx/parser.js';
+import { patchKdbx, type VaultPatch } from './kdbx/serializer.js';
 import type { KdbxEntry } from './kdbx/parser.js';
 import type {
   RequestMsg,
@@ -36,10 +48,12 @@ import type {
   ContentMsg,
   ContentFormResponse,
   VaultSource,
+  CapturedLogin,
 } from './messages.js';
 import { SyncClient } from './sync/sync_client.js';
 import {
   SyncAuthError,
+  SyncLockedError,
   SyncNetworkError,
   SyncPermissionError,
   SyncError,
@@ -178,6 +192,23 @@ function b64ToBytes(b64: string): Uint8Array {
   return bytes;
 }
 
+/** Encode des octets en base64 (inverse de [b64ToBytes], JSON-safe). */
+function bytesToB64(bytes: Uint8Array): string {
+  const CHUNK = 0x8000;
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    bin += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
+  }
+  return btoa(bin);
+}
+
+/** Hexadécimal minuscule des octets (checksums du contrat serveur). */
+function toHex(bytes: Uint8Array): string {
+  let hex = '';
+  for (const b of bytes) hex += b.toString(16).padStart(2, '0');
+  return hex;
+}
+
 interface StoredVault {
   name: string;
   entries: KdbxEntry[];
@@ -224,6 +255,62 @@ async function scheduleVaultLock(): Promise<void> {
  */
 let vaultCache: StoredVault | null = null;
 
+/**
+ * Login capturé depuis une page (content script), en attente de la proposition
+ * « Enregistrer ce login ? » dans le popup.
+ *
+ * **Mémoire seule** : jamais écrit sur disque (contrairement au coffre), car
+ * il contient un mot de passe tapé. Effacé au verrouillage ([clearVault]) et
+ * périmé après [CAPTURE_TTL_MS]. Un seul slot : la capture la plus récente
+ * écrase la précédente.
+ */
+let pendingCapture: { capture: CapturedLogin; at: number } | null = null;
+
+/** Durée de vie d'une capture proposée (au-delà, on l'oublie). */
+const CAPTURE_TTL_MS = 10 * 60_000;
+
+/**
+ * Validation de TOUS les champs d'un patch (typeof + bornes) — même logique
+ * que la validation de `CAPTURED_LOGIN` ci-dessous : un message malformé doit
+ * être rejeté proprement (`bad-patch`), jamais propager un TypeError dans le
+ * catch global ni stocker un champ non-string qui partirait tel quel en
+ * sérialiseur KDBX.
+ */
+function isValidPatch(p: unknown): boolean {
+  if (typeof p !== 'object' || p === null) return false;
+  const patch = p as Record<string, unknown>;
+  switch (patch.op) {
+    case 'set-credentials':
+      // Une cible UUID connue ; mot de passe / utilisateur optionnels mais
+      // bornés si présents (au moins l'un des deux doit être fourni).
+      return (
+        typeof patch.uuid === 'string' &&
+        patch.uuid.length > 0 &&
+        patch.uuid.length <= 64 &&
+        (patch.password !== undefined || patch.username !== undefined) &&
+        (patch.password === undefined ||
+          (typeof patch.password === 'string' && patch.password.length <= 4096)) &&
+        (patch.username === undefined ||
+          (typeof patch.username === 'string' && patch.username.length <= 1024))
+      );
+    case 'add-login':
+      return (
+        typeof patch.title === 'string' &&
+        patch.title.length > 0 &&
+        patch.title.length <= 512 &&
+        typeof patch.username === 'string' &&
+        patch.username.length <= 1024 &&
+        typeof patch.password === 'string' &&
+        patch.password.length > 0 &&
+        patch.password.length <= 4096 &&
+        (patch.url === undefined ||
+          (typeof patch.url === 'string' && patch.url.length <= 2048))
+      );
+    default:
+      return false;
+  }
+}
+
 /** Écrit le coffre (mémoire + `storage.session`). */
 async function storeVault(vault: StoredVault): Promise<void> {
   vaultCache = vault;
@@ -236,7 +323,14 @@ async function storeVault(vault: StoredVault): Promise<void> {
 /** Efface le coffre (mémoire + `storage.session`). */
 async function clearVault(): Promise<void> {
   vaultCache = null;
-  await browser.storage.session.remove([VAULT_KEY, VAULT_ACTIVITY_KEY]);
+  // Une capture en attente contient un mot de passe tapé : elle part avec le
+  // coffre (verrouillage explicite, auto-lock, changement de coffre).
+  pendingCapture = null;
+  await browser.storage.session.remove([
+    VAULT_KEY,
+    VAULT_ACTIVITY_KEY,
+    VAULT_KEYS_KEY,
+  ]);
 }
 
 /** Lit le coffre stocké ; verrouille s'il est périmé (auto-lock). */
@@ -353,7 +447,7 @@ async function setSettings(partial: Partial<ExtensionSettings>): Promise<void> {
   settingsCache = null;
 }
 
-// ─── Synchronisation (serveur en ligne, lecture seule) ─────────────────────
+// ─── Synchronisation (serveur en ligne) ─────────────────────────────
 
 /** Dernier blob chiffré récupéré (repli hors-ligne, dans la session). */
 interface CachedBlob {
@@ -362,6 +456,61 @@ interface CachedBlob {
   timestamp: number;
   checksum: string;
 }
+
+/**
+ * Matériau de clés du coffre, mis en cache à l'unlock (**mode en ligne
+ * uniquement**).
+ *
+ * `storage.session` = RAM seule, purgé au verrouillage / à la déconnexion,
+ * JAMAIS sur disque. Suffit pour re-déchiffrer un blob frais tiré sous verrou
+ * et le re-sceller, sans redemander le mot de passe maître (qui, lui, n'est
+ * pas conservé). Le `kdfKey` reste valide aux pushes suivants car `save()`
+ * conserve `outerSalt` / `kemPublicKey` / params KDF — même principe que
+ * `VaultFile.save` côté Dart.
+ */
+interface VaultKeys {
+  /** Clé KDF (32 o), base64. */
+  kdfKeyB64: string;
+  /** Sel externe de l'enveloppe, base64 (conservé par `save()`). */
+  outerSaltB64: string;
+  /** Clé publique KEM de l'enveloppe, base64 (conservée par `save()`). */
+  kemPublicKeyB64: string;
+  kdfMemoryKiB: number;
+  kdfIterations: number;
+  kdfParallelism: number;
+  kdfVersion: number;
+}
+
+/** Clé `storage.session` du matériau de clés (voir [VaultKeys]). */
+const VAULT_KEYS_KEY = 'vaultKeys';
+
+/**
+ * Clé `storage.local` de l'horodatage (ms, epoch) de la dernière
+ * synchronisation réussie (pull, unlock ou push). Horodatage non sensible —
+ * seul élément de sync persisté sur disque — affiché par le popup à côté du
+ * bouton « Synchroniser », comme la date de dernière synchro de l'app.
+ */
+const LAST_SYNC_AT_KEY = 'lastSyncAt';
+
+/** Note l'horodatage de dernière synchro (affiché par le popup). */
+async function noteSyncedAt(): Promise<number> {
+  const now = Date.now();
+  await browser.storage.local.set({ [LAST_SYNC_AT_KEY]: now });
+  return now;
+}
+
+/**
+ * Attend `ms` millisecondes (nouvelle tentative de verrou après un 423).
+ */
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Une cible de patch n'existe plus sur le serveur (le coffre a changé depuis
+ * l'affichage dans le popup) : « rafraîchissez » plutôt que « coffre corrompu ».
+ */
+class StalePatchError extends Error {}
 
 /**
  * Vérifie que l'extension détient la permission hôte sur le serveur avant
@@ -480,16 +629,13 @@ async function syncUnlock(
   // 3) Intégrité : le checksum du contrat serveur (SHA-256 hex des octets du
   // blob, même calcul que l'app) doit correspondre — avant tout déchiffrement.
   const bytes = b64ToBytes(blobB64);
-  const digest = await sha256(bytes);
-  let hex = '';
-  for (const b of digest) hex += b.toString(16).padStart(2, '0');
-  if (hex !== (checksum ?? '').toLowerCase()) {
+  if (toHex(await sha256(bytes)) !== (checksum ?? '').toLowerCase()) {
     throw new SyncError('checksum du blob invalide');
   }
 
   // 4) Décryptage (même flux qu'OPEN_VAULT) + mise en cache du coffre.
-  const { innerKdbx, kdfKey } = await openEnvelope(bytes, masterPassword);
-  const parsed = await parseKdbx(innerKdbx, kdfKey);
+  const opened = await openEnvelope(bytes, masterPassword);
+  const parsed = await parseKdbx(opened.innerKdbx, opened.kdfKey);
   const now = Date.now();
   await storeVault({
     name: parsed.name,
@@ -498,7 +644,260 @@ async function syncUnlock(
     lastActivity: now,
   });
   await scheduleVaultLock();
+
+  // 5) Matériau de clés en cache (RAM seule) — pour re-sceller un blob frais
+  // sous verrou sans redemander le mot de passe (push, voir [syncPush]).
+  await browser.storage.session.set({
+    [VAULT_KEYS_KEY]: {
+      kdfKeyB64: bytesToB64(opened.kdfKey),
+      outerSaltB64: bytesToB64(opened.header.outerSalt),
+      kemPublicKeyB64: bytesToB64(opened.header.kemPublicKey),
+      kdfMemoryKiB: opened.header.kdfMemoryKiB,
+      kdfIterations: opened.header.kdfIterations,
+      kdfParallelism: opened.header.kdfParallelism,
+      kdfVersion: opened.header.kdfVersion,
+    } satisfies VaultKeys,
+  });
+  await noteSyncedAt();
   return { name: parsed.name, count: parsed.entries.length };
+}
+
+/** Lit le matériau de clés en cache ; `null` s'il n'y en a pas (verrouillé,
+ * mode fichier local, ou session ouverte avant la mise à jour). */
+async function getVaultKeys(): Promise<VaultKeys | null> {
+  const stored = (await browser.storage.session.get(VAULT_KEYS_KEY)) as Record<
+    string,
+    VaultKeys | undefined
+  >;
+  return stored[VAULT_KEYS_KEY] ?? null;
+}
+
+/** Attente avant nouvelle tentative d'acquisition du verrou (423). */
+const PUSH_LOCK_RETRY_MS = 2_000;
+/** Nombre de tentatives d'acquisition du verrou avant abandon (423). */
+const PUSH_LOCK_ATTEMPTS = 3;
+
+/**
+ * Push immédiat du coffre (mode en ligne) : `lock → pull → push → unlock`.
+ *
+ * Le tirage se fait **sous verrou** (étape 2) : le patch s'applique à la
+ * dernière version — pas de merge, pas d'écrasement. Le verrou est libéré
+ * automatiquement par le serveur au PUT réussi ; sur échec, il est libéré en
+ * best effort (`finally`) pour ne pas bloquer les autres appareils.
+ *
+ * Le succès rafraîchit le cache local (entrées re-parsées + dernier blob).
+ *
+ * Lève [SyncLockedError] (verrou d'un autre appareil), [StalePatchError]
+ * (cible du patch disparue), [VaultKeysChangedError] (mot de passe maître
+ * changé ailleurs / clés en cache absentes), [SyncAuthError],
+ * [SyncNetworkError] ou [SyncError].
+ */
+async function syncPush(
+  patches: readonly VaultPatch[],
+): Promise<{ version: number }> {
+  const settings = await getSettings();
+  if (settings.vaultSource !== 'online' || !settings.serverUrl) {
+    throw new SyncError('mode fichier local : écriture désactivée');
+  }
+  await ensureHostPermission(settings.serverUrl);
+
+  const stored = (await browser.storage.session.get(SYNC_TOKEN_KEY)) as Record<
+    string,
+    string | undefined
+  >;
+  const token = stored[SYNC_TOKEN_KEY];
+  if (!token) throw new SyncAuthError('connexion requise');
+
+  const keys = await getVaultKeys();
+  if (!keys) {
+    throw new VaultKeysChangedError('coffre verrouillé ou clés en cache absentes');
+  }
+  const kdfKey = b64ToBytes(keys.kdfKeyB64);
+  const client = new SyncClient(settings.serverUrl);
+
+  // 1) Verrou de push — 423 : attendre puis réessayer (borné).
+  let locked = false;
+  let pushed = false;
+  let lockError: SyncLockedError | null = null;
+  for (let attempt = 0; attempt < PUSH_LOCK_ATTEMPTS; attempt++) {
+    try {
+      await client.lock(token);
+      locked = true;
+      break;
+    } catch (e) {
+      if (!(e instanceof SyncLockedError)) throw e;
+      lockError = e;
+      if (attempt < PUSH_LOCK_ATTEMPTS - 1) await sleep(PUSH_LOCK_RETRY_MS);
+    }
+  }
+  if (!locked) throw lockError as SyncLockedError;
+
+  try {
+    // 2) Pull du blob LE PLUS RÉCENT — sous verrou (décision 2 du plan).
+    const meta = await client.pull(token);
+    if (!meta) throw new SyncError('aucun coffre sur le serveur');
+
+    // 3) Intégrité : checksum avant tout déchiffrement.
+    const bytes = b64ToBytes(meta.blob);
+    if (toHex(await sha256(bytes)) !== (meta.checksum ?? '').toLowerCase()) {
+      throw new SyncError('checksum du blob invalide');
+    }
+
+    // 4) Déchiffrement avec le kdfKey en cache (pas de mot de passe maître).
+    const { innerKdbx } = await openEnvelopeWithKey(bytes, kdfKey);
+
+    // 4bis) Les cibles des patches doivent exister sur la version fraîche —
+    // sinon le coffre a changé depuis l'affichage : « rafraîchissez ».
+    if (patches.some((p) => p.op === 'set-credentials')) {
+      const fresh = await parseKdbx(innerKdbx, kdfKey);
+      const uuids = new Set(
+        fresh.entries.map((e) => e.uuid).filter((u): u is string => !!u),
+      );
+      for (const p of patches) {
+        if (p.op === 'set-credentials' && !uuids.has(p.uuid)) {
+          throw new StalePatchError("la cible du patch n'existe plus sur le serveur");
+        }
+      }
+    }
+
+    // 5) Rechiffrement : KDBX4 patché + seal MPQ1 (sel/pk/params conservés).
+    const patched = await patchKdbx(innerKdbx, kdfKey, patches);
+    const sealed = await sealVault({
+      params: {
+        kdfMemoryKiB: keys.kdfMemoryKiB,
+        kdfIterations: keys.kdfIterations,
+        kdfParallelism: keys.kdfParallelism,
+        kdfVersion: keys.kdfVersion,
+        outerSalt: b64ToBytes(keys.outerSaltB64),
+        kemPublicKey: b64ToBytes(keys.kemPublicKeyB64),
+      },
+      kdbxBytes: patched,
+    });
+
+    // 6) Push (version = version servie + 1) — le PUT libère notre verrou.
+    const sealedB64 = bytesToB64(sealed);
+    const res = await client.push(
+      token,
+      sealedB64,
+      meta.version + 1,
+      toHex(await sha256(sealed)),
+    );
+
+    // 7) Cache local : entrées re-parsées depuis ce qu'on vient de pousser +
+    // dernier blob. `lastActivity` conservé (ce n'est pas une nouvelle
+    // activité — le coffre reste ouvert depuis l'édition).
+    const vault = await getVault();
+    const parsed = await parseKdbx(patched, kdfKey);
+    await storeVault({
+      name: parsed.name,
+      entries: parsed.entries,
+      openedAt: vault?.openedAt ?? Date.now(),
+      lastActivity: vault?.lastActivity ?? Date.now(),
+    });
+    await scheduleVaultLock();
+    await browser.storage.session.set({
+      [LAST_BLOB_KEY]: {
+        blobB64: sealedB64,
+        version: res.version,
+        timestamp: res.timestamp,
+        checksum: res.checksum,
+      } satisfies CachedBlob,
+    });
+    await noteSyncedAt();
+    // Le PUT réussi a libéré le verrou côté serveur : pas besoin d'un unlock
+    // de confirmation — on saute la requête de plus (le `finally` ne fait
+    // qu'un no-op puisque `pushed` est vrai).
+    pushed = true;
+    return { version: res.version };
+  } finally {
+    // Libération best effort sur les chemins d'échec. Au succès (`pushed`),
+    // le PUT l'a déjà faite — inutile de repayer un aller-retour (et le
+    // serveur ne libère jamais que le verrou de la session appelante :
+    // un second appel serait de toute façon idempotent).
+    if (locked && !pushed) {
+      try {
+        await client.unlock(token);
+      } catch {
+        /* le TTL libérera */
+      }
+    }
+  }
+}
+
+/**
+ * Synchronisation manuelle (bouton de la barre supérieure du popup, mode en
+ * ligne uniquement) : tire le dernier blob serveur et rafraîchit la copie
+ * locale — **lecture seule, sans verrou** (aucune écriture : si un autre
+ * appareil pousse en ce moment, notre prochain push repartira de sa version).
+ *
+ * Le déchiffrement utilise le matériau de clés en cache (RAM seule) : le mot
+ * de passe maître n'est jamais redemandé ni persisté.
+ *
+ * Lève [SyncAuthError], [SyncNetworkError], [VaultKeysChangedError] ou
+ * [SyncError].
+ */
+async function syncNow(): Promise<{
+  name: string;
+  count: number;
+  version: number;
+  syncedAt: number;
+}> {
+  const settings = await getSettings();
+  if (settings.vaultSource !== 'online' || !settings.serverUrl) {
+    throw new SyncError('mode fichier local : synchronisation désactivée');
+  }
+  await ensureHostPermission(settings.serverUrl);
+
+  const stored = (await browser.storage.session.get(SYNC_TOKEN_KEY)) as Record<
+    string,
+    string | undefined
+  >;
+  const token = stored[SYNC_TOKEN_KEY];
+  if (!token) throw new SyncAuthError('connexion requise');
+
+  const keys = await getVaultKeys();
+  if (!keys) {
+    throw new VaultKeysChangedError('coffre verrouillé ou clés en cache absentes');
+  }
+  const kdfKey = b64ToBytes(keys.kdfKeyB64);
+
+  const client = new SyncClient(settings.serverUrl);
+  const meta = await client.pull(token);
+  if (!meta) throw new SyncError('aucun coffre sur le serveur');
+
+  // Intégrité : checksum avant tout déchiffrement (même calcul que [syncPush]).
+  const bytes = b64ToBytes(meta.blob);
+  if (toHex(await sha256(bytes)) !== (meta.checksum ?? '').toLowerCase()) {
+    throw new SyncError('checksum du blob invalide');
+  }
+
+  // Déchiffrement avec le kdfKey en cache + re-parse → la copie locale devient
+  // la version serveur. `lastActivity` conservé (ce n'est pas une nouvelle
+  // activité utilisateur — le coffre reste ouvert).
+  const { innerKdbx } = await openEnvelopeWithKey(bytes, kdfKey);
+  const vault = await getVault();
+  const parsed = await parseKdbx(innerKdbx, kdfKey);
+  await storeVault({
+    name: parsed.name,
+    entries: parsed.entries,
+    openedAt: vault?.openedAt ?? Date.now(),
+    lastActivity: vault?.lastActivity ?? Date.now(),
+  });
+  await scheduleVaultLock();
+  await browser.storage.session.set({
+    [LAST_BLOB_KEY]: {
+      blobB64: meta.blob,
+      version: meta.version,
+      timestamp: meta.timestamp,
+      checksum: meta.checksum,
+    } satisfies CachedBlob,
+  });
+  return {
+    name: parsed.name,
+    count: parsed.entries.length,
+    version: meta.version,
+    syncedAt: await noteSyncedAt(),
+  };
 }
 
 /** URL (relative à l'extension) de la page d'accueil de première installation. */
@@ -788,10 +1187,15 @@ browser.runtime.onMessage.addListener(
                 count: 0,
               };
             }
+            const synced = (await browser.storage.local.get(LAST_SYNC_AT_KEY)) as Record<
+              string,
+              number | undefined
+            >;
             return {
               open: !!vault,
               name: vault?.name ?? '',
               count: vault?.entries.length ?? 0,
+              lastSyncAt: synced[LAST_SYNC_AT_KEY],
             };
           }
 
@@ -889,8 +1293,63 @@ browser.runtime.onMessage.addListener(
             await browser.storage.session.remove([
               SYNC_TOKEN_KEY,
               LAST_BLOB_KEY,
+              VAULT_KEYS_KEY,
             ]);
             await browser.alarms.clear(LOCK_ALARM);
+            return { ok: true };
+          }
+
+          case 'CAPTURED_LOGIN': {
+            // Content script (page web) → frame principale uniquement. Le
+            // coffre doit être ouvert **en ligne** : sinon rien à proposer.
+            // Le mot de passe tapé reste en mémoire (jamais sur disque).
+            if (!fromExtensionPage && (sender.frameId ?? 0) !== 0) {
+              return { ok: false };
+            }
+            const vault = await getVault();
+            const settings = await getSettings();
+            const c = msg.capture;
+            // Validation de TOUS les champs (typeof + bornes) : un message
+            // malformé (page compromise, extension tierce) doit être rejeté
+            // proprement — jamais propager un TypeError dans le catch global,
+            // ni stocker un champ non-string qui partirait tel quel en patch.
+            if (
+              !vault ||
+              settings.vaultSource !== 'online' ||
+              !c ||
+              typeof c.siteTitle !== 'string' ||
+              c.siteTitle.length === 0 ||
+              c.siteTitle.length > 512 ||
+              typeof c.username !== 'string' ||
+              c.username.length > 1024 ||
+              typeof c.url !== 'string' ||
+              c.url.length > 2048 ||
+              typeof c.password !== 'string' ||
+              !c.password ||
+              c.password.length > 4096
+            ) {
+              return { ok: false };
+            }
+            pendingCapture = { capture: c, at: Date.now() };
+            return { ok: true };
+          }
+
+          case 'GET_PENDING_CAPTURE': {
+            if (!fromExtensionPage) return { ok: false };
+            const vault = await getVault();
+            const settings = await getSettings();
+            const pending = pendingCapture;
+            const fresh = !!pending && Date.now() - pending.at < CAPTURE_TTL_MS;
+            if (!vault || settings.vaultSource !== 'online' || !fresh || !pending) {
+              pendingCapture = null;
+              return { ok: true };
+            }
+            return { ok: true, capture: pending.capture };
+          }
+
+          case 'CLEAR_PENDING_CAPTURE': {
+            if (!fromExtensionPage) return { ok: false };
+            pendingCapture = null;
             return { ok: true };
           }
 
@@ -954,12 +1413,60 @@ browser.runtime.onMessage.addListener(
             );
             return { ok: true, name, count };
           }
+
+          case 'SAVE_PATCH': {
+            if (!fromExtensionPage) return { ok: false, error: 'forbidden' };
+            // Mode fichier local : aucune écriture réseau possible (décision
+            // du plan — l'édition en ligne est réservée au mode serveur).
+            const settings = await getSettings();
+            if (settings.vaultSource !== 'online') {
+              return { ok: false, error: 'local-mode' };
+            }
+            const vault = await getVault();
+            if (!vault) return { ok: false, error: 'locked-vault' };
+            // Validation de TOUS les patches (typeof + bornes, voir
+            // [isValidPatch]) : un message malformé doit être rejeté
+            // proprement, jamais propager un TypeError dans le catch global
+            // ni laisser passer un champ non-string jusqu'au sérialiseur.
+            const patches = msg.patches;
+            if (
+              !Array.isArray(patches) ||
+              patches.length === 0 ||
+              patches.length > 64 ||
+              !patches.every(isValidPatch)
+            ) {
+              return { ok: false, error: 'bad-patch' };
+            }
+            const { version } = await syncPush(patches);
+            return { ok: true, version };
+          }
+
+          case 'SYNC_NOW': {
+            if (!fromExtensionPage) return { ok: false, error: 'forbidden' };
+            // Mode fichier local : aucune lecture réseau possible (même
+            // décision que pour SAVE_PATCH).
+            const settings = await getSettings();
+            if (settings.vaultSource !== 'online') {
+              return { ok: false, error: 'local-mode' };
+            }
+            const vault = await getVault();
+            if (!vault) return { ok: false, error: 'locked-vault' };
+            const r = await syncNow();
+            return { ok: true, ...r };
+          }
         }
         return { ok: false, error: 'unknown message' };
       } catch (e) {
+        // 423 : l'autre appareil détient le verrou — son label part à l'UI
+        // (« un autre appareil (X) synchronize… »).
+        if (e instanceof SyncLockedError) {
+          return { ok: false, error: 'locked', lockedBy: e.lockedBy };
+        }
         // Message lisible pour l'UI ; le détail technique reste ici.
         let error = (e as Error).message ?? 'unknown error';
         if (e instanceof WrongPasswordError) error = 'wrong password';
+        else if (e instanceof VaultKeysChangedError) error = 'keys-changed';
+        else if (e instanceof StalePatchError) error = 'stale';
         else if (e instanceof KdbxError) error = 'corrupt vault';
         else if (e instanceof CorruptVaultError || e instanceof UnsupportedVaultError)
           error = 'corrupt vault';

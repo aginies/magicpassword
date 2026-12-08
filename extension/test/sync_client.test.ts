@@ -14,6 +14,7 @@ import {
 } from '../src/sync/sync_client.js';
 import {
   SyncAuthError,
+  SyncLockedError,
   SyncNetworkError,
 } from '../src/sync/types.js';
 
@@ -198,11 +199,92 @@ async function main(): Promise<void> {
     check('no fetch on a refused URL', m.calls.length === 0);
   }
 
+  // ── lock: success returns the expiry ────────────────────────────
+  console.log('vault lock :');
+  {
+    const m = mockFetch(() => jsonResponse(200, { expires_at: 999 }));
+    const client = new SyncClient('https://vault.example.com', { fetch: m.fn });
+    const exp = await client.lock('tok-123');
+    check('lock → expires_at', exp === 999, String(exp));
+    check('POST /api/vault/lock', m.calls[0]?.init?.method === 'POST' && m.calls[0]?.url === 'https://vault.example.com/api/vault/lock', m.calls[0]?.url);
+    check('Bearer header present', (m.calls[0]!.init!.headers as Record<string, string>).authorization === 'Bearer tok-123');
+  }
+
+  // ── lock: 423 → SyncLockedError with holder label + expiry ───────
+  {
+    const m = mockFetch(() =>
+      jsonResponse(423, { error: 'vault locked by device X', locked_by: 'device X', expires_at: 1234 }),
+    );
+    const client = new SyncClient('https://vault.example.com', { fetch: m.fn });
+    let threw: unknown = null;
+    try {
+      await client.lock('tok-123');
+    } catch (e) {
+      threw = e;
+    }
+    check('423 → SyncLockedError', threw instanceof SyncLockedError, String(threw));
+    const le = threw as SyncLockedError;
+    check('lockedBy propagated', le.lockedBy === 'device X', le.lockedBy);
+    check('expiresAt propagated', le.expiresAt === 1234, String(le.expiresAt));
+  }
+
+  // ── unlock: DELETE, 401 tolerated, idempotent ───────────────────
+  {
+    const m = mockFetch(() => jsonResponse(200, { unlocked: true }));
+    const client = new SyncClient('https://vault.example.com', { fetch: m.fn });
+    await client.unlock('tok-123');
+    const call = m.calls.at(-1);
+    check('DELETE /api/vault/lock', call?.init?.method === 'DELETE' && call.url.endsWith('/api/vault/lock'), call?.url);
+    check('Bearer header present', (call?.init!.headers as Record<string, string>).authorization === 'Bearer tok-123');
+  }
+  {
+    // Unlock when the lock is already gone (or token stale) must not throw.
+    const m = mockFetch(() => jsonResponse(401, { error: 'unauthorized' }));
+    const client = new SyncClient('https://vault.example.com', { fetch: m.fn });
+    let threw: unknown = null;
+    try {
+      await client.unlock('expired');
+    } catch (e) {
+      threw = e;
+    }
+    check('unlock 401 tolerated (idempotent)', threw === null, String(threw));
+  }
+
+  // ── push: success returns the stored result ─────────────────────
+  {
+    const m = mockFetch(() =>
+      jsonResponse(200, { stored: true, version: 8, timestamp: 555, checksum: 'def' }),
+    );
+    const client = new SyncClient('https://vault.example.com', { fetch: m.fn });
+    const res = await client.push('tok-123', 'QUJD', 8, 'def');
+    check('push → stored/version/timestamp/checksum', res.stored && res.version === 8 && res.timestamp === 555 && res.checksum === 'def', JSON.stringify(res));
+    const call = m.calls.at(-1);
+    check('PUT /api/vault', call?.init?.method === 'PUT' && call.url.endsWith('/api/vault'), call?.url);
+    const body = JSON.parse(call!.init!.body as string);
+    check('body {blob,version,checksum}', body.blob === 'QUJD' && body.version === 8 && body.checksum === 'def', JSON.stringify(body));
+  }
+
+  // ── push: 423 → SyncLockedError ─────────────────────────────────
+  {
+    const m = mockFetch(() =>
+      jsonResponse(423, { error: 'locked', locked_by: 'phone', expires_at: 0 }),
+    );
+    const client = new SyncClient('https://vault.example.com', { fetch: m.fn });
+    let threw: unknown = null;
+    try {
+      await client.push('tok-123', 'QUJD', 8, 'def');
+    } catch (e) {
+      threw = e;
+    }
+    check('push 423 → SyncLockedError', threw instanceof SyncLockedError, String(threw));
+    check('lockedBy propagated on push', (threw as SyncLockedError).lockedBy === 'phone');
+  }
+
   if (failures > 0) {
     console.error(`\n${failures} failure(s)`);
     process.exit(1);
   }
-  console.log('\n✓ sync_client: login/pull OK');
+  console.log('\n✓ sync_client: login/pull/lock/push OK');
 }
 
 void main();

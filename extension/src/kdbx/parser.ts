@@ -46,11 +46,11 @@ import { sha256, sha512, hmacSha256, bytesEqual } from '../crypto/hash.js';
 // Constantes
 // ---------------------------------------------------------------------------
 
-const SIG1 = 0x9aa2d903;
-const SIG2 = 0xb54bfb67;
+export const SIG1 = 0x9aa2d903;
+export const SIG2 = 0xb54bfb67;
 
 // IDs des champs du header externe (ordre de l'enum Dart HeaderFields).
-const HF = {
+export const HF = {
   EndOfHeader: 0,
   Comment: 1,
   CipherID: 2,
@@ -67,7 +67,7 @@ const HF = {
 } as const;
 
 // IDs des champs du header interne (ordre de l'enum Dart InnerHeaderFields).
-const IHF = {
+export const IHF = {
   EndOfHeader: 0,
   InnerRandomStreamID: 1,
   InnerRandomStreamKey: 2,
@@ -75,11 +75,11 @@ const IHF = {
 } as const;
 
 // UUIDs des chiffrements (16 o, format KeePass).
-const CIPHER_AES = new Uint8Array([
+export const CIPHER_AES = new Uint8Array([
   0x31, 0xc1, 0xf2, 0xe6, 0xbf, 0x71, 0x43, 0x50,
   0xbe, 0x58, 0x05, 0x21, 0x6a, 0xfc, 0x5a, 0xff,
 ]);
-const CIPHER_CHACHA20 = new Uint8Array([
+export const CIPHER_CHACHA20 = new Uint8Array([
   0xd6, 0x03, 0x8a, 0x2b, 0x8b, 0x6f, 0x4c, 0xb5,
   0xa5, 0x24, 0x33, 0x9a, 0x31, 0xdb, 0xb5, 0x9a,
 ]);
@@ -143,6 +143,15 @@ export interface KdbxEntry {
    * remplissage (`src/totp.ts`) : aucun code n'est stocké.
    */
   otp: string;
+  /**
+   * UUID de l'entrée (16 octets en base64 — convention du fork : l'élément
+   * enfant `<UUID>`, pas l'attribut `uuid` de KeePass).
+   *
+   * Sert à cibler l'entrée pour un patch (`set-credentials` du serializer).
+   * Vide/absent si l'entrée n'en a pas (fichier fabriqué à la main) : elle
+   * n'est alors pas ciblable.
+   */
+  uuid?: string;
 }
 
 export interface ParsedKdbx {
@@ -156,7 +165,7 @@ export class KdbxError extends Error {}
 // Helpers cryptographiques
 // ---------------------------------------------------------------------------
 
-function concat(...arrays: Uint8Array[]): Uint8Array {
+export function concat(...arrays: Uint8Array[]): Uint8Array {
   const total = arrays.reduce((sum, a) => sum + a.length, 0);
   const out = new Uint8Array(total);
   let off = 0;
@@ -167,7 +176,7 @@ function concat(...arrays: Uint8Array[]): Uint8Array {
   return out;
 }
 
-function u32le(n: number): Uint8Array {
+export function u32le(n: number): Uint8Array {
   const b = new Uint8Array(4);
   new DataView(b.buffer).setUint32(0, n, true);
   return b;
@@ -229,7 +238,7 @@ function makeStatefulStream(
 }
 
 /** Décompression gzip via DecompressionStream (natif). */
-async function gzipDecompress(data: Uint8Array): Promise<Uint8Array> {
+export async function gzipDecompress(data: Uint8Array): Promise<Uint8Array> {
   const ds = new DecompressionStream('gzip');
   const writer = ds.writable.getWriter();
   writer.write(data as BufferSource);
@@ -258,7 +267,7 @@ interface Reader {
   remaining(): Uint8Array;
 }
 
-function makeReader(data: Uint8Array): Reader {
+export function makeReader(data: Uint8Array): Reader {
   const r: Reader = {
     data,
     pos: 0,
@@ -364,7 +373,7 @@ interface KdbxKeys {
   hmacKey: Uint8Array; // 64 o
 }
 
-async function computeKeys(
+export async function computeKeys(
   masterSeed: Uint8Array,
   transformedKey: Uint8Array,
 ): Promise<KdbxKeys> {
@@ -381,7 +390,7 @@ async function computeKeys(
 // HMAC du header
 // ---------------------------------------------------------------------------
 
-async function computeHeaderHmac(
+export async function computeHeaderHmac(
   headerBytes: Uint8Array,
   hmacKey: Uint8Array,
 ): Promise<Uint8Array> {
@@ -403,7 +412,7 @@ async function hmacKeyForBlockIndex(
   return sha512(concat(u64le(blockIndex), hmacKey));
 }
 
-async function hmacHashForBlock(
+export async function hmacHashForBlock(
   hmacKey: Uint8Array,
   blockIndex: number,
   blockData: Uint8Array,
@@ -416,7 +425,7 @@ async function hmacHashForBlock(
 /**
  * Dé-transforme le corps (HMAC par blocs) → contenu chiffré.
  */
-async function hmacBlockTransform(
+export async function hmacBlockTransform(
   hmacKey: Uint8Array,
   reader: Reader,
 ): Promise<Uint8Array> {
@@ -478,24 +487,37 @@ function parseInnerHeader(reader: Reader): KdbxInnerHeader {
 // ---------------------------------------------------------------------------
 
 async function makeProtectedValueDecrypter(inner: KdbxInnerHeader) {
+  const stream = await makeInnerStream(inner);
+  return (b64: string): string => {
+    const bytes = base64Decode(b64);
+    return new TextDecoder().decode(stream(bytes));
+  };
+}
+
+/**
+ * Stream cipher à état des ProtectedString (spéc. KeePass : une seule
+ * instance pour tout le fichier, l'état avance de la longueur de chaque
+ * ciphertext, dans l'ordre du document).
+ *
+ * - Salsa20 (id 2) : clé = SHA-256(streamKey), nonce fixe ;
+ * - ChaCha20 (id 3) : clé = 32 premiers octets de SHA-512(streamKey),
+ *   nonce = 12 octets suivants.
+ *
+ * Sert au déchiffrement (parser) comme au chiffrement (serializer) : la
+ * transformation est un XOR pur, donc symétrique.
+ */
+export async function makeInnerStream(
+  inner: KdbxInnerHeader,
+): Promise<(data: Uint8Array) => Uint8Array> {
   if (inner.innerRandomStreamId === 2) {
     // Salsa20
     const key = await sha256(inner.innerRandomStreamKey);
-    const stream = makeStatefulStream(salsa20, key, SALSA_NONCE);
-    return (b64: string): string => {
-      const bytes = base64Decode(b64);
-      return new TextDecoder().decode(stream(bytes));
-    };
-  } else if (inner.innerRandomStreamId === 3) {
+    return makeStatefulStream(salsa20, key, SALSA_NONCE);
+  }
+  if (inner.innerRandomStreamId === 3) {
     // ChaCha20
     const hash = await sha512(inner.innerRandomStreamKey);
-    const secretKey = hash.slice(0, 32);
-    const nonce = hash.slice(32, 44);
-    const stream = makeStatefulStream(chacha20, secretKey, nonce);
-    return (b64: string): string => {
-      const bytes = base64Decode(b64);
-      return new TextDecoder().decode(stream(bytes));
-    };
+    return makeStatefulStream(chacha20, hash.slice(0, 32), hash.slice(32, 44));
   }
   throw new KdbxError(`unsupported inner random stream: ${inner.innerRandomStreamId}`);
 }
@@ -504,13 +526,22 @@ async function makeProtectedValueDecrypter(inner: KdbxInnerHeader) {
 // Base64
 // ---------------------------------------------------------------------------
 
-function base64Decode(b64: string): Uint8Array {
+export function base64Decode(b64: string): Uint8Array {
   const binary = atob(b64);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) {
     bytes[i] = binary.charCodeAt(i);
   }
   return bytes;
+}
+
+/** Encodage base64 (miroir de `base64Decode` ; utilisé par le serializer). */
+export function base64Encode(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(binary);
 }
 
 // ---------------------------------------------------------------------------
@@ -595,6 +626,7 @@ async function parseXml(
       favorite: getStr('Favorite') === 'true',
       entryType: getStr('EntryType'),
       otp: readOtp(getStr),
+      uuid: child(entryEl, 'UUID')?.textContent?.trim() ?? '',
     };
   }
 
@@ -640,7 +672,7 @@ function readOtp(getStr: (field: string) => string): string {
 // Abstraction DOM (navigateur : DOMParser natif, Node : @xmldom/xmldom)
 // ---------------------------------------------------------------------------
 
-async function parseDom(xml: string): Promise<any> {
+export async function parseDom(xml: string): Promise<any> {
   if (typeof DOMParser !== 'undefined') {
     return new DOMParser().parseFromString(xml, 'application/xml');
   }
@@ -650,7 +682,7 @@ async function parseDom(xml: string): Promise<any> {
 }
 
 /** Tous les éléments avec le tagName donné, dans l'ordre du document. */
-function findAllInOrder(el: any, tagName: string, out: any[] = []): any[] {
+export function findAllInOrder(el: any, tagName: string, out: any[] = []): any[] {
   const nodes = el.childNodes ?? [];
   for (let i = 0; i < nodes.length; i++) {
     const n = nodes[i];
@@ -662,7 +694,7 @@ function findAllInOrder(el: any, tagName: string, out: any[] = []): any[] {
 }
 
 /** Premier enfant avec le tagName donné. */
-function child(el: any, tagName: string): any | null {
+export function child(el: any, tagName: string): any | null {
   if (!el) return null;
   const nodes = el.childNodes ?? [];
   for (let i = 0; i < nodes.length; i++) {
@@ -673,7 +705,7 @@ function child(el: any, tagName: string): any | null {
 }
 
 /** Tous les enfants avec le tagName donné. */
-function children(el: any, tagName: string): any[] {
+export function children(el: any, tagName: string): any[] {
   const result: any[] = [];
   if (!el) return result;
   const nodes = el.childNodes ?? [];

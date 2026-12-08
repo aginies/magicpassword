@@ -301,5 +301,117 @@
   },
   "clipboardHint": {
     "message": "🧹 Le presse-papiers est effacé 45 secondes après la copie d'un mot de passe ou d'un code."
+  },
+  "addEntry": {
+    "message": "➕ Nouvelle entrée",
+    "description": "Bouton d'ajout d'une entrée (mode en ligne)."
+  },
+  "entryFormNew": {
+    "message": "Nouvelle entrée",
+    "description": "Titre du formulaire de création d'entrée."
+  },
+  "entryFormEdit": {
+    "message": "Modifier l'entrée",
+    "description": "Titre du formulaire d'édition d'entrée."
+  },
+  "editEntry": {
+    "message": "Modifier l’identifiant / le mot de passe",
+    "description": "Infobulle du crayon d'édition d'une entrée."
+  },
+  "fieldTitle": {
+    "message": "Titre",
+    "description": "Champ titre d'une entrée."
+  },
+  "fieldUsername": {
+    "message": "Identifiant",
+    "description": "Champ identifiant d'une entrée."
+  },
+  "fieldPassword": {
+    "message": "Mot de passe",
+    "description": "Champ mot de passe d'une entrée."
+  },
+  "fieldUrl": {
+    "message": "URL",
+    "description": "Champ URL d'une entrée."
+  },
+  "save": {
+    "message": "Enregistrer",
+    "description": "Bouton d'enregistrement (formulaire, bandeau de capture)."
+  },
+  "cancel": {
+    "message": "Annuler",
+    "description": "Bouton d'annulation du formulaire."
+  },
+  "saving": {
+    "message": "Enregistrement…",
+    "description": "État du bouton pendant le push."
+  },
+  "retry": {
+    "message": "Réessayer",
+    "description": "Bouton de réessai après un échec de push."
+  },
+  "pushed": {
+    "message": "✓ Poussé sur le serveur",
+    "description": "Statut : le patch est parti sur le serveur."
+  },
+  "captureLogin": {
+    "message": "Enregistrer ce login ?",
+    "description": "Bandeau : login tapé sur une page, proposé à l'enregistrement."
+  },
+  "captureIgnore": {
+    "message": "Ignorer",
+    "description": "Bandeau : refuser la capture du login."
+  },
+  "errorFieldPassword": {
+    "message": "Saisissez un mot de passe.",
+    "description": "Formulaire : mot de passe vide."
+  },
+  "errorLockedBy": {
+    "message": "Un autre appareil synchronise le coffre — réessayez plus tard.",
+    "description": "Push refusé : 423, verrou détenu par un autre appareil."
+  },
+  "errorStale": {
+    "message": "Le coffre a changé depuis l’affichage — rafraîchissez puis réessayez.",
+    "description": "Push refusé : cible du patch disparue du serveur."
+  },
+  "errorBadPatch": {
+    "message": "Modification invalide — rouvrez le coffre puis réessayez.",
+    "description": "Push refusé : contenu de la modification rejeté (malformé)."
+  },
+  "errorKeysChanged": {
+    "message": "Le mot de passe maître a changé sur un autre appareil — rouvrez le coffre.",
+    "description": "Push refusé : clés du coffre modifiées ailleurs."
+  },
+  "errorVaultLocked": {
+    "message": "Coffre verrouillé — rouvrez-le pour enregistrer.",
+    "description": "Push refusé : le coffre local est verrouillé."
+  },
+  "errorLocalMode": {
+    "message": "Mode fichier local : l’écriture réseau est impossible.",
+    "description": "Push refusé : mode fichier local."
+  },
+  "syncNow": {
+    "message": "Synchroniser",
+    "description": "Bouton de la barre supérieure : tire le dernier blob serveur."
+  },
+  "lastSyncTitle": {
+    "message": "Dernière synchro : ",
+    "description": "Préfixe de l'infobulle de la date de dernière synchronisation."
+  },
+  "neverSynced": {
+    "message": "Jamais synchronisé",
+    "description": "Aucune synchronisation réussie depuis l'ouverture de la session."
+  },
+  "syncFailed": {
+    "message": "Échec de synchro",
+    "description": "Label d'erreur du bouton Synchroniser."
+  },
+  "showPassword": {
+    "message": "Afficher le mot de passe",
+    "description": "Infobulle de l'œil : révèle le mot de passe du formulaire."
+  },
+  "hidePassword": {
+    "message": "Masquer le mot de passe",
+    "description": "Infobulle de l'œil : cache le mot de passe du formulaire."
   }
 }

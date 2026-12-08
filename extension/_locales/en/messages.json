@@ -299,5 +299,117 @@
   },
   "clipboardHint": {
     "message": "🧹 The clipboard is cleared 45 seconds after copying a password or a code."
+  },
+  "addEntry": {
+    "message": "➕ New entry",
+    "description": "Add-entry button (online mode)."
+  },
+  "entryFormNew": {
+    "message": "New entry",
+    "description": "Title of the entry creation form."
+  },
+  "entryFormEdit": {
+    "message": "Edit entry",
+    "description": "Title of the entry edit form."
+  },
+  "editEntry": {
+    "message": "Edit username / password",
+    "description": "Tooltip of the entry edit pencil."
+  },
+  "fieldTitle": {
+    "message": "Title",
+    "description": "Entry title field."
+  },
+  "fieldUsername": {
+    "message": "Username",
+    "description": "Entry username field."
+  },
+  "fieldPassword": {
+    "message": "Password",
+    "description": "Entry password field."
+  },
+  "fieldUrl": {
+    "message": "URL",
+    "description": "Entry URL field."
+  },
+  "save": {
+    "message": "Save",
+    "description": "Save button (form, capture banner)."
+  },
+  "cancel": {
+    "message": "Cancel",
+    "description": "Form cancel button."
+  },
+  "saving": {
+    "message": "Saving…",
+    "description": "Button state while pushing."
+  },
+  "retry": {
+    "message": "Retry",
+    "description": "Retry button after a failed push."
+  },
+  "pushed": {
+    "message": "✓ Pushed to server",
+    "description": "Status: the patch reached the server."
+  },
+  "captureLogin": {
+    "message": "Save this login?",
+    "description": "Banner: typed login on a page, offered for saving."
+  },
+  "captureIgnore": {
+    "message": "Ignore",
+    "description": "Banner: dismiss the captured login."
+  },
+  "errorFieldPassword": {
+    "message": "Enter a password.",
+    "description": "Form: empty password."
+  },
+  "errorLockedBy": {
+    "message": "Another device is syncing the vault — try again later.",
+    "description": "Push refused: 423, lock held by another device."
+  },
+  "errorStale": {
+    "message": "The vault changed since it was displayed — refresh and try again.",
+    "description": "Push refused: patch target gone from the server."
+  },
+  "errorBadPatch": {
+    "message": "Invalid change — reopen the vault and try again.",
+    "description": "Push refused: change rejected as malformed."
+  },
+  "errorKeysChanged": {
+    "message": "The master password changed on another device — reopen the vault.",
+    "description": "Push refused: vault keys changed elsewhere."
+  },
+  "errorVaultLocked": {
+    "message": "Vault locked — reopen it to save.",
+    "description": "Push refused: local vault is locked."
+  },
+  "errorLocalMode": {
+    "message": "Local file mode: writing to the server is not possible.",
+    "description": "Push refused: local file mode."
+  },
+  "syncNow": {
+    "message": "Sync",
+    "description": "Top bar button: pull the latest server blob."
+  },
+  "lastSyncTitle": {
+    "message": "Last sync: ",
+    "description": "Prefix of the last-sync tooltip."
+  },
+  "neverSynced": {
+    "message": "Never synced",
+    "description": "No successful sync since the session opened."
+  },
+  "syncFailed": {
+    "message": "Sync failed",
+    "description": "Error label of the Sync button."
+  },
+  "showPassword": {
+    "message": "Show password",
+    "description": "Eye tooltip: reveals the form password."
+  },
+  "hidePassword": {
+    "message": "Hide password",
+    "description": "Eye tooltip: hides the form password."
   }
 }

@@ -7,6 +7,7 @@
  */
 
 import type { KdbxEntry } from './kdbx/parser.js';
+import type { VaultPatch } from './kdbx/serializer.js';
 import browser from './browser.js';
 
 // ─── Requêtes ────────────────────────────────────────────────────────────────
@@ -163,6 +164,64 @@ export interface SyncUnlockMsg {
   masterPassword: string;
 }
 
+/**
+ * Sauvegarde depuis le popup : applique des patches au coffre **en ligne**
+ * et pousse immédiatement (protocole `lock → pull → push → unlock`, voir le
+ * plan `plan/2026-12-08_extension-push.md`).
+ *
+ * En mode fichier local, le push est refusé (`local` : aucune écriture
+ * réseau possible) — le message ne doit être envoyé qu'en mode en ligne.
+ */
+export interface SavePatchMsg {
+  type: 'SAVE_PATCH';
+  patches: VaultPatch[];
+}
+
+/**
+ * Popup : synchronisation manuelle (bouton de la barre supérieure, mode en
+ * ligne uniquement) — pull du dernier blob serveur, sans verrou (lecture
+ * seule) : le déchiffrement utilise le matériau de clés en cache RAM, le
+ * mot de passe maître n'est jamais redemandé ni persisté.
+ */
+export interface SyncNowMsg {
+  type: 'SYNC_NOW';
+}
+
+/**
+ * Login tapé dans un formulaire d'une page web, proposé à l'enregistrement
+ * (bandeau du popup). Envoyé par le content script à la soumission d'un
+ * formulaire dont l'identifiant ne figure pas dans le coffre.
+ *
+ * Le mot de passe tapé voyage en clair jusqu'au background, qui ne le garde
+ * **qu'en mémoire** (jamais sur disque), l'efface au verrouillage du coffre
+ * et après un TTL ; le popup l'efface dès que l'offre est ignorée ou
+ * consommée.
+ */
+export interface CapturedLogin {
+  /** Titre de la page (ou hostname si titre vide). */
+  siteTitle: string;
+  username: string;
+  password: string;
+  /** Origine du site (`location.origin`). */
+  url: string;
+}
+
+/** Content script → background : un login vient d'être tapé. */
+export interface CapturedLoginMsg {
+  type: 'CAPTURED_LOGIN';
+  capture: CapturedLogin;
+}
+
+/** Popup : y a-t-il un login capturé à proposer ? */
+export interface GetPendingCaptureMsg {
+  type: 'GET_PENDING_CAPTURE';
+}
+
+/** Popup : l'offre est ignorée (ou consommée) — oublier la capture. */
+export interface ClearPendingCaptureMsg {
+  type: 'CLEAR_PENDING_CAPTURE';
+}
+
 export type RequestMsg =
   | OpenVaultMsg
   | GetStateMsg
@@ -176,6 +235,11 @@ export type RequestMsg =
   | GetSettingsMsg
   | SetSettingsMsg
   | SyncUnlockMsg
+  | SavePatchMsg
+  | SyncNowMsg
+  | CapturedLoginMsg
+  | GetPendingCaptureMsg
+  | ClearPendingCaptureMsg
   | OpenUnlockWindowMsg;
 
 // ─── Messages background → content script ────────────────────────────────────
@@ -233,6 +297,27 @@ export interface GetStateResponse {
   open: boolean;
   name: string;
   count: number;
+  /**
+   * Horodatage (ms, epoch) de la dernière synchronisation réussie — présent
+   * uniquement pour le popup (mode en ligne) ; affiché à côté du bouton
+   * « Synchroniser » comme dans l'app. Jamais envoyé aux content scripts.
+   */
+  lastSyncAt?: number;
+}
+
+/** Réponse à [SyncNowMsg] : succès = coffre rafraîchi depuis le serveur. */
+export interface SyncNowResponse {
+  ok: boolean;
+  /** Code d'erreur lisible par [mapSyncError] (échec). */
+  error?: string;
+  /** `error: 'locked'` : label de session de l'autre appareil (rare : pull seul). */
+  lockedBy?: string;
+  name?: string;
+  count?: number;
+  /** Version du blob tirée du serveur. */
+  version?: number;
+  /** Horodatage (ms) de la synchronisation — affiché dans la barre supérieure. */
+  syncedAt?: number;
 }
 
 export interface GetEntriesResponse {
@@ -294,6 +379,35 @@ export interface SyncUnlockResponse {
   count?: number;
 }
 
+/**
+ * Réponse à [SavePatchMsg].
+ *
+ * `error` : `'locked'` (423 — un autre appareil détient le verrou ;
+ * [lockedBy] est son label), `'stale'` (une cible du patch n'existe plus sur
+ * le serveur — le coffre a changé, rafraîchir), `'auth'` / `'network'` /
+ * `'sync'` (erreurs du serveur), `'corrupt-vault'`, `'locked-vault'` (coffre
+ * local verrouillé), `'local-mode'` (mode fichier : écriture refusée),
+ * `'bad-patch'` (liste de patches malformée : vide, trop longue, ou un champ
+ * au mauvais type / hors bornes — voir [VaultPatch]).
+ */
+export interface SavePatchResponse {
+  ok: boolean;
+  error?: string;
+  /** Uniquement avec `error: 'locked'` : label de session de l'autre appareil. */
+  lockedBy?: string;
+  /** Version stockée par le serveur (succès). */
+  version?: number;
+}
+
+/**
+ * Réponse à [GetPendingCaptureMsg] : `capture` absent = rien à proposer
+ * (aucune capture fraîche, coffre verrouillé ou mode fichier).
+ */
+export interface PendingCaptureResponse {
+  ok: boolean;
+  capture?: CapturedLogin;
+}
+
 export type ResponseMsg =
   | OpenVaultResponse
   | GetStateResponse
@@ -302,7 +416,10 @@ export type ResponseMsg =
   | LockResponse
   | OkResponse
   | GetSettingsResponse
-  | SyncUnlockResponse;
+  | SyncUnlockResponse
+  | SavePatchResponse
+  | SyncNowResponse
+  | PendingCaptureResponse;
 
 // ─── Helpers d'envoi ─────────────────────────────────────────────────────────
 

@@ -79,6 +79,18 @@ void main() {
           if (v == null) return json({'error': 'no vault'}, 404);
           return json(v);
         }
+        if (path == '/api/vault/lock' && request.method == 'POST') {
+          if (!authed) return json({'error': 'unauthorized'}, 401);
+          return json({
+            'locked': true,
+            'expires_at':
+                DateTime.now().add(const Duration(minutes: 1)).millisecondsSinceEpoch,
+          });
+        }
+        if (path == '/api/vault/lock' && request.method == 'DELETE') {
+          if (!authed) return json({'error': 'unauthorized'}, 401);
+          return json({'released': true});
+        }
         if (path == '/api/vault' && request.method == 'PUT') {
           if (!authed) return json({'error': 'unauthorized'}, 401);
           final body = jsonDecode(request.body) as Map<String, dynamic>;

@@ -23,6 +23,8 @@
  * ```
  */
 
+import { aesGcmEncrypt } from './aes_gcm.js';
+
 export const MAGIC = [0x4d, 0x50, 0x51, 0x31]; // "MPQ1"
 export const CURRENT_VERSION = 1;
 export const SALT_LENGTH = 32;
@@ -157,4 +159,93 @@ export function parseEnvelope(bytes: Uint8Array): ParsedEnvelope {
     kemPublicKey: kemPk,
   };
   return { header, kemCt, nonce, ciphertext, aad };
+}
+
+/** Paramètres KDF + clé publique KEM de la nouvelle enveloppe. */
+export interface SealEnvelopeParams {
+  kdfMemoryKiB: number;
+  kdfIterations: number;
+  kdfParallelism: number;
+  kdfVersion: number;
+  /** Sel externe de l'enveloppe d'origine (32 o) — **conservé** au re-scellement (comme `VaultFile.save`). */
+  outerSalt: Uint8Array;
+  /** Clé publique KEM hybride (1216 o) — **conservée** : l'encapsulation éphémère refaite vers elle donne une session key neuve. */
+  kemPublicKey: Uint8Array;
+}
+
+/**
+ * Scelle une nouvelle enveloppe MPQ1 — miroir de `VaultFile.save` (Dart).
+ *
+ * Reconstruit l'en-tête octet par octet (même layout que `parseEnvelope`),
+ * l'authentifie comme AAD, puis colle le ciphertext AES-256-GCM.
+ *
+ * @param params     paramètres KDF + clé publique KEM (neuve)
+ * @param kemCt      capsule KEM (1120 o) produite par `encapsulate`
+ * @param nonce      nonce AES-GCM neuf (12 o)
+ * @param sessionKey secret partagé KEM (32 o)
+ * @param plaintext  KDBX4 interne en clair
+ */
+export async function sealEnvelope(
+  params: SealEnvelopeParams,
+  kemCt: Uint8Array,
+  nonce: Uint8Array,
+  sessionKey: Uint8Array,
+  plaintext: Uint8Array,
+): Promise<Uint8Array> {
+  if (params.outerSalt.length !== SALT_LENGTH) {
+    throw new CorruptVaultError(
+      `invalid outerSalt: expected ${SALT_LENGTH}, got ${params.outerSalt.length}`,
+    );
+  }
+  if (params.kemPublicKey.length !== EXPECTED_KEM_PK_LEN) {
+    throw new CorruptVaultError(
+      `invalid kemPublicKey: expected ${EXPECTED_KEM_PK_LEN}, got ${params.kemPublicKey.length}`,
+    );
+  }
+  if (kemCt.length !== EXPECTED_KEM_CT_LEN) {
+    throw new CorruptVaultError(
+      `invalid kemCt: expected ${EXPECTED_KEM_CT_LEN}, got ${kemCt.length}`,
+    );
+  }
+  if (nonce.length !== EXPECTED_NONCE_LEN) {
+    throw new CorruptVaultError(
+      `invalid nonce: expected ${EXPECTED_NONCE_LEN}, got ${nonce.length}`,
+    );
+  }
+
+  const headerLen =
+    14 + SALT_LENGTH + 2 + EXPECTED_KEM_PK_LEN + 2 + EXPECTED_KEM_CT_LEN + 2 + EXPECTED_NONCE_LEN;
+  const header = new Uint8Array(headerLen);
+  const view = new DataView(header.buffer);
+  let off = 0;
+  header.set(MAGIC, off);
+  off += MAGIC.length;
+  header[off++] = CURRENT_VERSION;
+  header[off++] = 0; // réservé
+  view.setUint32(off, params.kdfMemoryKiB, false); // BE
+  off += 4;
+  view.setUint16(off, params.kdfIterations, false);
+  off += 2;
+  header[off++] = params.kdfParallelism;
+  header[off++] = params.kdfVersion;
+  header.set(params.outerSalt, off);
+  off += SALT_LENGTH;
+  view.setUint16(off, EXPECTED_KEM_PK_LEN, false);
+  off += 2;
+  header.set(params.kemPublicKey, off);
+  off += EXPECTED_KEM_PK_LEN;
+  view.setUint16(off, EXPECTED_KEM_CT_LEN, false);
+  off += 2;
+  header.set(kemCt, off);
+  off += EXPECTED_KEM_CT_LEN;
+  view.setUint16(off, EXPECTED_NONCE_LEN, false);
+  off += 2;
+  header.set(nonce, off);
+
+  const ciphertext = await aesGcmEncrypt(sessionKey, nonce, plaintext, header);
+
+  const out = new Uint8Array(headerLen + ciphertext.length);
+  out.set(header, 0);
+  out.set(ciphertext, headerLen);
+  return out;
 }
