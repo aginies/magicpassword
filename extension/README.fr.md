@@ -173,6 +173,32 @@ ci-dessous.
   remplissage automatique retente au plus toutes les 5 s — inutile de recharger
   après un déverrouillage depuis le popup.
 
+## Écrire dans le coffre en ligne (push)
+
+Avec un coffre **en ligne**, le popup peut écrire sur le serveur — le mode
+fichier local reste en lecture seule (aucun chemin d'écriture réseau n'y
+existe). Trois points d'entrée :
+
+- **« ➕ Nouvelle entrée »** dans le popup (titre, identifiant, mot de passe,
+  URL) ;
+- **crayon** sur une entrée : édite l'identifiant et le mot de passe par UUID
+  (titre et URL restent en lecture seule en v1 — le sérialiseur ne sait pas les
+  changer) ;
+- **bandeau « Enregistrer ce login ? »** quand un formulaire est soumis sur une
+  page dont le coffre ne connaît pas l'identifiant : le login tapé est proposé
+  une fois (TTL 10 min, mémoire seule — jamais sur disque), et seulement si
+  aucune entrée du site ne porte déjà cet identifiant (modifier un login
+  existant se fait au crayon, pour ne pas créer de doublons).
+
+Chaque modification devient un **patch** KDBX4 (`add-login` /
+`set-credentials`) appliqué au coffre de `storage.session`, puis poussé sous le
+**verrou de push** du serveur : `lock → pull → push → unlock` (même protocole
+que l'app Flutter, voir `plan/2026-12-08_extension-push.md`). Un `423` (un
+autre appareil synchronise) n'écrase jamais : on réessaie plus tard. Le blob
+est ré-sérialisé **sans perte** — historique, champs personnalisés, icônes et
+pièces jointes des entrées non touchées survivent au round trip (tests
+ d'interop TS ↔ Dart dans les deux sens).
+
 ## Développement
 
 ```bash
@@ -355,7 +381,8 @@ version de Node. `icons/` sont des *entrées* du build, donc inclus.
   qu'à une seule frame validée — jamais diffusé aux iframes tierces.
 - Les mots de passe / codes TOTP copiés sont effacés du presse-papiers après
   45 s.
-- Coffre en ligne (sync lecture seule) : **HTTPS obligatoire** (http toléré
+- Coffre en ligne (sync lecture/écriture — les push sont des blobs chiffrés
+  comme les pull, le serveur ne voit jamais de clair) : **HTTPS obligatoire** (http toléré
   sur localhost), checksum du blob vérifié avant déchiffrement. Le mot de
   passe serveur n'est jamais stocké. Le **jeton de session** ne vit que dans
   `chrome.storage.session` : il n'est jamais écrit sur disque
