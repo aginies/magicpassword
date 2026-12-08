@@ -386,7 +386,9 @@ export interface SyncUnlockResponse {
  * [lockedBy] est son label), `'stale'` (une cible du patch n'existe plus sur
  * le serveur — le coffre a changé, rafraîchir), `'auth'` / `'network'` /
  * `'sync'` (erreurs du serveur), `'corrupt-vault'`, `'locked-vault'` (coffre
- * local verrouillé), `'local-mode'` (mode fichier : écriture refusée).
+ * local verrouillé), `'local-mode'` (mode fichier : écriture refusée),
+ * `'bad-patch'` (liste de patches malformée : vide, trop longue, ou un champ
+ * au mauvais type / hors bornes — voir [VaultPatch]).
  */
 export interface SavePatchResponse {
   ok: boolean;

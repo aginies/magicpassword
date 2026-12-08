@@ -372,6 +372,10 @@
     "message": "Der Tresor hat sich seit der Anzeige geändert — aktualisieren und erneut versuchen.",
     "description": "Übertragung abgelehnt: Ziel des Patches ist auf dem Server nicht mehr da."
   },
+  "errorBadPatch": {
+    "message": "Ungültige Änderung — öffnen Sie den Tresor erneut und versuchen Sie es wieder.",
+    "description": "Übertragung abgelehnt: Änderung als fehlerhaft abgelehnt."
+  },
   "errorKeysChanged": {
     "message": "Das Master-Passwort wurde auf einem anderen Gerät geändert — Tresor neu öffnen.",
     "description": "Übertragung abgelehnt: Tresorschlüssel wurden anderswo geändert."

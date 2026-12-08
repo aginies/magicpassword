@@ -374,6 +374,10 @@
     "message": "Le coffre a changé depuis l’affichage — rafraîchissez puis réessayez.",
     "description": "Push refusé : cible du patch disparue du serveur."
   },
+  "errorBadPatch": {
+    "message": "Modification invalide — rouvrez le coffre puis réessayez.",
+    "description": "Push refusé : contenu de la modification rejeté (malformé)."
+  },
   "errorKeysChanged": {
     "message": "Le mot de passe maître a changé sur un autre appareil — rouvrez le coffre.",
     "description": "Push refusé : clés du coffre modifiées ailleurs."

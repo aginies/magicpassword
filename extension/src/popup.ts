@@ -729,6 +729,13 @@ function mapSaveError(code?: string, lockedBy?: string): { msg: string; retry: b
         msg: t('errorLocalMode', 'Mode fichier local : l’écriture réseau est impossible.'),
         retry: false,
       };
+    case 'bad-patch':
+      // Rejeté par le background (contenu malformé) : réessayer à l'identique
+      // ne change rien — il faut rouvrir le coffre.
+      return {
+        msg: t('errorBadPatch', 'Modification invalide — rouvrez le coffre puis réessayez.'),
+        retry: false,
+      };
     default:
       // 'auth' / 'network' / 'sync' / 'permission' / … : transitoires.
       return { msg: mapSyncError(code), retry: true };

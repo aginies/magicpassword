@@ -269,6 +269,48 @@ let pendingCapture: { capture: CapturedLogin; at: number } | null = null;
 /** Durée de vie d'une capture proposée (au-delà, on l'oublie). */
 const CAPTURE_TTL_MS = 10 * 60_000;
 
+/**
+ * Validation de TOUS les champs d'un patch (typeof + bornes) — même logique
+ * que la validation de `CAPTURED_LOGIN` ci-dessous : un message malformé doit
+ * être rejeté proprement (`bad-patch`), jamais propager un TypeError dans le
+ * catch global ni stocker un champ non-string qui partirait tel quel en
+ * sérialiseur KDBX.
+ */
+function isValidPatch(p: unknown): boolean {
+  if (typeof p !== 'object' || p === null) return false;
+  const patch = p as Record<string, unknown>;
+  switch (patch.op) {
+    case 'set-credentials':
+      // Une cible UUID connue ; mot de passe / utilisateur optionnels mais
+      // bornés si présents (au moins l'un des deux doit être fourni).
+      return (
+        typeof patch.uuid === 'string' &&
+        patch.uuid.length > 0 &&
+        patch.uuid.length <= 64 &&
+        (patch.password !== undefined || patch.username !== undefined) &&
+        (patch.password === undefined ||
+          (typeof patch.password === 'string' && patch.password.length <= 4096)) &&
+        (patch.username === undefined ||
+          (typeof patch.username === 'string' && patch.username.length <= 1024))
+      );
+    case 'add-login':
+      return (
+        typeof patch.title === 'string' &&
+        patch.title.length > 0 &&
+        patch.title.length <= 512 &&
+        typeof patch.username === 'string' &&
+        patch.username.length <= 1024 &&
+        typeof patch.password === 'string' &&
+        patch.password.length > 0 &&
+        patch.password.length <= 4096 &&
+        (patch.url === undefined ||
+          (typeof patch.url === 'string' && patch.url.length <= 2048))
+      );
+    default:
+      return false;
+  }
+}
+
 /** Écrit le coffre (mémoire + `storage.session`). */
 async function storeVault(vault: StoredVault): Promise<void> {
   vaultCache = vault;
@@ -675,6 +717,7 @@ async function syncPush(
 
   // 1) Verrou de push — 423 : attendre puis réessayer (borné).
   let locked = false;
+  let pushed = false;
   let lockError: SyncLockedError | null = null;
   for (let attempt = 0; attempt < PUSH_LOCK_ATTEMPTS; attempt++) {
     try {
@@ -761,12 +804,17 @@ async function syncPush(
       } satisfies CachedBlob,
     });
     await noteSyncedAt();
+    // Le PUT réussi a libéré le verrou côté serveur : pas besoin d'un unlock
+    // de confirmation — on saute la requête de plus (le `finally` ne fait
+    // qu'un no-op puisque `pushed` est vrai).
+    pushed = true;
     return { version: res.version };
   } finally {
-    // Libération best effort sur les chemins d'échec (au succès, le PUT l'a
-    // déjà faite — un second appel est idempotent côté serveur, qui ne libère
-    // jamais que le verrou de la session appelante).
-    if (locked) {
+    // Libération best effort sur les chemins d'échec. Au succès (`pushed`),
+    // le PUT l'a déjà faite — inutile de repayer un aller-retour (et le
+    // serveur ne libère jamais que le verrou de la session appelante :
+    // un second appel serait de toute façon idempotent).
+    if (locked && !pushed) {
       try {
         await client.unlock(token);
       } catch {
@@ -1376,7 +1424,20 @@ browser.runtime.onMessage.addListener(
             }
             const vault = await getVault();
             if (!vault) return { ok: false, error: 'locked-vault' };
-            const { version } = await syncPush(msg.patches);
+            // Validation de TOUS les patches (typeof + bornes, voir
+            // [isValidPatch]) : un message malformé doit être rejeté
+            // proprement, jamais propager un TypeError dans le catch global
+            // ni laisser passer un champ non-string jusqu'au sérialiseur.
+            const patches = msg.patches;
+            if (
+              !Array.isArray(patches) ||
+              patches.length === 0 ||
+              patches.length > 64 ||
+              !patches.every(isValidPatch)
+            ) {
+              return { ok: false, error: 'bad-patch' };
+            }
+            const { version } = await syncPush(patches);
             return { ok: true, version };
           }
 

@@ -372,6 +372,10 @@
     "message": "The vault changed since it was displayed — refresh and try again.",
     "description": "Push refused: patch target gone from the server."
   },
+  "errorBadPatch": {
+    "message": "Invalid change — reopen the vault and try again.",
+    "description": "Push refused: change rejected as malformed."
+  },
   "errorKeysChanged": {
     "message": "The master password changed on another device — reopen the vault.",
     "description": "Push refused: vault keys changed elsewhere."
