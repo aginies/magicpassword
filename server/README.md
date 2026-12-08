@@ -70,8 +70,9 @@ stale-account purge) is written at most once per hour per user, not on every
 authenticated request.
 
 > **Production**: the server only speaks plain HTTP. Put it behind a **TLS**
-> reverse proxy (Caddy, nginx, …). Channel encryption is provided by TLS; the
-> blob is additionally encrypted end-to-end (PQC).
+> reverse proxy (Apache, Caddy, nginx, …) — see the INSTALL.md section
+> *Behind a TLS reverse proxy* for a full example. Channel encryption is
+> provided by TLS; the blob is additionally encrypted end-to-end (PQC).
 
 ## systemd
 

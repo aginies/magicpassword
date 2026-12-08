@@ -84,6 +84,63 @@ STALE_DAYS=0
 Sauvegarder ce répertoire (service arrêté, ou via `.backup` de SQLite) : il
 contient tous les comptes et tous les coffres chiffrés.
 
+### Derrière un reverse proxy TLS (Apache)
+
+Le serveur de sync ne parle qu'en HTTP en clair. Le blob du coffre est chiffré
+de bout en bout, mais les mots de passe serveur, les jetons de session et les
+e-mails circulent quand même sur le réseau : placer le serveur derrière un
+reverse proxy **TLS** avant de l'exposer à internet.
+
+Exemple Apache (arborescence openSUSE — les vhosts vivent dans
+`/etc/httpd/conf/extra/httpd-vhosts.conf`, déjà inclus par `httpd.conf` ;
+sous Debian/Ubuntu ce serait
+`/etc/apache2/sites-available/magicpassword.conf`) :
+
+```apache
+<VirtualHost *:443>
+    ServerName magicpassword.exemple.org
+    SSLEngine on
+    SSLCertificateFile      /etc/letsencrypt/live/magicpassword.exemple.org/fullchain.pem
+    SSLCertificateKeyFile   /etc/letsencrypt/live/magicpassword.exemple.org/privkey.pem
+
+    ProxyPreserveHost On
+    ProxyPass        / http://127.0.0.1:8888/
+    ProxyPassReverse / http://127.0.0.1:8888/
+</VirtualHost>
+```
+
+Activer les modules nécessaires (`proxy`, `proxy_http`, `headers`, `ssl`),
+puis recharger après un test de syntaxe :
+
+```sh
+sudo a2enmod proxy proxy_http headers ssl
+sudo apachectl configtest && sudo systemctl reload apache2
+```
+
+Les certificats viennent de [Let's Encrypt] (`sudo certbot certonly --apache
+-d magicpassword.exemple.org` les renouvelle automatiquement) ; adapter
+`ServerName` et les chemins des certificats à votre domaine.
+
+À noter :
+
+- Proxifier vers `127.0.0.1`, pas vers `0.0.0.0` : le proxy tourne en général
+  sur la même machine que le serveur, et `0.0.0.0` comme cible de proxy est
+  une erreur.
+- Si le serveur tourne sur l'hôte, **couper le port 8888 au pare-feu** (ou
+  votre `PORT`) : si le port est joignable directement, les clients contournent
+  le proxy — et le TLS — complètement.
+- Derrière un proxy, mettre `TRUST_PROXY=1` dans
+  `/etc/default/magicpassword-sync` (voir le tableau des variables plus haut)
+  pour que le rate limiting clé sur l'IP réelle du client et non sur celle du
+  proxy.
+- Dans l'app et l'extension, saisir l'URL du proxy :
+  `https://magicpassword.exemple.org`.
+- Les autres proxies disent la même chose : Caddy tient en une ligne
+  (`reverse_proxy 127.0.0.1:8888`, certificats automatiques), nginx avec un
+  `proxy_pass http://127.0.0.1:8888;` dans le `location /` du vhost TLS.
+
+[Let's Encrypt] : https://letsencrypt.org/
+
 ### Sous Windows
 
 Une build Windows est publiée à chaque Release GitHub :

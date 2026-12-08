@@ -73,8 +73,10 @@ orphelins) n'est écrit qu'une fois par heure et par utilisateur, pas à chaque
 requête authentifiée.
 
 > **Production** : le serveur n'écoute que du HTTP en clair. Le placer derrière
-> un reverse proxy **TLS** (Caddy, nginx, …). Le chiffrement du canal est assuré
-> par TLS ; le blob est de plus chiffré de bout en bout (PQC).
+> un reverse proxy **TLS** (Apache, Caddy, nginx, …) — voir la section
+> *Derrière un reverse proxy TLS* de INSTALL.fr.md pour un exemple complet.
+> Le chiffrement du canal est assuré par TLS ; le blob est de plus chiffré de
+> bout en bout (PQC).
 
 ## systemd
 

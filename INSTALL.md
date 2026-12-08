@@ -82,6 +82,62 @@ STALE_DAYS=0
 Back up that directory (stop the service first, or use SQLite's `.backup`) — it
 holds every account and every encrypted vault.
 
+### Behind a TLS reverse proxy (Apache)
+
+The sync server only speaks plain HTTP. The vault blob itself is encrypted
+end-to-end, but server passwords, session tokens and e-mails still travel on
+the wire: put the server behind a **TLS** reverse proxy before exposing it to
+the internet.
+
+Apache example (openSUSE layout — the vhosts live in
+`/etc/httpd/conf/extra/httpd-vhosts.conf`, already included by `httpd.conf`;
+on Debian/Ubuntu it would be
+`/etc/apache2/sites-available/magicpassword.conf`):
+
+```apache
+<VirtualHost *:443>
+    ServerName magicpassword.example.org
+    SSLEngine on
+    SSLCertificateFile      /etc/letsencrypt/live/magicpassword.example.org/fullchain.pem
+    SSLCertificateKeyFile   /etc/letsencrypt/live/magicpassword.example.org/privkey.pem
+
+    ProxyPreserveHost On
+    ProxyPass        / http://127.0.0.1:8888/
+    ProxyPassReverse / http://127.0.0.1:8888/
+</VirtualHost>
+```
+
+Enable the needed modules (`proxy`, `proxy_http`, `headers`, `ssl`) and reload
+after a syntax check:
+
+```sh
+sudo a2enmod proxy proxy_http headers ssl
+sudo apachectl configtest && sudo systemctl reload apache2
+```
+
+The certificates come from [Let's Encrypt] (`sudo certbot certonly --apache
+-d magicpassword.example.org` renews them automatically); adjust `ServerName`
+and the certificate paths to your domain.
+
+Notes:
+
+- Proxy to `127.0.0.1`, not `0.0.0.0`: the proxy usually runs on the same
+  machine as the server, and `0.0.0.0` as a proxy target is a mistake.
+- When the server runs on the same host, **firewall port 8888** (or your
+  `PORT`): if the port is directly reachable, clients bypass the proxy — and
+  TLS — entirely.
+- Behind a proxy, set `TRUST_PROXY=1` in `/etc/default/magicpassword-sync`
+  (see the variable table above) so rate limiting keys on the real client IP
+  instead of the proxy's.
+- In the app and the extension, enter the proxy URL:
+  `https://magicpassword.example.org`.
+- Other proxies say the same thing: Caddy is one line
+  (`reverse_proxy 127.0.0.1:8888`, certificates automatic), nginx is a
+  `proxy_pass http://127.0.0.1:8888;` inside the `location /` of the TLS
+  vhost.
+
+[Let's Encrypt]: https://letsencrypt.org/
+
 ### On Windows
 
 A Windows build ships with every GitHub Release:
