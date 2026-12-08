@@ -20,6 +20,7 @@ import 'groups_screen.dart';
 import 'import_screen.dart';
 import 'trash_screen.dart';
 import 'vault_history_screen.dart';
+import 'exception_text.dart';
 import 'failure_text.dart';
 import 'widgets/busy_button.dart';
 import 'widgets/confirm_dialog.dart';
@@ -1179,7 +1180,7 @@ class _ConnectDialogState extends State<_ConnectDialog> {
       if (mounted) {
         setState(() {
           _busy = false;
-          _error = e is SyncException ? e.message : e.toString();
+          _error = exceptionText(e);
         });
       }
     }

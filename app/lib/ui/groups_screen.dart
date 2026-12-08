@@ -14,6 +14,7 @@ import 'failure_text.dart';
 import 'widgets/confirm_dialog.dart';
 import 'widgets/group_code_dialog.dart';
 import 'widgets/qr_scanner_screen.dart';
+import 'widgets/text_input_dialog.dart';
 
 /// Réglages → **Groupes de partage** : liste des groupes du compte, création,
 /// adhésion par QR/code, code de partage et sortie du groupe.
@@ -93,9 +94,13 @@ class _GroupsScreenState extends State<GroupsScreen> {
     final l10n = AppLocalizations.of(context);
     final groups = context.read<GroupController>();
     final messenger = ScaffoldMessenger.of(context);
-    final name = await showDialog<String>(
-      context: context,
-      builder: (_) => const _CreateGroupDialog(),
+    final name = await textInputDialog(
+      context,
+      title: l10n.groupCreate,
+      label: l10n.groupNameLabel,
+      hint: l10n.groupCreateHint,
+      confirmLabel: l10n.create,
+      textCapitalization: TextCapitalization.sentences,
     );
     if (name == null || !mounted) return;
     try {
@@ -307,64 +312,6 @@ class _GroupsScreenState extends State<GroupsScreen> {
           );
         },
       ),
-    );
-  }
-}
-
-/// Dialogue « nom du groupe » → renvoie le nom saisi (ou `null`).
-class _CreateGroupDialog extends StatefulWidget {
-  const _CreateGroupDialog();
-
-  @override
-  State<_CreateGroupDialog> createState() => _CreateGroupDialogState();
-}
-
-class _CreateGroupDialogState extends State<_CreateGroupDialog> {
-  final _controller = TextEditingController();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final name = _controller.text.trim();
-    return AlertDialog(
-      title: Text(l10n.groupCreate),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          TextField(
-            controller: _controller,
-            autofocus: true,
-            textCapitalization: TextCapitalization.sentences,
-            decoration: InputDecoration(labelText: l10n.groupNameLabel),
-            onChanged: (_) {
-              UserActivity.ping();
-              setState(() {});
-            },
-            onSubmitted: (_) {
-              if (name.isNotEmpty) Navigator.pop(context, name);
-            },
-          ),
-          const SizedBox(height: 12),
-          Text(l10n.groupCreateHint, style: Theme.of(context).textTheme.bodySmall),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(l10n.cancel),
-        ),
-        FilledButton(
-          onPressed: name.isEmpty ? null : () => Navigator.pop(context, name),
-          child: Text(l10n.create),
-        ),
-      ],
     );
   }
 }

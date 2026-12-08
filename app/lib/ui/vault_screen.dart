@@ -6,7 +6,6 @@ import 'package:magicpassword_core/magicpassword_core.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/app_localizations.dart';
-import '../lock/user_activity.dart';
 import '../platform/camera.dart';
 import '../platform/secure_clipboard.dart';
 import '../state/group_controller.dart';
@@ -19,6 +18,7 @@ import 'widgets/empty_state.dart';
 import 'widgets/entry_tile.dart';
 import 'widgets/entry_type_filter.dart';
 import 'widgets/qr_scanner_screen.dart';
+import 'widgets/search_field.dart';
 import 'widgets/sync_status.dart';
 
 /// Écran principal du coffre : recherche, filtres, liste.
@@ -491,37 +491,13 @@ class _VaultScreenState extends State<VaultScreen> {
           Column(
             children: [
               // Recherche + filtre par type d'entrée
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: SearchBar(
-                        controller: _searchCtrl,
-                        hintText: l10n.searchHint,
-                        leading: const Icon(Icons.search),
-                        trailing: [
-                          if (_searchCtrl.text.isNotEmpty)
-                            IconButton(
-                              icon: const Icon(Icons.clear),
-                              onPressed: () {
-                                _searchCtrl.clear();
-                                vault.setSearchQuery('');
-                              },
-                            ),
-                        ],
-                        onChanged: (v) {
-                          UserActivity.ping();
-                          vault.setSearchQuery(v);
-                        },
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    EntryTypeFilterButton(
-                      value: vault.typeFilter,
-                      onChanged: vault.setTypeFilter,
-                    ),
-                  ],
+              SearchField(
+                controller: _searchCtrl,
+                onQueryChanged: vault.setSearchQuery,
+                onCleared: () => vault.setSearchQuery(''),
+                trailing: EntryTypeFilterButton(
+                  value: vault.typeFilter,
+                  onChanged: vault.setTypeFilter,
                 ),
               ),
               // Filtres

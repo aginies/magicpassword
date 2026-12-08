@@ -13,6 +13,8 @@ import 'widgets/confirm_dialog.dart';
 import 'widgets/empty_state.dart';
 import 'widgets/entry_tile.dart';
 import 'widgets/group_code_dialog.dart';
+import 'widgets/search_field.dart';
+import 'widgets/text_input_dialog.dart';
 
 /// Coffre d'un groupe de partage : la liste des entrées partagées, les
 /// membres et le code de partage (rotation incluse).
@@ -145,9 +147,13 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
     final groups = context.read<GroupController>();
     final l10n = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
-    final email = await showDialog<String>(
-      context: context,
-      builder: (_) => const _EmailDialog(),
+    final email = await textInputDialog(
+      context,
+      title: l10n.groupAddMember,
+      label: l10n.groupEmailLabel,
+      hint: l10n.groupAddMemberHint,
+      confirmLabel: l10n.groupAddMember,
+      keyboardType: TextInputType.emailAddress,
     );
     if (email == null) return;
     try {
@@ -245,35 +251,18 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
           // Recherche : inutile (et bruyante) tant que le coffre n'est pas
           // ouvert ou qu'il est vide.
           if (groups.isGroupOpen && groups.entries.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-              child: SearchBar(
-                controller: _searchCtrl,
-                hintText: l10n.searchHint,
-                leading: const Icon(Icons.search),
-                trailing: [
-                  if (_searchCtrl.text.isNotEmpty)
-                    IconButton(
-                      icon: const Icon(Icons.clear),
-                      onPressed: _clearSearch,
-                    ),
-                ],
-                onChanged: (v) {
-                  UserActivity.ping();
-                  setState(() => _query = v);
-                },
-              ),
+            SearchField(
+              controller: _searchCtrl,
+              onQueryChanged: (v) => setState(() => _query = v),
+              onCleared: () {
+                UserActivity.ping();
+                setState(() => _query = '');
+              },
             ),
           Expanded(child: _body(context, groups, l10n)),
         ],
       ),
     );
-  }
-
-  void _clearSearch() {
-    UserActivity.ping();
-    _searchCtrl.clear();
-    setState(() => _query = '');
   }
 
   Widget _body(
@@ -389,66 +378,6 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
           ),
         );
       },
-    );
-  }
-}
-
-class _EmailDialog extends StatefulWidget {
-  const _EmailDialog();
-
-  @override
-  State<_EmailDialog> createState() => _EmailDialogState();
-}
-
-class _EmailDialogState extends State<_EmailDialog> {
-  final _controller = TextEditingController();
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context);
-    final email = _controller.text.trim();
-    return AlertDialog(
-      title: Text(l10n.groupAddMember),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          TextField(
-            controller: _controller,
-            autofocus: true,
-            keyboardType: TextInputType.emailAddress,
-            decoration: InputDecoration(labelText: l10n.groupEmailLabel),
-            onChanged: (_) {
-              UserActivity.ping();
-              setState(() {});
-            },
-            onSubmitted: (_) {
-              if (email.isNotEmpty) Navigator.pop(context, email);
-            },
-          ),
-          const SizedBox(height: 12),
-          Text(
-            l10n.groupAddMemberHint,
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(l10n.cancel),
-        ),
-        FilledButton(
-          onPressed: email.isEmpty ? null : () => Navigator.pop(context, email),
-          child: Text(l10n.groupAddMember),
-        ),
-      ],
     );
   }
 }

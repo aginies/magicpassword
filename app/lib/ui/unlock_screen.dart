@@ -9,8 +9,8 @@ import '../platform/biometric_factory.dart';
 import '../state/master_password_policy.dart';
 import '../state/settings.dart';
 import '../state/vault_controller.dart';
-import '../sync/http_transport.dart';
 import '../sync/sync_service.dart';
+import 'exception_text.dart';
 import 'failure_text.dart';
 import 'widgets/busy_button.dart';
 import 'widgets/dialog_error_text.dart';
@@ -600,7 +600,7 @@ class _ServerRecoverDialogState extends State<_ServerRecoverDialog> {
       if (mounted) {
         setState(() {
           _busy = false;
-          _error = e is SyncException ? e.message : e.toString();
+          _error = exceptionText(e);
         });
       }
     }
