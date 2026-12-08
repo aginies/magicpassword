@@ -747,6 +747,18 @@ class SyncServer {
   /// l'écriture, aucune écrasement silencieuse n'est possible). Un push **avec**
   /// le verrou de la session appelante le **libère automatiquement** : fin de
   /// transaction logique.
+  ///
+  /// Le verrou est vérifié **deux fois** : tôt (réponse 423 sans lire le body —
+  /// gaspiller une lecture de plusieurs Mo pour rien serait absurde) et de
+  /// nouveau juste avant l'écriture. Entre les deux, la lecture du body peut
+  /// durer : le verrou du porteur peut expirer (TTL 60 s) et un autre appareil
+  /// peut l'acquérir et pousser pendant ce temps. La re-vérification juste
+  /// avant `putVault` — sans `await` entre les deux (isolate à thread unique :
+  /// rien ne s'intercale) — referme cette fenêtre. La lecture anticipée reste
+  /// un garde **advisory** : entre le PUT et le prochain push du porteur, un
+  /// appareil qui pousse **sans** le protocole peut encore écrire (les versions
+  /// ne sont qu'un journal, le serveur ne rejette rien) — c'est le prix d'un
+  /// verrou sans heartbeat, documenté dans le README.
   Future<Response> _putVault(Request request) async {
     final (userId, sessionId) = _requireAuthAndSession(request);
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -779,7 +791,19 @@ class SyncServer {
     if (blob.lengthInBytes > _maxVaultBlobBytes) {
       throw _ApiError('vault blob too large', 413);
     }
+    // Re-vérification du verrou après la lecture du body (voir le doc) :
+    // la lecture peut avoir duré plus que le TTL du verrou du porteur.
     final nowTs = DateTime.now().millisecondsSinceEpoch;
+    final lock2 = _db.vaultLockInfo(userId, nowTs);
+    if (lock2 != null && lock2.sessionId != sessionId) {
+      _audit('PUSH', _emailOf(userId),
+          '423 vault locked by session=${lock2.lockedBy.isEmpty ? "?" : lock2.lockedBy} (after body read)');
+      return _json({
+        'error': 'vault is locked by another device',
+        'locked_by': lock2.lockedBy,
+        'expires_at': lock2.expiresAt,
+      }, 423);
+    }
     final ts = _db.putVault(userId, blob, version, checksum, nowTs);
     // Push réussi : libération automatique du verrou du détenteur (s'il y en
     // avait un — un client qui pousse sans le protocole ne l'a pas). Le garde

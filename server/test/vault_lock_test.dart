@@ -234,4 +234,36 @@ void main() {
     expect((await h.call('DELETE', 'api/session', token: token)).statusCode, 200);
     expect(h.db.vaultLockInfo(1, DateTime.now().millisecondsSinceEpoch), isNull);
   });
+
+  test('la purge d\'une session expirée libère son verrou de push', () async {
+    // TTL de session très court : la session du détenteur expire sans
+    // déconnexion explicite — seule la purge de `createSession` la retirera.
+    final h2 = Harness(sessionTtl: const Duration(milliseconds: 150));
+    h2.start();
+    addTearDown(h2.close);
+    final holder = await h2.register('a@b.com');
+    await h2.call('POST', 'api/vault/lock', token: holder);
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    // Nouvelle session → purge des expirées → le verrou part avec la session.
+    await h2.register('b@b.com');
+    final userIdA = h2.db.userByEmail('a@b.com')!.$1;
+    expect(
+        h2.db.vaultLockInfo(userIdA, DateTime.now().millisecondsSinceEpoch),
+        isNull);
+  });
+
+  test('l\'éviction maxSessionsPerUser libère le verrou de la session évincée',
+      () async {
+    final holder = await h.register('a@b.com');
+    final userId = h.db.userByEmail('a@b.com')!.$1;
+    await h.call('POST', 'api/vault/lock', token: holder);
+    // Cinq sessions plus récentes : la plus ancienne (celle du verrou) est
+    // évincée à la création de la dernière.
+    final now = DateTime.now().millisecondsSinceEpoch;
+    for (var i = 1; i <= 5; i++) {
+      h.db.createSession('tok-$i', userId, now + i, now + 3600000,
+          label: 'dev-$i');
+    }
+    expect(h.db.vaultLockInfo(userId, now), isNull);
+  });
 }

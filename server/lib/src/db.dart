@@ -500,25 +500,47 @@ class Db {
     // Purge des sessions expirées à la création d'une nouvelle session (login /
     // register) plutôt qu'à chaque requête authentifiée, qui est un chemin de
     // lecture : on évite ainsi une écriture (DELETE) sur chaque GET/PUT /vault.
+    // Une session purgée peut tenir un verrou de push : on libère son verrou
+    // ici, sinon un rowid réattribué hériterait du verrou (même garde que
+    // [deleteSessionById] — `vault_lock` n'a pas de clé étrangère vers
+    // `sessions`).
+    final purgedRowIds = _db
+        .select('SELECT rowid FROM sessions WHERE expires_at <= ?', [nowMs])
+        .map((r) => r['rowid'] as int)
+        .toList();
     _db.execute('DELETE FROM sessions WHERE expires_at <= ?', [nowMs]);
+    for (final rowId in purgedRowIds) {
+      releaseVaultLock(rowId);
+    }
     _db.execute(
       'INSERT INTO sessions (token_hash, user_id, created_at, expires_at, '
       'label) VALUES (?, ?, ?, ?, ?)',
       [tokenHash, userId, nowMs, expiresAtMs, label],
     );
     // Ne garde que les [maxSessionsPerUser] sessions les plus récentes de
-    // l'utilisateur (la courante n'est jamais supprimée).
-    _db.execute('''
-      DELETE FROM sessions
-      WHERE user_id = ?
-        AND token_hash <> ?
-        AND rowid IN (
+    // l'utilisateur (la courante n'est jamais supprimée). La session évincée
+    // peut tenir un verrou de push : on le libère (voir plus haut).
+    final evictedRowIds = _db
+        .select('''
           SELECT rowid FROM sessions
           WHERE user_id = ?
-          ORDER BY created_at DESC, token_hash DESC
-          LIMIT -1 OFFSET ?
-        )
-    ''', [userId, tokenHash, userId, maxSessionsPerUser]);
+            AND token_hash <> ?
+            AND rowid IN (
+              SELECT rowid FROM sessions
+              WHERE user_id = ?
+              ORDER BY created_at DESC, token_hash DESC
+              LIMIT -1 OFFSET ?
+            )
+        ''', [userId, tokenHash, userId, maxSessionsPerUser])
+        .map((r) => r['rowid'] as int)
+        .toList();
+    if (evictedRowIds.isNotEmpty) {
+      _db.execute('DELETE FROM sessions WHERE rowid IN '
+          '(${evictedRowIds.join(',')})');
+      for (final rowId in evictedRowIds) {
+        releaseVaultLock(rowId);
+      }
+    }
   }
 
   /// Renvoie l'id utilisateur du [token] s'il est valide (non expiré), sinon
