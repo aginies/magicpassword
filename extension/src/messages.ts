@@ -7,6 +7,7 @@
  */
 
 import type { KdbxEntry } from './kdbx/parser.js';
+import type { VaultPatch } from './kdbx/serializer.js';
 import browser from './browser.js';
 
 // ─── Requêtes ────────────────────────────────────────────────────────────────
@@ -163,6 +164,19 @@ export interface SyncUnlockMsg {
   masterPassword: string;
 }
 
+/**
+ * Sauvegarde depuis le popup : applique des patches au coffre **en ligne**
+ * et pousse immédiatement (protocole `lock → pull → push → unlock`, voir le
+ * plan `plan/2026-12-08_extension-push.md`).
+ *
+ * En mode fichier local, le push est refusé (`local` : aucune écriture
+ * réseau possible) — le message ne doit être envoyé qu'en mode en ligne.
+ */
+export interface SavePatchMsg {
+  type: 'SAVE_PATCH';
+  patches: VaultPatch[];
+}
+
 export type RequestMsg =
   | OpenVaultMsg
   | GetStateMsg
@@ -176,6 +190,7 @@ export type RequestMsg =
   | GetSettingsMsg
   | SetSettingsMsg
   | SyncUnlockMsg
+  | SavePatchMsg
   | OpenUnlockWindowMsg;
 
 // ─── Messages background → content script ────────────────────────────────────
@@ -294,6 +309,24 @@ export interface SyncUnlockResponse {
   count?: number;
 }
 
+/**
+ * Réponse à [SavePatchMsg].
+ *
+ * `error` : `'locked'` (423 — un autre appareil détient le verrou ;
+ * [lockedBy] est son label), `'stale'` (une cible du patch n'existe plus sur
+ * le serveur — le coffre a changé, rafraîchir), `'auth'` / `'network'` /
+ * `'sync'` (erreurs du serveur), `'corrupt-vault'`, `'locked-vault'` (coffre
+ * local verrouillé), `'local-mode'` (mode fichier : écriture refusée).
+ */
+export interface SavePatchResponse {
+  ok: boolean;
+  error?: string;
+  /** Uniquement avec `error: 'locked'` : label de session de l'autre appareil. */
+  lockedBy?: string;
+  /** Version stockée par le serveur (succès). */
+  version?: number;
+}
+
 export type ResponseMsg =
   | OpenVaultResponse
   | GetStateResponse
@@ -302,7 +335,8 @@ export type ResponseMsg =
   | LockResponse
   | OkResponse
   | GetSettingsResponse
-  | SyncUnlockResponse;
+  | SyncUnlockResponse
+  | SavePatchResponse;
 
 // ─── Helpers d'envoi ─────────────────────────────────────────────────────────
 

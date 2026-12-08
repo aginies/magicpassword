@@ -13,7 +13,11 @@
  */
 
 import { ml_kem768 } from '@noble/post-quantum/ml-kem.js';
-import { scalarMultBase, sharedKey } from '@stablelib/x25519';
+import {
+  generateKeyPair,
+  scalarMultBase,
+  sharedKey,
+} from '@stablelib/x25519';
 
 import { hkdf, ZERO_SALT32, KEM_SEED_INFO, X25519_INFO } from './kdf.js';
 
@@ -84,4 +88,41 @@ export async function decapsulate(
   ikm.set(k1, 0);
   ikm.set(k2, 32);
   return hkdf(ikm, epk, INFO, SHARED_KEY_LEN);
+}
+
+/**
+ * encapsule un secret pour `pk` : renvoie `(ct, sharedKey)`.
+ *
+ * Miroir de `HybridKem.encapsulate` (Dart) : paire X25519 éphémère
+ * fraîche, `k2 = X25519(xsk, xpk)`, `ss = HKDF(k1 || k2, salt = epk,
+ * INFO)`, `ct = epk || ct_kem`. Rejet du secret partagé tout-zéro
+ * (RFC 7748) comme la Dart (`ArgumentError`).
+ */
+export async function encapsulate(
+  pk: Uint8Array,
+): Promise<{ ct: Uint8Array; sharedKey: Uint8Array }> {
+  if (pk.length !== PUBLIC_KEY_LEN) {
+    throw new Error(`pk must be ${PUBLIC_KEY_LEN} bytes`);
+  }
+  const ek = pk.slice(0, EK_LEN);
+  const xpk = pk.slice(EK_LEN, PUBLIC_KEY_LEN);
+
+  const { cipherText: ctKem, sharedSecret: k1 } = ml_kem768.encapsulate(ek);
+  const { publicKey: epk, secretKey: xsk } = generateKeyPair();
+  const k2 = sharedKey(xsk, xpk);
+  if (k2.every((b) => b === 0)) {
+    throw new Error(
+      'invalid X25519 public key: all-zero shared secret (RFC 7748)',
+    );
+  }
+
+  const ikm = new Uint8Array(64);
+  ikm.set(k1, 0);
+  ikm.set(k2, 32);
+  const ss = await hkdf(ikm, epk, INFO, SHARED_KEY_LEN);
+
+  const ct = new Uint8Array(CIPHERTEXT_LEN);
+  ct.set(epk, 0);
+  ct.set(ctKem, X25519_LEN);
+  return { ct, sharedKey: ss };
 }

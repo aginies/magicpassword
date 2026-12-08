@@ -3,8 +3,11 @@
  * `app/lib/sync/sync_client.dart`).
  *
  * Le serveur ne stocke que le blob chiffré E2E (enveloppe MPQ1) : le client
- * détient le mot de passe maître pour le déchiffrer. Lecture seule ici — pas
- * de push (l'extension n'écrit jamais au coffre).
+ * détient le mot de passe maître pour le déchiffrer. En mode en ligne, le
+ * coffre est désormais **modifiable** depuis l'extension (push immédiat sous
+ * verrou : `lock → pull → push → unlock`, voir le plan
+ * `plan/2026-12-08_extension-push.md`) ; le mode fichier local reste en
+ * lecture seule.
  */
 
 /**
@@ -45,6 +48,34 @@ export class SyncNetworkError extends SyncError {
     super(message);
     this.name = 'SyncNetworkError';
   }
+}
+
+/**
+ * 423 : le verrou de push est détenu par **un autre appareil** (non expiré).
+ *
+ * [lockedBy] est le label de session de l'autre appareil (« Pixel 8 », ou
+ * vide si le serveur ne le connaît pas) — il sert au message affiché :
+ * « un autre appareil (X) synchronize… ». [expiresAt] est la fin de vie du
+ * verrou (ms epoch) : après, un re-`lock` aboutit.
+ */
+export class SyncLockedError extends SyncError {
+  constructor(
+    message: string,
+    readonly lockedBy: string,
+    readonly expiresAt: number,
+  ) {
+    super(message, 423);
+    this.name = 'SyncLockedError';
+  }
+}
+
+/** Confirmation d'un push réussi (`PUT /api/vault`). */
+export interface PushResult {
+  stored: boolean;
+  version: number;
+  /** Horodatage serveur (ms) — le serveur assigne sa propre horloge. */
+  timestamp: number;
+  checksum: string;
 }
 
 /**
