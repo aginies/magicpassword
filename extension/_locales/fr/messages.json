@@ -385,5 +385,21 @@
   "errorLocalMode": {
     "message": "Mode fichier local : l’écriture réseau est impossible.",
     "description": "Push refusé : mode fichier local."
+  },
+  "syncNow": {
+    "message": "Synchroniser",
+    "description": "Bouton de la barre supérieure : tire le dernier blob serveur."
+  },
+  "lastSyncTitle": {
+    "message": "Dernière synchro : ",
+    "description": "Préfixe de l'infobulle de la date de dernière synchronisation."
+  },
+  "neverSynced": {
+    "message": "Jamais synchronisé",
+    "description": "Aucune synchronisation réussie depuis l'ouverture de la session."
+  },
+  "syncFailed": {
+    "message": "Échec de synchro",
+    "description": "Label d'erreur du bouton Synchroniser."
   }
 }

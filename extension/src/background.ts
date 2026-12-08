@@ -443,6 +443,21 @@ interface VaultKeys {
 const VAULT_KEYS_KEY = 'vaultKeys';
 
 /**
+ * Clé `storage.local` de l'horodatage (ms, epoch) de la dernière
+ * synchronisation réussie (pull, unlock ou push). Horodatage non sensible —
+ * seul élément de sync persisté sur disque — affiché par le popup à côté du
+ * bouton « Synchroniser », comme la date de dernière synchro de l'app.
+ */
+const LAST_SYNC_AT_KEY = 'lastSyncAt';
+
+/** Note l'horodatage de dernière synchro (affiché par le popup). */
+async function noteSyncedAt(): Promise<number> {
+  const now = Date.now();
+  await browser.storage.local.set({ [LAST_SYNC_AT_KEY]: now });
+  return now;
+}
+
+/**
  * Attend `ms` millisecondes (nouvelle tentative de verrou après un 423).
  */
 function sleep(ms: number): Promise<void> {
@@ -601,6 +616,7 @@ async function syncUnlock(
       kdfVersion: opened.header.kdfVersion,
     } satisfies VaultKeys,
   });
+  await noteSyncedAt();
   return { name: parsed.name, count: parsed.entries.length };
 }
 
@@ -744,6 +760,7 @@ async function syncPush(
         checksum: res.checksum,
       } satisfies CachedBlob,
     });
+    await noteSyncedAt();
     return { version: res.version };
   } finally {
     // Libération best effort sur les chemins d'échec (au succès, le PUT l'a
@@ -757,6 +774,82 @@ async function syncPush(
       }
     }
   }
+}
+
+/**
+ * Synchronisation manuelle (bouton de la barre supérieure du popup, mode en
+ * ligne uniquement) : tire le dernier blob serveur et rafraîchit la copie
+ * locale — **lecture seule, sans verrou** (aucune écriture : si un autre
+ * appareil pousse en ce moment, notre prochain push repartira de sa version).
+ *
+ * Le déchiffrement utilise le matériau de clés en cache (RAM seule) : le mot
+ * de passe maître n'est jamais redemandé ni persisté.
+ *
+ * Lève [SyncAuthError], [SyncNetworkError], [VaultKeysChangedError] ou
+ * [SyncError].
+ */
+async function syncNow(): Promise<{
+  name: string;
+  count: number;
+  version: number;
+  syncedAt: number;
+}> {
+  const settings = await getSettings();
+  if (settings.vaultSource !== 'online' || !settings.serverUrl) {
+    throw new SyncError('mode fichier local : synchronisation désactivée');
+  }
+  await ensureHostPermission(settings.serverUrl);
+
+  const stored = (await browser.storage.session.get(SYNC_TOKEN_KEY)) as Record<
+    string,
+    string | undefined
+  >;
+  const token = stored[SYNC_TOKEN_KEY];
+  if (!token) throw new SyncAuthError('connexion requise');
+
+  const keys = await getVaultKeys();
+  if (!keys) {
+    throw new VaultKeysChangedError('coffre verrouillé ou clés en cache absentes');
+  }
+  const kdfKey = b64ToBytes(keys.kdfKeyB64);
+
+  const client = new SyncClient(settings.serverUrl);
+  const meta = await client.pull(token);
+  if (!meta) throw new SyncError('aucun coffre sur le serveur');
+
+  // Intégrité : checksum avant tout déchiffrement (même calcul que [syncPush]).
+  const bytes = b64ToBytes(meta.blob);
+  if (toHex(await sha256(bytes)) !== (meta.checksum ?? '').toLowerCase()) {
+    throw new SyncError('checksum du blob invalide');
+  }
+
+  // Déchiffrement avec le kdfKey en cache + re-parse → la copie locale devient
+  // la version serveur. `lastActivity` conservé (ce n'est pas une nouvelle
+  // activité utilisateur — le coffre reste ouvert).
+  const { innerKdbx } = await openEnvelopeWithKey(bytes, kdfKey);
+  const vault = await getVault();
+  const parsed = await parseKdbx(innerKdbx, kdfKey);
+  await storeVault({
+    name: parsed.name,
+    entries: parsed.entries,
+    openedAt: vault?.openedAt ?? Date.now(),
+    lastActivity: vault?.lastActivity ?? Date.now(),
+  });
+  await scheduleVaultLock();
+  await browser.storage.session.set({
+    [LAST_BLOB_KEY]: {
+      blobB64: meta.blob,
+      version: meta.version,
+      timestamp: meta.timestamp,
+      checksum: meta.checksum,
+    } satisfies CachedBlob,
+  });
+  return {
+    name: parsed.name,
+    count: parsed.entries.length,
+    version: meta.version,
+    syncedAt: await noteSyncedAt(),
+  };
 }
 
 /** URL (relative à l'extension) de la page d'accueil de première installation. */
@@ -1046,10 +1139,15 @@ browser.runtime.onMessage.addListener(
                 count: 0,
               };
             }
+            const synced = (await browser.storage.local.get(LAST_SYNC_AT_KEY)) as Record<
+              string,
+              number | undefined
+            >;
             return {
               open: !!vault,
               name: vault?.name ?? '',
               count: vault?.entries.length ?? 0,
+              lastSyncAt: synced[LAST_SYNC_AT_KEY],
             };
           }
 
@@ -1271,6 +1369,20 @@ browser.runtime.onMessage.addListener(
             if (!vault) return { ok: false, error: 'locked-vault' };
             const { version } = await syncPush(msg.patches);
             return { ok: true, version };
+          }
+
+          case 'SYNC_NOW': {
+            if (!fromExtensionPage) return { ok: false, error: 'forbidden' };
+            // Mode fichier local : aucune lecture réseau possible (même
+            // décision que pour SAVE_PATCH).
+            const settings = await getSettings();
+            if (settings.vaultSource !== 'online') {
+              return { ok: false, error: 'local-mode' };
+            }
+            const vault = await getVault();
+            if (!vault) return { ok: false, error: 'locked-vault' };
+            const r = await syncNow();
+            return { ok: true, ...r };
           }
         }
         return { ok: false, error: 'unknown message' };

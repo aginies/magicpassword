@@ -178,6 +178,16 @@ export interface SavePatchMsg {
 }
 
 /**
+ * Popup : synchronisation manuelle (bouton de la barre supérieure, mode en
+ * ligne uniquement) — pull du dernier blob serveur, sans verrou (lecture
+ * seule) : le déchiffrement utilise le matériau de clés en cache RAM, le
+ * mot de passe maître n'est jamais redemandé ni persisté.
+ */
+export interface SyncNowMsg {
+  type: 'SYNC_NOW';
+}
+
+/**
  * Login tapé dans un formulaire d'une page web, proposé à l'enregistrement
  * (bandeau du popup). Envoyé par le content script à la soumission d'un
  * formulaire dont l'identifiant ne figure pas dans le coffre.
@@ -226,6 +236,7 @@ export type RequestMsg =
   | SetSettingsMsg
   | SyncUnlockMsg
   | SavePatchMsg
+  | SyncNowMsg
   | CapturedLoginMsg
   | GetPendingCaptureMsg
   | ClearPendingCaptureMsg
@@ -286,6 +297,27 @@ export interface GetStateResponse {
   open: boolean;
   name: string;
   count: number;
+  /**
+   * Horodatage (ms, epoch) de la dernière synchronisation réussie — présent
+   * uniquement pour le popup (mode en ligne) ; affiché à côté du bouton
+   * « Synchroniser » comme dans l'app. Jamais envoyé aux content scripts.
+   */
+  lastSyncAt?: number;
+}
+
+/** Réponse à [SyncNowMsg] : succès = coffre rafraîchi depuis le serveur. */
+export interface SyncNowResponse {
+  ok: boolean;
+  /** Code d'erreur lisible par [mapSyncError] (échec). */
+  error?: string;
+  /** `error: 'locked'` : label de session de l'autre appareil (rare : pull seul). */
+  lockedBy?: string;
+  name?: string;
+  count?: number;
+  /** Version du blob tirée du serveur. */
+  version?: number;
+  /** Horodatage (ms) de la synchronisation — affiché dans la barre supérieure. */
+  syncedAt?: number;
 }
 
 export interface GetEntriesResponse {
@@ -384,6 +416,7 @@ export type ResponseMsg =
   | GetSettingsResponse
   | SyncUnlockResponse
   | SavePatchResponse
+  | SyncNowResponse
   | PendingCaptureResponse;
 
 // ─── Helpers d'envoi ─────────────────────────────────────────────────────────

@@ -383,5 +383,21 @@
   "errorLocalMode": {
     "message": "Local file mode: writing to the server is not possible.",
     "description": "Push refused: local file mode."
+  },
+  "syncNow": {
+    "message": "Sync",
+    "description": "Top bar button: pull the latest server blob."
+  },
+  "lastSyncTitle": {
+    "message": "Last sync: ",
+    "description": "Prefix of the last-sync tooltip."
+  },
+  "neverSynced": {
+    "message": "Never synced",
+    "description": "No successful sync since the session opened."
+  },
+  "syncFailed": {
+    "message": "Sync failed",
+    "description": "Error label of the Sync button."
   }
 }

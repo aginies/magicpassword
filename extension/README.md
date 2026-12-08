@@ -183,6 +183,11 @@ syncing) never overwrites: retry later. The blob is re-serialized losslessly —
 history, custom fields, icons and attachments of untouched entries survive the
 round trip (interop tests both ways, TS ↔ Dart).
 
+The top bar also carries a **🔄 Sync** button (online mode, vault unlocked):
+it pulls the latest server blob — read-only, no lock — and shows the last
+sync date + hour next to it, like the app. The timestamp is the only sync
+element persisted on disk (`storage.local`); everything else stays in memory.
+
 ## Development
 
 ```bash

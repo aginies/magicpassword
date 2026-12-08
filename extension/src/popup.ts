@@ -45,6 +45,7 @@ import {
   type OpenVaultResponse,
   type PendingCaptureResponse,
   type SavePatchResponse,
+  type SyncNowResponse,
   type SyncUnlockResponse,
   type VaultSource,
 } from './messages.js';
@@ -81,6 +82,9 @@ const lockedView = $('lockedView');
 const unlockedView = $('unlockedView');
 const lockBtn = $('lockBtn');
 const headerConfigBtn = $('headerConfigBtn') as HTMLButtonElement;
+const syncGroup = $('syncGroup');
+const syncAt = $('syncAt');
+const syncBtn = $('syncBtn') as HTMLButtonElement;
 const fileInput = $('fileInput') as HTMLInputElement;
 const fileRow = $('fileRow');
 const fileName = $('fileName');
@@ -143,6 +147,12 @@ let entries: KdbxEntry[] = [];
 let pendingB64: string | null = null;
 /** Source du coffre courante (synchronisée au chargement depuis les réglages). */
 let mode: VaultSource = 'local';
+
+/**
+ * Horodatage (ms) de la dernière synchro réussie — renvoyé par `GET_STATE`
+ * (mode en ligne) et affiché à gauche du bouton 🔄 de la barre supérieure.
+ */
+let lastSyncAt: number | null = null;
 /** Un jeton de synchronisation est-il en session (pas de re-connexion) ? */
 let hasToken = false;
 /** Coordonnées du serveur (mode en ligne, non sensibles). */
@@ -975,6 +985,61 @@ async function handleFile(file: File): Promise<void> {
 
 // ─── Actions ─────────────────────────────────────────────────────────────────
 
+/**
+ * Label « dernière synchro » (barre supérieure) : compact `jj/MM hh:mm`,
+ * date complète en infobulle — comme la date de dernière synchro de l'app.
+ */
+function renderSyncLabel(): void {
+  syncGroup.classList.remove('error');
+  if (!lastSyncAt) {
+    syncAt.textContent = '—';
+    syncAt.title = t('neverSynced', 'Jamais synchronisé');
+    return;
+  }
+  const d = new Date(lastSyncAt);
+  syncAt.textContent = new Intl.DateTimeFormat(undefined, {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  }).format(d);
+  syncAt.title =
+    t('lastSyncTitle', 'Dernière synchro : ') +
+    new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'short' }).format(d);
+}
+
+/** Affiche le groupe « Synchroniser » uniquement en mode en ligne (déverrouillé). */
+function renderSync(): void {
+  syncGroup.hidden = !canWrite;
+  if (canWrite) renderSyncLabel();
+}
+
+/**
+ * Synchronisation manuelle : tire le dernier blob serveur et rafraîchit la
+ * liste (le background note l'horodatage, renvoyé par `GET_STATE`).
+ */
+async function syncNow(): Promise<void> {
+  if (syncGroup.classList.contains('busy')) return;
+  syncGroup.classList.add('busy');
+  try {
+    const resp = await sendRequest<SyncNowResponse>({ type: 'SYNC_NOW' });
+    if (resp?.ok) {
+      await refresh(); // liste + label re-rendus (lastSyncAt via GET_STATE)
+      return;
+    }
+    syncGroup.classList.add('error');
+    syncAt.textContent = `⚠ ${t('syncFailed', 'Échec de synchro')}`;
+    syncAt.title = mapSyncError(resp?.error);
+  } catch {
+    // Worker injoignable (rechargement de l'extension…) : transitoire.
+    syncGroup.classList.add('error');
+    syncAt.textContent = `⚠ ${t('syncFailed', 'Échec de synchro')}`;
+    syncAt.title = t('errorServerUnreachable', 'Serveur injoignable.');
+  } finally {
+    syncGroup.classList.remove('busy');
+  }
+}
+
 async function refresh(): Promise<void> {
   const state = await sendRequest<GetStateResponse>({ type: 'GET_STATE' });
   if (state?.open) {
@@ -983,8 +1048,10 @@ async function refresh(): Promise<void> {
     // Écriture = mode serveur uniquement (le mode fichier local n'a aucune
     // écriture réseau : bouton, crayons et bandeau masqués).
     canWrite = mode === 'online';
+    lastSyncAt = state?.lastSyncAt ?? null;
     addEntryBtn.hidden = !canWrite;
     showUnlocked(state.name || t('vaultDefaultName', 'Coffre'));
+    renderSync();
     if (canWrite) {
       await loadPendingCapture();
     } else {
@@ -995,6 +1062,7 @@ async function refresh(): Promise<void> {
     entries = [];
     resetEditState();
     showLocked();
+    syncGroup.hidden = true;
   }
 }
 
@@ -1078,6 +1146,7 @@ onlineUnlockBtn.addEventListener('click', onlineUnlock);
 // Configuration accessible aussi VERROUILLÉ (en-tête) : changer de serveur,
 // d'URL/email ou d'auto-lock ne doit pas exiger un coffre déverrouillé.
 headerConfigBtn.addEventListener('click', () => void openConfig());
+syncBtn.addEventListener('click', () => void syncNow());
 // Serveur non configuré : le message de la vue verrouillée renvoie aussi ici.
 onlineConfigBtn.addEventListener('click', () => void openConfig());
 configBtn.addEventListener('click', () => void openConfig());

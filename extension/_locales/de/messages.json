@@ -383,5 +383,21 @@
   "errorLocalMode": {
     "message": "Lokaler Dateimodus: Schreiben auf den Server ist nicht möglich.",
     "description": "Übertragung abgelehnt: lokaler Dateimodus."
+  },
+  "syncNow": {
+    "message": "Synchronisieren",
+    "description": "Schaltfläche in der Kopfzeile: Latesten Server-Blob laden."
+  },
+  "lastSyncTitle": {
+    "message": "Letzte Synchro: ",
+    "description": "Präfix des Tooltipps zur letzten Synchronisation."
+  },
+  "neverSynced": {
+    "message": "Nie synchronisiert",
+    "description": "Keine erfolgreiche Synchronisation seit dem Sitzungsbeginn."
+  },
+  "syncFailed": {
+    "message": "Synchro fehlgeschlagen",
+    "description": "Fehlerlabel der Schaltfläche Synchronisieren."
   }
 }

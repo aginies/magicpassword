@@ -134,6 +134,10 @@ function makeEnv(opts: {
   pendingCapture?: { siteTitle: string; username: string; password: string; url: string } | null;
   /** Response of `SAVE_PATCH` (default: `{ ok: true, version: 2 }`). */
   savePatchResponse?: { ok: boolean; error?: string; lockedBy?: string };
+  /** `lastSyncAt` (ms) returned by `GET_STATE` (last sync, top-bar label). */
+  lastSyncAt?: number;
+  /** Response of `SYNC_NOW` (default: `{ ok: true, version: 3, syncedAt: … }`). */
+  syncNowResponse?: { ok: boolean; error?: string };
 }): Env {
   const { window, document } = parseHTML(POPUP_HTML);
   const clipboard: string[] = [];
@@ -158,7 +162,12 @@ function makeEnv(opts: {
         sent.push(msg);
         switch (msg.type) {
           case 'GET_STATE':
-            return { open, name: 'Test', count: opts.entries.length };
+            return {
+              open,
+              name: 'Test',
+              count: opts.entries.length,
+              lastSyncAt: opts.lastSyncAt,
+            };
           case 'GET_ENTRIES':
             return { entries: opts.entries };
           case 'GET_SETTINGS':
@@ -196,6 +205,8 @@ function makeEnv(opts: {
           case 'SAVE_PATCH':
             patches.push((msg as { patches?: unknown[] }).patches ?? []);
             return opts.savePatchResponse ?? { ok: true, version: 2 };
+          case 'SYNC_NOW':
+            return opts.syncNowResponse ?? { ok: true, version: 3, syncedAt: Date.now() };
           case 'CLIPBOARD_COPIED':
             return { ok: true };
           default:
@@ -568,6 +579,94 @@ async function main(): Promise<void> {
     await tick();
     check('SYNC_UNLOCK sent', env.sent.some((m) => m.type === 'SYNC_UNLOCK'));
     check('fields cleared after signing in', env.document.getElementById('onlineMasterPassword').value === '');
+  }
+
+  // ── 6c. Sync button (top bar): last sync label + manual sync ────────
+  console.log('sync button:');
+  {
+    const ts = new Date('2026-12-08T14:32:00Z').getTime();
+    const env = makeEnv({
+      view: 'popup',
+      entries: [ENTRY_WEB],
+      open: true,
+      vaultSource: 'online',
+      serverUrl: 'https://vault.example.com',
+      email: 'me@example.com',
+      hasToken: true,
+      lastSyncAt: ts,
+    });
+    env.run();
+    await tick();
+    const group = env.document.getElementById('syncGroup');
+    const btn = env.document.getElementById('syncBtn');
+    const lock = env.document.getElementById('lockBtn');
+    const at = env.document.getElementById('syncAt');
+    check('group visible when unlocked (online)', group.hidden === false);
+    check('group sits just left of the lock button', lock.previousElementSibling === group);
+    check('last sync date + hour displayed', at.textContent !== '' && at.textContent !== '—' && !at.textContent.startsWith('⚠'), at.textContent);
+    check(
+      'tooltip carries the full date',
+      /^(Dernière synchro|Last sync|Letzte Synchro)/.test(at.title),
+      at.title,
+    );
+
+    // Manual sync: SYNC_NOW sent, list refreshed, no error state.
+    btn.dispatchEvent(new env.window.Event('click'));
+    await tick();
+    await tick();
+    check('SYNC_NOW sent', env.sent.some((m) => m.type === 'SYNC_NOW'));
+    check('no error after success', !group.classList.contains('error'));
+    check('label still a date after sync', !at.textContent.startsWith('⚠'), at.textContent);
+  }
+
+  // ── 6d. Sync button: hidden in local mode, « never synced » label ────
+  console.log('sync button (local + fresh session):');
+  {
+    const env = makeEnv({ view: 'popup', entries: [ENTRY_PLAIN], open: true, vaultSource: 'local' });
+    env.run();
+    await tick();
+    check('hidden in local mode', env.document.getElementById('syncGroup').hidden === true);
+  }
+  {
+    const env = makeEnv({
+      view: 'popup',
+      entries: [ENTRY_WEB],
+      open: true,
+      vaultSource: 'online',
+      serverUrl: 'https://vault.example.com',
+      email: 'me@example.com',
+      hasToken: true,
+    });
+    env.run();
+    await tick();
+    const at = env.document.getElementById('syncAt');
+    check('never synced → placeholder', at.textContent === '—', at.textContent);
+  }
+
+  // ── 6e. Sync button: network error → persistent ⚠ label ─────────────
+  console.log('sync button (error):');
+  {
+    const env = makeEnv({
+      view: 'popup',
+      entries: [ENTRY_WEB],
+      open: true,
+      vaultSource: 'online',
+      serverUrl: 'https://vault.example.com',
+      email: 'me@example.com',
+      hasToken: true,
+      lastSyncAt: new Date('2026-12-08T14:32:00Z').getTime(),
+      syncNowResponse: { ok: false, error: 'network' },
+    });
+    env.run();
+    await tick();
+    env.document.getElementById('syncBtn').dispatchEvent(new env.window.Event('click'));
+    await tick();
+    await tick();
+    const group = env.document.getElementById('syncGroup');
+    const at = env.document.getElementById('syncAt');
+    check('error state', group.classList.contains('error'));
+    check('⚠ label replaces the date', at.textContent.startsWith('⚠'), at.textContent);
+    check('tooltip explains the error', at.title.length > 0, at.title);
   }
 
   // ── 6b. Online mode not configured: message + settings button ──────────

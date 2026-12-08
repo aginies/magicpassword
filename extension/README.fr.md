@@ -197,7 +197,13 @@ que l'app Flutter, voir `plan/2026-12-08_extension-push.md`). Un `423` (un
 autre appareil synchronise) n'écrase jamais : on réessaie plus tard. Le blob
 est ré-sérialisé **sans perte** — historique, champs personnalisés, icônes et
 pièces jointes des entrées non touchées survivent au round trip (tests
- d'interop TS ↔ Dart dans les deux sens).
+d'interop TS ↔ Dart dans les deux sens).
+
+La barre supérieure porte aussi un bouton **🔄 Synchroniser** (mode en ligne,
+coffre déverrouillé) : il tire le dernier blob serveur — lecture seule, sans
+verrou — et affiche à côté la date + heure de la dernière synchro, comme dans
+l'app. L'horodatage est le seul élément de sync persisté sur disque
+(`storage.local`) ; le reste reste en mémoire.
 
 ## Développement
 
