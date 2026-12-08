@@ -1,19 +1,19 @@
 #!/bin/sh
-# MagicPassword — installateur « une ligne » du serveur de synchronisation
+# MagicPassword — one-liner installer for the sync server
 # (Linux, systemd).
 #
-# Usage :
+# Usage:
 #   curl -fsSL https://raw.githubusercontent.com/aginies/magicpassword/main/scripts/install-server.sh | sh
 #
-# Mode non interactif (options après `--`, ou variables MP_* ; voir --help) :
+# Non-interactive mode (options after `--`, or MP_* variables; see --help):
 #   curl -fsSL ... | sh -s -- --port 9443 --yes
 #
-# Dépendances : sh POSIX (dash compris), curl ou wget, tar, sha256sum,
-# systemd. Le script est relançable : réinstaller une version met à jour
-# binaire + unité sans toucher à la base ni à /etc/default/magicpassword-sync.
+# Dependencies: POSIX sh (dash included), curl or wget, tar, sha256sum,
+# systemd. The script is re-runnable: reinstalling a version updates the
+# binary + unit without touching the database or /etc/default/magicpassword-sync.
 #
-# Le serveur ne parle que du HTTP en clair : le placer derrière un reverse
-# proxy TLS (Apache, Caddy, nginx…) — voir INSTALL.md, section « reverse proxy ».
+# The server speaks plain HTTP only: put it behind a TLS reverse proxy
+# (Apache, Caddy, nginx…) — see INSTALL.md, section "reverse proxy".
 set -eu
 
 REPO=${MP_REPO:-aginies/magicpassword}
@@ -34,7 +34,7 @@ DRY_RUN=no
 MODE=install
 PURGE=no
 
-# --- sortie -----------------------------------------------------------------
+# --- output ------------------------------------------------------------------
 
 if [ -t 1 ]; then
   B=$(printf '\033[1m'); D=$(printf '\033[2m'); R=$(printf '\033[31m')
@@ -44,51 +44,51 @@ else
 fi
 msg()  { printf '%s==>%s %s\n' "$G" "$X" "$*"; }
 note() { printf '%s%s%s\n' "$D" "$*" "$X"; }
-warn() { printf '%sattention%s: %s\n' "$Y" "$X" "$*" >&2; }
-err()  { printf '%serreur%s: %s\n' "$R" "$X" "$*" >&2; }
+warn() { printf '%swarning%s: %s\n' "$Y" "$X" "$*" >&2; }
+err()  { printf '%serror%s: %s\n' "$R" "$X" "$*" >&2; }
 die()  { err "$*"; exit 1; }
 
 usage() {
   cat <<'EOF'
-MagicPassword — installateur du serveur de synchronisation (Linux, systemd)
+MagicPassword — sync server installer (Linux, systemd)
 
   curl -fsSL https://raw.githubusercontent.com/aginies/magicpassword/main/scripts/install-server.sh | sh
 
-Options (aussi acceptées en variables d'environnement MP_*) :
-  --port N            port d'écoute (défaut 8888)            [MP_PORT]
-  --token T           jeton d'inscription (REGISTRATION_TOKEN) [MP_TOKEN]
-  --gen-token         génère un jeton aléatoire (openssl / urandom)
-  --stale-days N      purge des comptes inactifs (défaut 360, 0 = jamais)
+Options (also accepted as MP_* environment variables):
+  --port N            listen port (default 8888)            [MP_PORT]
+  --token T           registration token (REGISTRATION_TOKEN) [MP_TOKEN]
+  --gen-token         generate a random token (openssl / urandom)
+  --stale-days N      purge inactive accounts (default 360, 0 = never)
                                                               [MP_STALE_DAYS]
-  --version TAG       installe cette release (défaut : dernière)  [MP_VERSION]
-  --repo OWNER/NOM    autre dépôt (fork)                     [MP_REPO]
-  --yes, -y           sans question (valeurs par défaut pour tout) [MP_YES]
-  --dry-run           affiche le plan, ne change rien
-  --uninstall         retire le service (conserve base + config)
-  --purge             avec --uninstall : supprime aussi la base, la
-                      configuration et le compte système
-  -h, --help           cette aide
+  --version TAG       install this release (default: latest)  [MP_VERSION]
+  --repo OWNER/NAME   another repository (fork)             [MP_REPO]
+  --yes, -y           no questions (default values for everything) [MP_YES]
+  --dry-run           print the plan, change nothing
+  --uninstall         remove the service (keeps database + config)
+  --purge             with --uninstall: also remove the database, the
+                      configuration and the system account
+  -h, --help           this help
 
-Ce que fait l'installation :
-  - télécharge magicpassword-sync-<tag>-linux-x64.tar.gz depuis la Release
-    GitHub et vérifie sa somme SHA256 (SHA256SUMS de la même release) ;
-  - crée le compte système « magicpassword » s'il n'existe pas ;
-  - installe le binaire dans /usr/local/bin et l'unité durcie dans
-    /etc/systemd/system (aucun fichier existant n'est perdu : tout est
-    sauvegardé et restauré si une étape échoue) ;
-  - écrit /etc/default/magicpassword-sync (port, jeton, jours d'inactivité)
-    — un fichier déjà présent n'est jamais écrasé ;
-  - active et démarre le service, puis vérifie qu'il répond ;
-  - annule toutes les modifications si une étape échoue.
+What the installation does:
+  - downloads magicpassword-sync-<tag>-linux-x64.tar.gz from the GitHub
+    Release and verifies its SHA256 checksum (SHA256SUMS from the same release);
+  - creates the "magicpassword" system account if it does not exist;
+  - installs the binary in /usr/local/bin and the hardened unit in
+    /etc/systemd/system (no existing file is lost: everything is backed up
+    and restored if a step fails);
+  - writes /etc/default/magicpassword-sync (port, token, inactive days)
+    — an existing file is never overwritten;
+  - enables and starts the service, then checks that it responds;
+  - rolls back all changes if any step fails.
 
-Sous Windows / macOS / sans systemd : voir INSTALL.md (build depuis les
-sources, ou zip Windows pour le serveur).
+On Windows / macOS / without systemd: see INSTALL.md (build from source,
+or the Windows zip for the server).
 EOF
 }
 
-# --- options ----------------------------------------------------------------
+# --- options -----------------------------------------------------------------
 
-needval() { [ "$#" -ge 2 ] || die "$1 attend une valeur"; }
+needval() { [ "$#" -ge 2 ] || die "$1 requires a value"; }
 
 while [ "$#" -gt 0 ]; do
   case $1 in
@@ -108,7 +108,7 @@ while [ "$#" -gt 0 ]; do
     --uninstall)    MODE=uninstall; shift ;;
     --purge)        PURGE=yes; shift ;;
     -h|--help)      usage; exit 0 ;;
-    *)              die "option inconnue : $1 (--help pour l'aide)" ;;
+    *)              die "unknown option: $1 (--help for usage)" ;;
   esac
 done
 
@@ -116,12 +116,12 @@ done
 
 is_num() { case $1 in ''|*[!0-9]*) return 1 ;; *) return 0 ;; esac; }
 
-is_num "$PORT" || die "port invalide : $PORT"
-[ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] || die "port hors bornes : $PORT"
-is_num "$STALE" || die "stale-days invalide : $STALE"
+is_num "$PORT" || die "invalid port: $PORT"
+[ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] || die "port out of range: $PORT"
+is_num "$STALE" || die "invalid stale-days: $STALE"
 case $TOKEN in
   '') ;;
-  *[!A-Za-z0-9._~+-]*) die "jeton invalide : caractères autorisés A-Z a-z 0-9 . _ - ~ +" ;;
+  *[!A-Za-z0-9._~+-]*) die "invalid token: allowed characters are A-Z a-z 0-9 . _ - ~ +" ;;
 esac
 
 if [ "$GEN_TOKEN" = yes ]; then
@@ -130,13 +130,13 @@ if [ "$GEN_TOKEN" = yes ]; then
   else
     TOKEN=$(od -vN 32 -An -tx1 /dev/urandom | tr -d ' \n')
   fi
-  [ -n "$TOKEN" ] || die "génération de jeton échouée"
+  [ -n "$TOKEN" ] || die "token generation failed"
 fi
 
-# --- interactif ? -------------------------------------------------------------
-# En `curl | sh`, stdin est le script lui-même : les questions lisent donc
-# toujours /dev/tty, jamais stdin. Sans tty (CI, cron), --yes ou les valeurs
-# passées en options/fonts d'environnement suffisent.
+# --- interactive? -------------------------------------------------------------
+# Under `curl | sh`, stdin is the script itself: questions therefore always
+# read /dev/tty, never stdin. Without a tty (CI, cron), --yes or the values
+# passed as options/environment variables are enough.
 
 INTERACTIVE=no
 have_tty() { (exec >/dev/tty) 2>/dev/null; }
@@ -146,7 +146,7 @@ if [ -z "$ASSUME_YES" ] && [ "${MP_NONINTERACTIVE:-}" != 1 ] && [ "$DRY_RUN" = n
   fi
 fi
 
-ask() { # $1=variable $2=question $3=défaut — lit /dev/tty
+ask() { # $1=variable $2=question $3=default — reads /dev/tty
   _ask_v=$1 _ask_q=$2 _ask_d=$3 _ask_r=
   printf '  %s [%s] : ' "$_ask_q" "$_ask_d"
   if ! IFS= read -r _ask_r >/dev/tty; then _ask_r=; fi
@@ -154,109 +154,109 @@ ask() { # $1=variable $2=question $3=défaut — lit /dev/tty
   eval "$_ask_v=\$_ask_r"
 }
 
-confirm() { # $1=question $2=défaut (y|n) → code retour 0 = oui
+confirm() { # $1=question $2=default (y|n) → exit code 0 = yes
   _cf_q=$1 _cf_d=$2 _cf_r=
   if [ "$_cf_d" = y ]; then
-    printf '  %s [O/n] : ' "$_cf_q"
+    printf '  %s [Y/n] : ' "$_cf_q"
   else
-    printf '  %s [o/N] : ' "$_cf_q"
+    printf '  %s [y/N] : ' "$_cf_q"
   fi
   if ! IFS= read -r _cf_r >/dev/tty; then _cf_r=; fi
   case $_cf_r in
-    o|O|y|Y) [ "$_cf_d" = y ] && return 0 || return 1 ;;
-    n|N|non) [ "$_cf_d" = y ] && return 1 || return 0 ;;
+    y|Y|yes) [ "$_cf_d" = y ] && return 0 || return 1 ;;
+    n|N|no) [ "$_cf_d" = y ] && return 1 || return 0 ;;
     *) [ "$_cf_d" = y ] && return 0 || return 1 ;;
   esac
 }
 
-# --- assistant (wizard) --------------------------------------------------------
+# --- wizard ------------------------------------------------------------------
 
 if [ "$INTERACTIVE" = yes ] && [ "$MODE" = install ]; then
-  printf '%sMagicPassword — installation du serveur de synchronisation%s\n\n' "$B" "$X"
-  ask PORT "Port d'écoute" "$PORT"
+  printf '%sMagicPassword — sync server installation%s\n\n' "$B" "$X"
+  ask PORT "Listen port" "$PORT"
   if [ -n "$TOKEN" ]; then
-    note "  jeton d'inscription déjà fourni (--token / MP_TOKEN) — conservé"
+    note "  registration token already provided (--token / MP_TOKEN) — kept"
   else
-    if confirm "Générer un jeton d'inscription maintenant ? (recommandé si le serveur est exposé sur internet)" y; then
+    if confirm "Generate a registration token now? (recommended if the server is exposed to the internet)" y; then
       if command -v openssl >/dev/null 2>&1; then
         TOKEN=$(openssl rand -hex 32)
       else
         TOKEN=$(od -vN 32 -An -tx1 /dev/urandom | tr -d ' \n')
       fi
     else
-      ask TOKEN "Jeton d'inscription (vide = inscription ouverte)" ''
+      ask TOKEN "Registration token (empty = open registration)" ''
     fi
   fi
-  ask STALE "Jours avant purge des comptes inactifs (0 = jamais)" "$STALE"
+  ask STALE "Days before purging inactive accounts (0 = never)" "$STALE"
   printf '\n'
 fi
 
-# --- résumé + confirmation (mode installation uniquement) ----------------------
+# --- summary + confirmation (install mode only) --------------------------------
 
 if [ "$MODE" = install ]; then
   mask_token() {
     if [ -n "$TOKEN" ]; then
-      printf 'défini (%s caractères)' "${#TOKEN}"
+      printf 'set (%s characters)' "${#TOKEN}"
     else
-      printf 'aucun — inscription OUVERT À TOUT LE MONDE'
+      printf 'none — registration OPEN TO EVERYONE'
     fi
   }
 
   if [ -n "$VERSION" ]; then
     case $VERSION in v*) _rt=$VERSION ;; *) _rt=v$VERSION ;; esac
   else
-    _rt='dernière publiée'
+    _rt='latest published'
   fi
 
   cat <<EOF
-  Dépôt      : $REPO
+  Repository : $REPO
   Release    : $_rt
-  Binaire    : $BIN_PATH
-  Unité      : $UNIT_PATH
+  Binary     : $BIN_PATH
+  Unit       : $UNIT_PATH
   Config     : $DEFAULTS_PATH
   Port       : $PORT
-  Jours      : $STALE
-  Jeton      : $(mask_token)
+  Days       : $STALE
+  Token      : $(mask_token)
 EOF
 
   if [ "$INTERACTIVE" = yes ]; then
     printf '\n'
-    confirm "Poursuivre ?" y || { note 'annulé.'; exit 0; }
+    confirm "Continue?" y || { note 'cancelled.'; exit 0; }
   fi
 
   if [ "$DRY_RUN" = yes ]; then
     note ""
-    note "dry-run : rien n'a été modifié."
+    note "dry-run: nothing was modified."
     exit 0
   fi
 fi
 
-# --- préavis : root, commandes, téléchargement --------------------------------
+# --- preflight: root, commands, download ---------------------------------------
 
 if [ "$(id -u)" -ne 0 ]; then
-  command -v sudo >/dev/null 2>&1 || die "root requis (et sudo introuvable)"
+  command -v sudo >/dev/null 2>&1 || die "root required (and sudo not found)"
   SUDO=sudo
-  [ "$MODE" = install ] && note "installation via sudo…"
+  [ "$MODE" = install ] && note "installing via sudo…"
 else
   SUDO=''
 fi
-run_root() { # exécute en root ($SUDO vide si déjà root)
+run_root() { # run as root ($SUDO empty if already root)
   if [ -n "$SUDO" ]; then sudo "$@"; else "$@"; fi
 }
 
-command -v systemctl >/dev/null 2>&1 || die "systemd requis (systemctl introuvable)"
+command -v systemctl >/dev/null 2>&1 || die "systemd required (systemctl not found)"
 for _c in tar sha256sum; do
-  command -v "$_c" >/dev/null 2>&1 || die "commande requise introuvable : $_c"
+  command -v "$_c" >/dev/null 2>&1 || die "required command not found: $_c"
 done
 if command -v curl >/dev/null 2>&1; then
   DL=curl
 elif command -v wget >/dev/null 2>&1; then
   DL=wget
 else
-  die "curl ou wget requis pour télécharger"
+  die "curl or wget required to download"
 fi
 
-fetch() { # $1=url $2=fichier de sortie ('-' = stdout)
+fetch() { # $1=url $2=output file ('-' = stdout)
   if [ "$DL" = curl ]; then
     if [ "$2" = - ]; then curl -fsSL --retry 3 "$1"; else curl -fsSL --retry 3 -o "$2" "$1"; fi
   else
@@ -264,40 +264,40 @@ fetch() { # $1=url $2=fichier de sortie ('-' = stdout)
   fi
 }
 
-TMP=$(mktemp -d "${TMPDIR:-/tmp}/magicpassword-install.XXXXXX") || die "mktemp échoué"
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/magicpassword-install.XXXXXX") || die "mktemp failed"
 
-# --- désinstallation -----------------------------------------------------------
+# --- uninstall ------------------------------------------------------------------
 
 cmd_uninstall() {
   if [ -z "$ASSUME_YES" ] && have_tty; then
     printf '\n'
-    confirm "Désinstaller $SERVICE ?" n || { note 'annulé.'; exit 0; }
+    confirm "Uninstall $SERVICE?" n || { note 'cancelled.'; exit 0; }
   fi
 
   run_root systemctl disable --now "$SERVICE" >/dev/null 2>&1 || :
 
   _removed=''
-  if [ -e "$UNIT_PATH" ]; then run_root rm -f "$UNIT_PATH"; _removed='oui'; fi
-  if [ -e "$BIN_PATH" ]; then run_root rm -f "$BIN_PATH"; _removed='oui'; fi
+  if [ -e "$UNIT_PATH" ]; then run_root rm -f "$UNIT_PATH"; _removed='yes'; fi
+  if [ -e "$BIN_PATH" ]; then run_root rm -f "$BIN_PATH"; _removed='yes'; fi
   run_root systemctl daemon-reload >/dev/null 2>&1 || :
 
   if [ "$PURGE" = yes ]; then
     if [ -z "$ASSUME_YES" ]; then
-      warn "--purge : la base (coffres chiffrés !), la configuration et le compte seront supprimés."
+      warn "--purge: the database (encrypted vaults!), the configuration and the account will be removed."
       if have_tty; then
-        confirm "Confirmer la suppression des DONNÉES ?" n || die "annulé — rien supprimé"
+        confirm "Confirm removal of the DATA?" n || die "cancelled — nothing removed"
       else
-        die "--purge sans --yes : relancer avec --yes pour accepter la suppression des données"
+        die "--purge without --yes: re-run with --yes to accept data removal"
       fi
     fi
     run_root rm -rf "$DATA_DIR"
     [ -e "$DEFAULTS_PATH" ] && run_root rm -f "$DEFAULTS_PATH"
     id "$MP_USER" >/dev/null 2>&1 && run_root userdel "$MP_USER" || :
-    msg "Désinstallation complète (données supprimées)."
+    msg "Full uninstall completed (data removed)."
   else
-    msg "Service désinstallé${_removed:+ (fichiers retirés)}."
-    note "Conservés : $DEFAULTS_PATH et $DATA_DIR (base de données)."
-    note "Pour tout supprimer aussi : relancer avec --uninstall --purge --yes"
+    msg "Service uninstalled${_removed:+ (files removed)}."
+    note "Kept: $DEFAULTS_PATH and $DATA_DIR (database)."
+    note "To remove everything as well: re-run with --uninstall --purge --yes"
   fi
   exit 0
 }
@@ -306,7 +306,7 @@ if [ "$MODE" = uninstall ]; then
   cmd_uninstall
 fi
 
-# --- détection de la version ----------------------------------------------------
+# --- version detection -------------------------------------------------------------
 
 resolve_tag() {
   if [ -n "$VERSION" ]; then
@@ -316,23 +316,23 @@ resolve_tag() {
     esac
     return 0
   fi
-  note "recherche de la dernière release de $REPO…"
+  note "looking up the latest release of $REPO…"
   _json=$(fetch "https://api.github.com/repos/$REPO/releases/latest" -) ||
-    die "API GitHub injoignable — précisez --version vX.Y.Z (voir /releases)"
+    die "GitHub API unreachable — specify --version vX.Y.Z (see /releases)"
   TAG=$(printf '%s' "$_json" | grep -o '"tag_name":[^,}]*' | head -n 1 | cut -d'"' -f4)
-  [ -n "$TAG" ] || die "aucune release trouvée pour $REPO"
+  [ -n "$TAG" ] || die "no release found for $REPO"
 }
 
-# --- sauvegarde / retour arrière -------------------------------------------------
+# --- backup / rollback ---------------------------------------------------------------
 
 MODIFIED=no
 UNIT_BACKUP='' BIN_BACKUP='' DEF_BACKUP=''
 UNIT_CREATED=no BIN_CREATED=no DEF_CREATED=no
 
-# shellcheck disable=SC2329 # appelée via trap
+# shellcheck disable=SC2329 # called via trap
 rollback() {
   [ "$MODIFIED" = yes ] || return 0
-  warn "Échec en cours de route — restauration de l'état précédent…"
+  warn "Failure midway — restoring the previous state…"
   run_root systemctl disable --now "$SERVICE" >/dev/null 2>&1 || :
   if [ "$UNIT_CREATED" = yes ]; then
     run_root rm -f "$UNIT_PATH"
@@ -350,54 +350,54 @@ rollback() {
     run_root cp -a "$TMP/$DEF_BACKUP" "$DEFAULTS_PATH"
   fi
   run_root systemctl daemon-reload >/dev/null 2>&1 || :
-  warn "Retour arrière effectué."
+  warn "Rollback completed."
 }
 
-# shellcheck disable=SC2329 # appelée via trap
+# shellcheck disable=SC2329 # called via trap
 on_exit() {
   _rc=$?
   trap - EXIT
   if [ "$_rc" -ne 0 ]; then
-    rollback || warn "retour arrière incomplet — vérifier manuellement"
+    rollback || warn "rollback incomplete — check manually"
   fi
   rm -rf "$TMP"
 }
 trap on_exit EXIT
 
-# --- installation ----------------------------------------------------------------
+# --- installation ----------------------------------------------------------------------
 
 resolve_tag
 
 ASSET="magicpassword-sync-$TAG-linux-x64.tar.gz"
 BASE="https://github.com/$REPO/releases/download/$TAG"
 
-msg "téléchargement de $ASSET…"
+msg "downloading $ASSET…"
 fetch "$BASE/$ASSET" "$TMP/$ASSET" ||
-  die "téléchargement échoué : $BASE/$ASSET — la release existe-t-elle ? (--version)"
+  die "download failed: $BASE/$ASSET — does the release exist? (--version)"
 fetch "$BASE/SHA256SUMS" "$TMP/SHA256SUMS" ||
-  die "SHA256SUMS introuvable dans la release — vérification impossible, abandon"
+  die "SHA256SUMS not found in the release — verification impossible, aborting"
 
-# Les lignes de SHA256SUMS portent un préfixe « ./ » (générées par `find .`) : on le
-# retire avant de comparer.
+# SHA256SUMS lines carry a "./" prefix (generated by `find .`): strip it before
+# comparing.
 _expected=$(awk -v f="$ASSET" '{ n=$2; sub(/^\.\//,"",n); sub(/^\*/,"",n); if (n == f) { print $1; exit } }' "$TMP/SHA256SUMS")
-[ -n "$_expected" ] || die "aucune somme pour $ASSET dans SHA256SUMS"
+[ -n "$_expected" ] || die "no checksum for $ASSET in SHA256SUMS"
 ( cd "$TMP" && printf '%s  %s\n' "$_expected" "$ASSET" | sha256sum -c >/dev/null ) ||
-  die "VÉRIFICATION D'INTÉGRITÉ ÉCHOUÉE — archive corrompue ou altérée, abandon"
-note "somme SHA256 vérifiée : $_expected"
+  die "INTEGRITY CHECK FAILED — archive corrupted or tampered with, aborting"
+note "SHA256 checksum verified: $_expected"
 
-tar -xzf "$TMP/$ASSET" -C "$TMP" || die "décompression échouée"
+tar -xzf "$TMP/$ASSET" -C "$TMP" || die "extraction failed"
 PKG="$TMP/magicpassword-sync-$TAG"
 [ -f "$PKG/magicpassword-sync-server" ] && [ -f "$PKG/magicpassword-sync.service" ] ||
-  die "contenu d'archive inattendu (binaire + unité systemd attendus)"
+  die "unexpected archive content (binary + systemd unit expected)"
 
-# compte système
+# system account
 if ! id "$MP_USER" >/dev/null 2>&1; then
   run_root useradd --system --no-create-home --shell /usr/sbin/nologin "$MP_USER" ||
-    die "création du compte système $MP_USER échouée"
-  note "compte système $MP_USER créé"
+    die "failed to create system account $MP_USER"
+  note "system account $MP_USER created"
 fi
 
-# binaire (sauvegardé s'il existait déjà)
+# binary (backed up if it already existed)
 MODIFIED=yes
 run_root mkdir -p "$(dirname "$BIN_PATH")" "$(dirname "$UNIT_PATH")" "$(dirname "$DEFAULTS_PATH")"
 if [ -e "$BIN_PATH" ]; then
@@ -406,33 +406,33 @@ else
   BIN_CREATED=yes
 fi
 run_root install -m 0755 "$PKG/magicpassword-sync-server" "$BIN_PATH" ||
-  die "installation du binaire échouée ($BIN_PATH)"
+  die "binary installation failed ($BIN_PATH)"
 
-# unité systemd
+# systemd unit
 if [ -e "$UNIT_PATH" ]; then
   cp -a "$UNIT_PATH" "$TMP/backup_unit" && UNIT_BACKUP=backup_unit
 else
   UNIT_CREATED=yes
 fi
 run_root install -m 0644 "$PKG/magicpassword-sync.service" "$UNIT_PATH" ||
-  die "installation de l'unité échouée ($UNIT_PATH)"
+  die "unit installation failed ($UNIT_PATH)"
 
-# configuration : jamais écrasée si présente
+# configuration: never overwritten if present
 if [ -e "$DEFAULTS_PATH" ]; then
   cp -a "$DEFAULTS_PATH" "$TMP/backup_defaults" && DEF_BACKUP=backup_defaults
-  warn "$DEFAULTS_PATH existe déjà — conservé tel quel."
+  warn "$DEFAULTS_PATH already exists — kept as is."
   if [ -n "$TOKEN" ]; then
-    note "le jeton fourni n'a PAS été appliqué ; ajoutez-y REGISTRATION_TOKEN=… manuellement si voulu"
+    note "the provided token was NOT applied; add REGISTRATION_TOKEN=… manually there if desired"
   fi
-  # Le port réel du service est celui du fichier conservé (l'unité le charge
-  # après ses Environment=) : c'est lui qu'il faut sonder, pas --port.
+  # The service's actual port is the one in the kept file (the unit loads it
+  # after its Environment= lines): that is what must be probed, not --port.
   _p=$(sed -nE 's/^PORT=([0-9]+)$/\1/p' "$DEFAULTS_PATH" | tail -n 1)
   [ -n "$_p" ] && PORT=$_p
 else
   DEF_CREATED=yes
   {
-    printf '# %s — créé par scripts/install-server.sh\n' "$DEFAULTS_PATH"
-    printf "# Rechargé par l'unité systemd (EnvironmentFile=). Après modification :\n"
+    printf '# %s — created by scripts/install-server.sh\n' "$DEFAULTS_PATH"
+    printf "# Reloaded by the systemd unit (EnvironmentFile=). After changing:\n"
     printf '#   sudo systemctl restart %s\n' "$SERVICE"
     printf 'PORT=%s\n' "$PORT"
     printf 'DB_PATH=%s/magicpassword_server.db\n' "$DATA_DIR"
@@ -442,20 +442,20 @@ else
     fi
   } > "$TMP/new-defaults"
   run_root install -m 0644 "$TMP/new-defaults" "$DEFAULTS_PATH" ||
-    die "écriture de $DEFAULTS_PATH échouée"
+    die "failed to write $DEFAULTS_PATH"
 fi
 
-# démarrage
+# start
 run_root systemctl daemon-reload
 if run_root systemctl is-enabled --quiet "$SERVICE" 2>/dev/null; then
   run_root systemctl restart "$SERVICE" ||
-    die "le service ne démarre pas — journalctl -u $SERVICE"
+    die "the service does not start — journalctl -u $SERVICE"
 else
   run_root systemctl enable --now "$SERVICE" ||
-    die "activation du service échouée — journalctl -u $SERVICE"
+    die "service activation failed — journalctl -u $SERVICE"
 fi
 
-# vérification : le service tient et le port répond
+# check: the service is up and the port responds
 _probe=''
 if command -v curl >/dev/null 2>&1; then
   _probe=yes
@@ -472,13 +472,13 @@ while [ "$_i" -lt 15 ]; do
   _i=$((_i + 1))
 done
 [ "$_alive" = yes ] ||
-  die "le service est installé mais ne répond pas sur le port $PORT — journalctl -u $SERVICE"
+  die "the service is installed but does not respond on port $PORT — journalctl -u $SERVICE"
 
-MODIFIED=no # installation terminée : plus de retour arrière nécessaire
+MODIFIED=no # installation complete: no more rollback needed
 
-# --- rapport final ----------------------------------------------------------------
+# --- final report ----------------------------------------------------------------------
 
-# indice pare-feu selon la distribution
+# firewall hint per distribution
 _fw=''
 # shellcheck source=/dev/null
 . /etc/os-release 2>/dev/null || :
@@ -490,30 +490,30 @@ case ${ID:-}${ID_LIKE:-} in
   *debian*|*ubuntu*)
     _fw="sudo ufw allow $PORT/tcp" ;;
   *)
-    _fw="ouvrir le port $PORT/tcp dans votre pare-feu (ufw, firewalld, nftables…)" ;;
+    _fw="open port $PORT/tcp in your firewall (ufw, firewalld, nftables…)" ;;
 esac
 
 printf '\n'
-msg "$SERVICE $TAG installé et démarré."
+msg "$SERVICE $TAG installed and started."
 cat <<EOF
 
-  État   : systemctl status $SERVICE
-  Journaux : journalctl -u $SERVICE -f
-  Base   : $DATA_DIR/   ← SAUVEGARDER (coffres chiffrés)
+  Status : systemctl status $SERVICE
+  Logs   : journalctl -u $SERVICE -f
+  DB     : $DATA_DIR/   ← BACK UP THIS (encrypted vaults)
   Config : $DEFAULTS_PATH
 
-Prochaines étapes :
+Next steps:
   1. $_fw
-  2. Le serveur n'écoute que du HTTP en clair : le placer derrière un
-     reverse proxy TLS (Apache, Caddy, nginx…) pour l'exposition publique —
-     exemple Apache : INSTALL.md, « Behind a TLS reverse proxy ».
-  3. Dans l'app : Réglages → compte de sync → http://<hôte>:$PORT
+  2. The server speaks plain HTTP only: put it behind a TLS reverse proxy
+     (Apache, Caddy, nginx…) for public exposure — Apache example:
+     INSTALL.md, "Behind a TLS reverse proxy".
+  3. In the app: Settings → sync account → http://<host>:$PORT
 EOF
 
 if [ -n "$TOKEN" ]; then
-  printf "\n%sJeton d'inscription (pour enregistrer un compte dans l'app) :%s\n" "$B" "$X"
+  printf "\n%sRegistration token (to register an account in the app):%s\n" "$B" "$X"
   printf '  %s\n' "$TOKEN"
-  note "Ce jeton n'est stocké que dans $DEFAULTS_PATH — notez-le maintenant."
+  note "This token is stored only in $DEFAULTS_PATH — note it down now."
 fi
 
 exit 0
