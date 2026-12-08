@@ -53,9 +53,12 @@ void main() {
         request.headers['authorization'] == 'Bearer tok' &&
         (state['tokenValid'] as bool? ?? true);
     // `state['failAfterLock']` : le réseau tombe après l'acquisition du
-    // verrou (pull/push en échec) — le unlock best-effort échoue aussi.
+    // verrou — pull/push en échec **et** le unlock best-effort échoue aussi
+    // (seul le POST d'acquisition passe, sinon rien à libérer).
     if (state['failAfterLock'] as bool? ?? false) {
-      if (path != '/api/vault/lock') {
+      final isLockAcquire =
+          path == '/api/vault/lock' && request.method == 'POST';
+      if (!isLockAcquire) {
         throw http.ClientException('connection refused');
       }
     }
