@@ -61,6 +61,7 @@ const ENTRY_WEB: KdbxEntry = {
   favorite: true,
   entryType: 'web',
   otp: `otpauth://totp/Bank:me@example.com?secret=${OTP_SECRET}&digits=6&period=30`,
+  uuid: 'aaaaaaaaaaaaaaaaaaaaaa',
 };
 
 const ENTRY_PLAIN: KdbxEntry = {
@@ -74,6 +75,7 @@ const ENTRY_PLAIN: KdbxEntry = {
   favorite: false,
   entryType: '',
   otp: '',
+  uuid: 'bbbbbbbbbbbbbbbbbbbbbb',
 };
 
 /**
@@ -102,6 +104,8 @@ interface Env {
   storage: Record<string, unknown>;
   /** Messages sent to the background (assertable: CLIPBOARD_COPIED…). */
   sent: Array<{ type: string }>;
+  /** `patches` received by `SAVE_PATCH` (assertable push payloads). */
+  patches: unknown[][];
   /** URLs passed to `windows.create` (assertable: settings page). */
   windowsCreated: string[];
   run(): void;
@@ -126,6 +130,10 @@ function makeEnv(opts: {
   hasToken?: boolean;
   /** `SYNC_UNLOCK` returns an 'auth' error (expired/revoked token). */
   syncAuthFails?: boolean;
+  /** Captured login handed back by `GET_PENDING_CAPTURE`. */
+  pendingCapture?: { siteTitle: string; username: string; password: string; url: string } | null;
+  /** Response of `SAVE_PATCH` (default: `{ ok: true, version: 2 }`). */
+  savePatchResponse?: { ok: boolean; error?: string; lockedBy?: string };
 }): Env {
   const { window, document } = parseHTML(POPUP_HTML);
   const clipboard: string[] = [];
@@ -137,6 +145,9 @@ function makeEnv(opts: {
   let open = opts.open;
   // Session token state: LOCK purges it (see the LOCK case).
   let hasToken = opts.hasToken ?? false;
+  // Pending capture (consumed by CLEAR_PENDING_CAPTURE) and push payloads.
+  let pendingCaptureVar = opts.pendingCapture ?? null;
+  const patches: unknown[][] = [];
 
   const api = {
     runtime: {
@@ -177,6 +188,14 @@ function makeEnv(opts: {
             // le mot de passe serveur.
             hasToken = false;
             return { ok: true };
+          case 'GET_PENDING_CAPTURE':
+            return { ok: true, capture: pendingCaptureVar ?? undefined };
+          case 'CLEAR_PENDING_CAPTURE':
+            pendingCaptureVar = null;
+            return { ok: true };
+          case 'SAVE_PATCH':
+            patches.push((msg as { patches?: unknown[] }).patches ?? []);
+            return opts.savePatchResponse ?? { ok: true, version: 2 };
           case 'CLIPBOARD_COPIED':
             return { ok: true };
           default:
@@ -242,6 +261,7 @@ function makeEnv(opts: {
     clipboard,
     storage,
     sent,
+    patches,
     windowsCreated,
     run(): void {
       const sandbox: Record<string, unknown> = {
@@ -801,6 +821,241 @@ async function main(): Promise<void> {
       env.document.getElementById('onlineServerField').hidden === false,
     );
     check('error displayed', env.document.getElementById('error').hidden === false);
+  }
+
+  // ── 12. Mode en ligne : crayon d'édition + formulaire pré-rempli ────────
+  console.log('online editing (pencil, form):');
+  {
+    const env = makeEnv({
+      view: 'popup',
+      entries: [ENTRY_WEB, { ...ENTRY_PLAIN, uuid: '' }],
+      open: true,
+      vaultSource: 'online',
+    });
+    env.run();
+    await tick();
+    const el = (id: string) => env.document.getElementById(id) as HTMLInputElement & HTMLElement;
+    check(
+      'add button visible in online mode',
+      env.document.getElementById('addEntryBtn').hidden === false,
+    );
+    const pencils = env.document.querySelectorAll('#entryList .edit-btn');
+    check(
+      'pencil only on entries with a uuid',
+      pencils.length === 1,
+      `pencils=${pencils.length}`,
+    );
+    pencils[0].dispatchEvent(new env.window.Event('click', { bubbles: true }));
+    await tick();
+    const form = env.document.getElementById('entryForm');
+    check('form shown', form.hidden === false);
+    check(
+      'form title = « Modifier l’entrée »',
+      env.document.getElementById('entryFormTitle').textContent === 'Modifier l’entrée',
+      env.document.getElementById('entryFormTitle').textContent,
+    );
+    check('title prefilled + readonly', el('entryTitleInput').value === 'Bank' && el('entryTitleInput').readOnly === true);
+    check('url prefilled + readonly', el('entryUrlInput').value === 'https://bank.example/login' && el('entryUrlInput').readOnly === true);
+    // linkedom laisse `readOnly` à `undefined` tant qu'on ne l'a pas posé.
+    check(
+      'username prefilled + editable',
+      el('entryUserInput').value === 'me@example.com' && !el('entryUserInput').readOnly,
+    );
+
+    // Modifier identifiant + mot de passe → set-credentials sur l'uuid.
+    el('entryUserInput').value = 'newuser';
+    el('entryPassInput').value = 'newpass';
+    form.dispatchEvent(new env.window.Event('submit', { bubbles: true, cancelable: true }));
+    await tick();
+    const patch = env.patches[0]?.[0] as Record<string, unknown> | undefined;
+    check(
+      'set-credentials patch on the right uuid',
+      patch?.op === 'set-credentials' &&
+        patch?.uuid === ENTRY_WEB.uuid &&
+        patch?.password === 'newpass' &&
+        patch?.username === 'newuser',
+      JSON.stringify(patch),
+    );
+    check('push status ok (✓)', el('pushMsg').textContent?.includes('✓') === true, el('pushMsg').textContent);
+    check('form closed after success', form.hidden === true);
+
+    // Annuler ferme le formulaire sans rien envoyer.
+    pencils[0].dispatchEvent(new env.window.Event('click', { bubbles: true }));
+    await tick();
+    el('entryCancelBtn').dispatchEvent(new env.window.Event('click', { bubbles: true }));
+    await tick();
+    check('cancel closes the form', form.hidden === true);
+    check('no extra patch sent', env.patches.length === 1, `patches=${env.patches.length}`);
+  }
+
+  // ── 13. Nouvelle entrée : formulaire + push add-login ────────────────────
+  console.log('new entry form:');
+  {
+    const env = makeEnv({ view: 'popup', entries: [], open: true, vaultSource: 'online' });
+    env.run();
+    await tick();
+    const el = (id: string) => env.document.getElementById(id) as HTMLInputElement & HTMLElement;
+    const form = env.document.getElementById('entryForm');
+    el('addEntryBtn').dispatchEvent(new env.window.Event('click', { bubbles: true }));
+    await tick();
+    check('add form shown', form.hidden === false);
+    check(
+      'title = « Nouvelle entrée », champs éditables',
+      env.document.getElementById('entryFormTitle').textContent === 'Nouvelle entrée' &&
+        el('entryTitleInput').readOnly === false &&
+        el('entryUrlInput').readOnly === false,
+    );
+
+    // Mot de passe vide → erreur locale, aucun patch envoyé.
+    el('entryTitleInput').value = 'Nouveau';
+    form.dispatchEvent(new env.window.Event('submit', { bubbles: true, cancelable: true }));
+    await tick();
+    check('empty password → error status', el('pushStatus').hidden === false && el('pushMsg').textContent?.includes('⚠') === true);
+    check('no patch sent', env.patches.length === 0);
+
+    el('entryPassInput').value = 'p@ss';
+    el('entryUserInput').value = 'u@example.com';
+    el('entryUrlInput').value = 'https://x.example';
+    form.dispatchEvent(new env.window.Event('submit', { bubbles: true, cancelable: true }));
+    await tick();
+    const patch = env.patches[0]?.[0] as Record<string, unknown> | undefined;
+    check(
+      'add-login patch',
+      patch?.op === 'add-login' &&
+        patch?.title === 'Nouveau' &&
+        patch?.username === 'u@example.com' &&
+        patch?.password === 'p@ss' &&
+        patch?.url === 'https://x.example',
+      JSON.stringify(patch),
+    );
+    check('form closed after success', form.hidden === true);
+    // Reouvrir repart vide.
+    el('addEntryBtn').dispatchEvent(new env.window.Event('click', { bubbles: true }));
+    await tick();
+    check('form empty on reopen', el('entryTitleInput').value === '' && el('entryPassInput').value === '');
+  }
+
+  // ── 14. Bandeau de capture d'un login tapé sur une page ─────────────────
+  console.log('capture banner:');
+  {
+    const capture = {
+      siteTitle: 'Example',
+      username: 'alice',
+      password: 'pw',
+      url: 'https://example.com/login',
+    };
+    const env = makeEnv({
+      view: 'popup',
+      entries: [],
+      open: true,
+      vaultSource: 'online',
+      pendingCapture: capture,
+    });
+    env.run();
+    await tick();
+    const el = (id: string) => env.document.getElementById(id) as HTMLElement;
+    check('banner shown', el('captureBanner').hidden === false);
+    check(
+      'banner names site + username',
+      /Example/.test(el('captureText').textContent ?? '') &&
+        /alice/.test(el('captureText').textContent ?? ''),
+      el('captureText').textContent,
+    );
+    el('captureIgnoreBtn').dispatchEvent(new env.window.Event('click', { bubbles: true }));
+    await tick();
+    check('ignore → CLEAR_PENDING_CAPTURE sent', env.sent.some((m) => m.type === 'CLEAR_PENDING_CAPTURE'));
+    check('banner hidden', el('captureBanner').hidden === true);
+    check('no patch sent on ignore', env.patches.length === 0);
+
+    // « Enregistrer » → add-login avec les valeurs capturées.
+    const env2 = makeEnv({
+      view: 'popup',
+      entries: [],
+      open: true,
+      vaultSource: 'online',
+      pendingCapture: capture,
+    });
+    env2.run();
+    await tick();
+    (env2.document.getElementById('captureSaveBtn') as HTMLElement).dispatchEvent(
+      new env2.window.Event('click', { bubbles: true }),
+    );
+    await tick();
+    const patch = env2.patches[0]?.[0] as Record<string, unknown> | undefined;
+    check(
+      'capture → add-login patch',
+      patch?.op === 'add-login' &&
+        patch?.title === 'Example' &&
+        patch?.username === 'alice' &&
+        patch?.password === 'pw' &&
+        patch?.url === 'https://example.com/login',
+      JSON.stringify(patch),
+    );
+    check(
+      'capture → CLEAR sent too',
+      env2.sent.some((m) => m.type === 'CLEAR_PENDING_CAPTURE'),
+    );
+  }
+
+  // ── 15. Échec de push : statut rouge + « Réessayer » ──────────────────────
+  console.log('push failure + retry:');
+  {
+    const env = makeEnv({
+      view: 'popup',
+      entries: [ENTRY_WEB],
+      open: true,
+      vaultSource: 'online',
+      savePatchResponse: { ok: false, error: 'locked', lockedBy: 'laptop' },
+    });
+    env.run();
+    await tick();
+    const el = (id: string) => env.document.getElementById(id) as HTMLInputElement & HTMLElement;
+    env.document
+      .querySelectorAll('#entryList .edit-btn')
+      .forEach((b: Element) => b.dispatchEvent(new env.window.Event('click', { bubbles: true })));
+    await tick();
+    el('entryPassInput').value = 'newpass';
+    env.document
+      .getElementById('entryForm')
+      .dispatchEvent(new env.window.Event('submit', { bubbles: true, cancelable: true }));
+    await tick();
+    check(
+      '423 → error status names the device',
+      el('pushStatus').hidden === false &&
+        /autre appareil/i.test(el('pushMsg').textContent ?? '') &&
+        /laptop/.test(el('pushMsg').textContent ?? ''),
+      el('pushMsg').textContent,
+    );
+    check('retry button offered', el('pushRetryBtn').hidden === false);
+    check('form stays open on failure', env.document.getElementById('entryForm').hidden === false);
+    el('pushRetryBtn').dispatchEvent(new env.window.Event('click', { bubbles: true }));
+    await tick();
+    check(
+      'retry re-sends the same patch',
+      env.patches.length === 2 && JSON.stringify(env.patches[0]) === JSON.stringify(env.patches[1]),
+      JSON.stringify(env.patches),
+    );
+  }
+
+  // ── 16. Mode fichier local : aucune écriture réseau ──────────────────────
+  console.log('local mode (no write UI):');
+  {
+    const env = makeEnv({
+      view: 'popup',
+      entries: [ENTRY_WEB],
+      open: true,
+      vaultSource: 'local',
+      pendingCapture: { siteTitle: 'Example', username: 'a', password: 'p', url: '' },
+    });
+    env.run();
+    await tick();
+    const el = (id: string) => env.document.getElementById(id) as HTMLElement;
+    check('add button hidden', el('addEntryBtn').hidden === true);
+    check(
+      'no pencil in local mode',
+      env.document.querySelectorAll('#entryList .edit-btn').length === 0,
+    );
+    check('capture banner hidden despite capture', el('captureBanner').hidden === true);
   }
 
   if (failures > 0) {

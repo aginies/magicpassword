@@ -177,6 +177,41 @@ export interface SavePatchMsg {
   patches: VaultPatch[];
 }
 
+/**
+ * Login tapé dans un formulaire d'une page web, proposé à l'enregistrement
+ * (bandeau du popup). Envoyé par le content script à la soumission d'un
+ * formulaire dont l'identifiant ne figure pas dans le coffre.
+ *
+ * Le mot de passe tapé voyage en clair jusqu'au background, qui ne le garde
+ * **qu'en mémoire** (jamais sur disque), l'efface au verrouillage du coffre
+ * et après un TTL ; le popup l'efface dès que l'offre est ignorée ou
+ * consommée.
+ */
+export interface CapturedLogin {
+  /** Titre de la page (ou hostname si titre vide). */
+  siteTitle: string;
+  username: string;
+  password: string;
+  /** Origine du site (`location.origin`). */
+  url: string;
+}
+
+/** Content script → background : un login vient d'être tapé. */
+export interface CapturedLoginMsg {
+  type: 'CAPTURED_LOGIN';
+  capture: CapturedLogin;
+}
+
+/** Popup : y a-t-il un login capturé à proposer ? */
+export interface GetPendingCaptureMsg {
+  type: 'GET_PENDING_CAPTURE';
+}
+
+/** Popup : l'offre est ignorée (ou consommée) — oublier la capture. */
+export interface ClearPendingCaptureMsg {
+  type: 'CLEAR_PENDING_CAPTURE';
+}
+
 export type RequestMsg =
   | OpenVaultMsg
   | GetStateMsg
@@ -191,6 +226,9 @@ export type RequestMsg =
   | SetSettingsMsg
   | SyncUnlockMsg
   | SavePatchMsg
+  | CapturedLoginMsg
+  | GetPendingCaptureMsg
+  | ClearPendingCaptureMsg
   | OpenUnlockWindowMsg;
 
 // ─── Messages background → content script ────────────────────────────────────
@@ -327,6 +365,15 @@ export interface SavePatchResponse {
   version?: number;
 }
 
+/**
+ * Réponse à [GetPendingCaptureMsg] : `capture` absent = rien à proposer
+ * (aucune capture fraîche, coffre verrouillé ou mode fichier).
+ */
+export interface PendingCaptureResponse {
+  ok: boolean;
+  capture?: CapturedLogin;
+}
+
 export type ResponseMsg =
   | OpenVaultResponse
   | GetStateResponse
@@ -336,7 +383,8 @@ export type ResponseMsg =
   | OkResponse
   | GetSettingsResponse
   | SyncUnlockResponse
-  | SavePatchResponse;
+  | SavePatchResponse
+  | PendingCaptureResponse;
 
 // ─── Helpers d'envoi ─────────────────────────────────────────────────────────
 

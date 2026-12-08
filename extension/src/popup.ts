@@ -19,8 +19,11 @@
  * - **local** : un fichier `.mpvault` chargé par le popup (re-choisi à chaque
  *   session — plus de « mémorisation » du fichier) ;
  * - **en ligne** : le serveur de synchronisation (login → jeton en
- *   `storage.session`, pull → blob chiffré, déchiffrement local). Lecture
- *   seule. Le mot de passe serveur (si pas de jeton) et le mot de passe maître
+ *   `storage.session`, pull → blob chiffré, déchiffrement local). Le coffre
+ *   s'y **pousse** depuis le popup (patch → protocole `lock → pull → push →
+ *   unlock`, voir le plan `plan/2026-12-08_extension-push.md`) : nouvelle
+ *   entrée, crayon d'édition, capture des logins tapés sur les pages.
+ *   Le mot de passe serveur (si pas de jeton) et le mot de passe maître
  *   ne sont JAMAIS persistés.
  *
  * Le travail crypto est délégué au background ; ce document n'est qu'une vue.
@@ -35,13 +38,17 @@
 
 import {
   sendRequest,
+  type CapturedLogin,
   type GetEntriesResponse,
   type GetStateResponse,
   type GetSettingsResponse,
   type OpenVaultResponse,
+  type PendingCaptureResponse,
+  type SavePatchResponse,
   type SyncUnlockResponse,
   type VaultSource,
 } from './messages.js';
+import type { VaultPatch } from './kdbx/serializer.js';
 import type { KdbxEntry } from './kdbx/parser.js';
 import { applyI18n, t } from './i18n.js';
 import { filterEntries } from './search.js';
@@ -106,6 +113,22 @@ const generateBtn = $('generateBtn') as HTMLButtonElement;
 const autofillQuickChk = $('autofillQuickChk') as HTMLInputElement;
 const autofillWarning = $('autofillWarning');
 const shortcutHint = $('shortcutHint');
+const captureBanner = $('captureBanner');
+const captureText = $('captureText');
+const captureSaveBtn = $('captureSaveBtn') as HTMLButtonElement;
+const captureIgnoreBtn = $('captureIgnoreBtn') as HTMLButtonElement;
+const addEntryBtn = $('addEntryBtn') as HTMLButtonElement;
+const entryForm = $('entryForm') as HTMLFormElement;
+const entryFormTitle = $('entryFormTitle');
+const entryTitleInput = $('entryTitleInput') as HTMLInputElement;
+const entryUserInput = $('entryUserInput') as HTMLInputElement;
+const entryPassInput = $('entryPassInput') as HTMLInputElement;
+const entryUrlInput = $('entryUrlInput') as HTMLInputElement;
+const entryCancelBtn = $('entryCancelBtn') as HTMLButtonElement;
+const entrySaveBtn = $('entrySaveBtn') as HTMLButtonElement;
+const pushStatus = $('pushStatus');
+const pushMsg = $('pushMsg');
+const pushRetryBtn = $('pushRetryBtn') as HTMLButtonElement;
 
 // ─── État ────────────────────────────────────────────────────────────────────
 
@@ -125,6 +148,24 @@ let hasToken = false;
 /** Coordonnées du serveur (mode en ligne, non sensibles). */
 let serverUrl = '';
 let email = '';
+
+// ─── État d'édition (mode en ligne) ─────────────────────────────────────────
+
+/**
+ * `true` quand l'écriture est possible : mode serveur (le coffre ouvert est
+ * forcément dans ce mode — le commutateur vit dans la vue verrouillée).
+ * En mode fichier local, aucune écriture réseau n'existe : le bouton
+ * « Nouvelle entrée », les crayons et le bandeau de capture restent masqués.
+ */
+let canWrite = false;
+/** Login capturé depuis une page web, proposé au bandeau (voir `content.ts`). */
+let pendingCapture: CapturedLogin | null = null;
+/** UUID (base64) de l'entrée éditée par le formulaire ; `null` = création. */
+let editingUuid: string | null = null;
+/** Dernier patch poussé sans succès — gardé pour « Réessayer » (mémoire seule). */
+let lastPatches: VaultPatch[] | null = null;
+/** Timer d'effacement du statut « poussé ». */
+let pushOkTimer: number | null = null;
 
 /** Clé `storage.local` du remplissage automatique (lue aussi par `content.ts`). */
 const AUTOFILL_KEY = 'autofillOnLoad';
@@ -264,6 +305,20 @@ function makeEntryLi(entry: KdbxEntry): HTMLLIElement {
     makeCopyBtn(entry.username, t('copyUsername', 'Utilisateur'), userIcon(), false),
     makeCopyBtn(entry.password, t('copyPassword', 'Mot de passe'), keyIcon(), true),
   );
+
+  // Crayon d'édition (mode en ligne, entrée ciblable par UUID) : édite
+  // l'identifiant et le mot de passe ; titre et URL restent en lecture
+  // seule (v1 — le serializer ne sait pas les changer).
+  if (canWrite && entry.uuid) {
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'copy-btn icon-btn edit-btn';
+    editBtn.title = t('editEntry', 'Modifier l’identifiant / le mot de passe');
+    editBtn.setAttribute('aria-label', editBtn.title);
+    editBtn.appendChild(pencilIcon());
+    editBtn.addEventListener('click', () => openEditForm(entry));
+    main.appendChild(editBtn);
+  }
   li.appendChild(main);
 
   // Code 2FA : ligne dédiée sous les infos (pleine largeur, clic pour
@@ -392,6 +447,13 @@ function userIcon(): SVGSVGElement {
 function keyIcon(): SVGSVGElement {
   return svgIcon(
     'M12.65 10C11.83 7.67 9.61 6 7 6c-3.31 0-6 2.69-6 6s2.69 6 6 6c2.61 0 4.83-1.67 5.65-4H17v4h4v-4h2v-4H12.65zM7 14c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z',
+  );
+}
+
+/** Icône « crayon » (édition d'une entrée). */
+function pencilIcon(): SVGSVGElement {
+  return svgIcon(
+    'M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34a.996.996 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z',
   );
 }
 
@@ -588,6 +650,247 @@ async function openConfig(): Promise<void> {
   }
 }
 
+// ─── Édition en ligne : statut du push, formulaire, capture ─────────────────
+
+/** Statut « ✓ Poussé » : vert, effacé après 4 s. */
+function showPushOk(): void {
+  if (pushOkTimer !== null) window.clearTimeout(pushOkTimer);
+  pushStatus.hidden = false;
+  pushStatus.className = 'push-status ok';
+  pushMsg.textContent = t('pushed', '✓ Poussé sur le serveur');
+  pushRetryBtn.hidden = true;
+  pushOkTimer = window.setTimeout(hidePushStatus, 4000);
+}
+
+/** Statut d'échec : rouge, persistant, avec « Réessayer » si transitoire. */
+function showPushError(msg: string, allowRetry: boolean): void {
+  if (pushOkTimer !== null) {
+    window.clearTimeout(pushOkTimer);
+    pushOkTimer = null;
+  }
+  pushStatus.hidden = false;
+  pushStatus.className = 'push-status err';
+  pushMsg.textContent = `⚠ ${msg}`;
+  pushRetryBtn.hidden = !allowRetry;
+}
+
+function hidePushStatus(): void {
+  if (pushOkTimer !== null) {
+    window.clearTimeout(pushOkTimer);
+    pushOkTimer = null;
+  }
+  pushStatus.hidden = true;
+  pushMsg.textContent = '';
+  pushRetryBtn.hidden = true;
+}
+
+/**
+ * Traduit les codes d'erreur du push ([SavePatchResponse]) en message lisible.
+ * Le second résultat vaut pour le bouton « Réessayer » : masqué quand le même
+ * patch ne peut pas aboutir (cible disparue, coffre rouvert ailleurs…).
+ */
+function mapSaveError(code?: string, lockedBy?: string): { msg: string; retry: boolean } {
+  switch (code) {
+    case 'locked':
+      return {
+        msg: lockedBy
+          ? `${t('errorLockedBy', 'Un autre appareil synchronise le coffre — réessayez plus tard.')} (${lockedBy})`
+          : t('errorLockedBy', 'Un autre appareil synchronise le coffre — réessayez plus tard.'),
+        retry: true,
+      };
+    case 'stale':
+      return {
+        msg: t('errorStale', 'Le coffre a changé depuis l’affichage — rafraîchissez puis réessayez.'),
+        retry: false,
+      };
+    case 'keys-changed':
+      return {
+        msg: t('errorKeysChanged', 'Le mot de passe maître a changé sur un autre appareil — rouvrez le coffre.'),
+        retry: false,
+      };
+    case 'locked-vault':
+      return {
+        msg: t('errorVaultLocked', 'Coffre verrouillé — rouvrez-le pour enregistrer.'),
+        retry: false,
+      };
+    case 'local-mode':
+      return {
+        msg: t('errorLocalMode', 'Mode fichier local : l’écriture réseau est impossible.'),
+        retry: false,
+      };
+    default:
+      // 'auth' / 'network' / 'sync' / 'permission' / … : transitoires.
+      return { msg: mapSyncError(code), retry: true };
+  }
+}
+
+/**
+ * Pousse des patches (protocole `lock → pull → push → unlock` côté
+ * background) puis recharge la liste. Succès → statut vert éphémère ; échec
+ * → statut rouge + « Réessayer » si l'erreur est transitoire. Le patch gardé
+ * pour le réessai vit en mémoire de la page, jamais sur disque.
+ */
+async function savePatches(patches: VaultPatch[]): Promise<boolean> {
+  if (!canWrite || patches.length === 0) return false;
+  hidePushStatus();
+  entrySaveBtn.disabled = true;
+  captureSaveBtn.disabled = true;
+  const original = entrySaveBtn.textContent;
+  entrySaveBtn.textContent = t('saving', 'Enregistrement…');
+  try {
+    const resp = await sendRequest<SavePatchResponse>({ type: 'SAVE_PATCH', patches });
+    if (resp?.ok) {
+      lastPatches = null;
+      showPushOk();
+      await refresh();
+      return true;
+    }
+    lastPatches = patches;
+    const { msg, retry } = mapSaveError(resp?.error, resp?.lockedBy);
+    showPushError(msg, retry);
+    return false;
+  } catch {
+    // Worker injoignable (rechargement de l'extension…) : transitoire.
+    lastPatches = patches;
+    showPushError(t('errorServerUnreachable', 'Serveur injoignable.'), true);
+    return false;
+  } finally {
+    entrySaveBtn.disabled = false;
+    captureSaveBtn.disabled = false;
+    entrySaveBtn.textContent = original;
+  }
+}
+
+// ── Capture des logins tapés (bandeau « Enregistrer ce login ? ») ──────────
+
+/** Demande au background la capture éventuelle et dessine le bandeau. */
+async function loadPendingCapture(): Promise<void> {
+  const resp = await sendRequest<PendingCaptureResponse>({ type: 'GET_PENDING_CAPTURE' });
+  pendingCapture = resp?.capture ?? null;
+  renderCaptureBanner();
+}
+
+function renderCaptureBanner(): void {
+  const c = pendingCapture;
+  captureBanner.hidden = !c || !canWrite;
+  if (!c) return;
+  const who = c.username ? ` — ${c.username}` : '';
+  captureText.textContent = `${t('captureLogin', 'Enregistrer ce login ?')} ${c.siteTitle}${who}`;
+}
+
+/** Oublie la capture côté background (mémoire seule) et masque le bandeau. */
+async function dismissCapture(): Promise<void> {
+  pendingCapture = null;
+  renderCaptureBanner();
+  await sendRequest({ type: 'CLEAR_PENDING_CAPTURE' });
+}
+
+// ── Formulaire Nouvelle entrée / édition ───────────────────────────────────
+
+function openAddForm(): void {
+  editingUuid = null;
+  entryFormTitle.textContent = t('entryFormNew', 'Nouvelle entrée');
+  entryTitleInput.value = '';
+  entryUserInput.value = '';
+  entryPassInput.value = '';
+  entryUrlInput.value = '';
+  entryTitleInput.readOnly = false;
+  entryUrlInput.readOnly = false;
+  entryTitleInput.classList.remove('readonly');
+  entryUrlInput.classList.remove('readonly');
+  entryForm.hidden = false;
+  hidePushStatus();
+  entryTitleInput.focus();
+}
+
+function openEditForm(entry: KdbxEntry): void {
+  editingUuid = entry.uuid ?? null;
+  entryFormTitle.textContent = t('entryFormEdit', 'Modifier l’entrée');
+  entryTitleInput.value = entry.title;
+  entryUserInput.value = entry.username;
+  entryPassInput.value = entry.password;
+  entryUrlInput.value = entry.url;
+  // v1 : titre et URL en lecture seule — seul l'identifiant et le mot de
+  // passe sont éditables (`set-credentials`).
+  entryTitleInput.readOnly = true;
+  entryUrlInput.readOnly = true;
+  entryTitleInput.classList.add('readonly');
+  entryUrlInput.classList.add('readonly');
+  entryForm.hidden = false;
+  hidePushStatus();
+  entryPassInput.focus();
+}
+
+function closeEntryForm(): void {
+  entryForm.hidden = true;
+  editingUuid = null;
+  entryPassInput.value = '';
+}
+
+/** Nettoyage complet à la fermeture d'une vue (verrouillage…). */
+function resetEditState(): void {
+  canWrite = false;
+  lastPatches = null;
+  pendingCapture = null;
+  closeEntryForm();
+  hidePushStatus();
+  renderCaptureBanner();
+}
+
+entryForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const password = entryPassInput.value;
+  if (!password) {
+    showPushError(t('errorFieldPassword', 'Saisissez un mot de passe.'), false);
+    entryPassInput.focus();
+    return;
+  }
+  const username = entryUserInput.value.trim();
+  const patch: VaultPatch = editingUuid
+    ? {
+        op: 'set-credentials',
+        uuid: editingUuid,
+        password,
+        ...(username ? { username } : {}),
+      }
+    : {
+        op: 'add-login',
+        title: entryTitleInput.value.trim(),
+        username,
+        password,
+        url: entryUrlInput.value.trim() || undefined,
+      };
+  void savePatches([patch]).then((ok) => {
+    if (ok) closeEntryForm();
+  });
+});
+entryCancelBtn.addEventListener('click', closeEntryForm);
+addEntryBtn.addEventListener('click', () => {
+  if (entryForm.hidden) openAddForm();
+  else closeEntryForm();
+});
+pushRetryBtn.addEventListener('click', () => {
+  if (lastPatches) void savePatches(lastPatches);
+});
+captureSaveBtn.addEventListener('click', () => {
+  const c = pendingCapture;
+  if (!c) return;
+  // Consommée avant le push : en cas d'échec, le bandeau disparaît mais le
+  // « Réessayer » du statut repousse le même patch.
+  void dismissCapture().then(() =>
+    savePatches([
+      {
+        op: 'add-login',
+        title: c.siteTitle,
+        username: c.username,
+        password: c.password,
+        url: c.url,
+      },
+    ]),
+  );
+});
+captureIgnoreBtn.addEventListener('click', () => void dismissCapture());
+
 // ─── Réglages : remplissage automatique + raccourci ─────────────────────────
 
 /**
@@ -677,9 +980,20 @@ async function refresh(): Promise<void> {
   if (state?.open) {
     const resp = await sendRequest<GetEntriesResponse>({ type: 'GET_ENTRIES' });
     entries = resp?.entries ?? [];
+    // Écriture = mode serveur uniquement (le mode fichier local n'a aucune
+    // écriture réseau : bouton, crayons et bandeau masqués).
+    canWrite = mode === 'online';
+    addEntryBtn.hidden = !canWrite;
     showUnlocked(state.name || t('vaultDefaultName', 'Coffre'));
+    if (canWrite) {
+      await loadPendingCapture();
+    } else {
+      pendingCapture = null;
+      renderCaptureBanner();
+    }
   } else {
     entries = [];
+    resetEditState();
     showLocked();
   }
 }
@@ -780,6 +1094,7 @@ lockBtn.addEventListener('click', async () => {
   await sendRequest({ type: 'LOCK' });
   entries = [];
   pendingB64 = null;
+  resetEditState();
   // Le verrouillage purge le jeton de session, et il n'existe aucune copie
   // persistée : on recharge donc l'état réel et le mot de passe serveur sera
   // redemandé à la prochaine ouverture (seul le mot de passe maître était

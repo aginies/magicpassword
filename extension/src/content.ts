@@ -1281,6 +1281,69 @@ document.addEventListener(
   true,
 );
 
+// ─── Capture : « enregistrer ce login ? » ────────────────────────────────────
+
+/**
+ * Dernier login proposé (origine + identifiant + mot de passe) : évite de
+ * renvoyer la même capture à chaque soumission du même formulaire. Le mot de
+ * passe ne sert qu'à la déduplication, en mémoire de frame uniquement.
+ */
+let lastCaptureKey: string | null = null;
+
+/**
+ * Soumission d'un formulaire de connexion → proposition d'enregistrer le login
+ * tapé (bandeau « Enregistrer ce login ? » dans le popup).
+ *
+ * On ne capture que ce que le coffre **ne connaît pas** : si une entrée du
+ * site porte déjà cet identifiant (même ou autre mot de passe), rien n'est
+ * envoyé — modifier un login existant se fait depuis le popup (crayon), pas
+ * par capture, pour ne pas créer de doublons. Le mot de passe tapé ne part
+ * qu'au background (mémoire seule, TTL 10 min), jamais sur disque.
+ */
+async function maybeCaptureLogin(form: HTMLFormElement): Promise<void> {
+  if (!isPrimaryFrame) return;
+  // Formulaire réellement soumis = celui du formulaire ; on ignore les champs
+  // de création de mot de passe (inscription / changement) : findLoginForm
+  // les écarte déjà.
+  const inputs = Array.from(form.querySelectorAll('input')) as HTMLInputElement[];
+  const login = findLoginForm(inputs);
+  if (!login?.pass) return;
+  const username = (login.user?.value ?? '').trim();
+  const password = login.pass.value;
+  if (!username || !password) return;
+  const key = `${location.origin}\u0000${username}\u0000${password}`;
+  if (key === lastCaptureKey) return;
+  try {
+    // Réponse déjà filtrée par le background sur l'URL de cette frame.
+    const resp = await sendRequest<GetEntriesResponse>({ type: 'GET_ENTRIES' });
+    const known = (resp?.entries ?? []).some(
+      (e) => e.username.trim() === username,
+    );
+    if (known) return;
+  } catch {
+    return;
+  }
+  lastCaptureKey = key;
+  const siteTitle = document.title.trim() || location.hostname;
+  void sendRequest({
+    type: 'CAPTURED_LOGIN',
+    capture: { siteTitle, username, password, url: location.origin },
+  });
+}
+
+document.addEventListener(
+  'submit',
+  (e) => {
+    const form = e.target;
+    // `tagName` (et non `instanceof`) : idiomme du fichier (`allInputs`,
+    // ligne ~189) et robuste dans les contextes où `instanceof` échoue.
+    if ((form as Element | null)?.tagName === 'FORM') {
+      void maybeCaptureLogin(form as HTMLFormElement);
+    }
+  },
+  true,
+);
+
 // ─── Remplissage automatique (opt-in) ────────────────────────────────────────
 
 async function loadSettings(): Promise<void> {

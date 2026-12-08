@@ -48,6 +48,7 @@ import type {
   ContentMsg,
   ContentFormResponse,
   VaultSource,
+  CapturedLogin,
 } from './messages.js';
 import { SyncClient } from './sync/sync_client.js';
 import {
@@ -254,6 +255,20 @@ async function scheduleVaultLock(): Promise<void> {
  */
 let vaultCache: StoredVault | null = null;
 
+/**
+ * Login capturé depuis une page (content script), en attente de la proposition
+ * « Enregistrer ce login ? » dans le popup.
+ *
+ * **Mémoire seule** : jamais écrit sur disque (contrairement au coffre), car
+ * il contient un mot de passe tapé. Effacé au verrouillage ([clearVault]) et
+ * périmé après [CAPTURE_TTL_MS]. Un seul slot : la capture la plus récente
+ * écrase la précédente.
+ */
+let pendingCapture: { capture: CapturedLogin; at: number } | null = null;
+
+/** Durée de vie d'une capture proposée (au-delà, on l'oublie). */
+const CAPTURE_TTL_MS = 10 * 60_000;
+
 /** Écrit le coffre (mémoire + `storage.session`). */
 async function storeVault(vault: StoredVault): Promise<void> {
   vaultCache = vault;
@@ -266,6 +281,9 @@ async function storeVault(vault: StoredVault): Promise<void> {
 /** Efface le coffre (mémoire + `storage.session`). */
 async function clearVault(): Promise<void> {
   vaultCache = null;
+  // Une capture en attente contient un mot de passe tapé : elle part avec le
+  // coffre (verrouillage explicite, auto-lock, changement de coffre).
+  pendingCapture = null;
   await browser.storage.session.remove([
     VAULT_KEY,
     VAULT_ACTIVITY_KEY,
@@ -1132,6 +1150,51 @@ browser.runtime.onMessage.addListener(
               VAULT_KEYS_KEY,
             ]);
             await browser.alarms.clear(LOCK_ALARM);
+            return { ok: true };
+          }
+
+          case 'CAPTURED_LOGIN': {
+            // Content script (page web) → frame principale uniquement. Le
+            // coffre doit être ouvert **en ligne** : sinon rien à proposer.
+            // Le mot de passe tapé reste en mémoire (jamais sur disque).
+            if (!fromExtensionPage && (sender.frameId ?? 0) !== 0) {
+              return { ok: false };
+            }
+            const vault = await getVault();
+            const settings = await getSettings();
+            const c = msg.capture;
+            if (
+              !vault ||
+              settings.vaultSource !== 'online' ||
+              !c ||
+              typeof c.password !== 'string' ||
+              !c.password ||
+              c.password.length > 4096 ||
+              c.siteTitle.length > 512 ||
+              c.username.length > 1024
+            ) {
+              return { ok: false };
+            }
+            pendingCapture = { capture: c, at: Date.now() };
+            return { ok: true };
+          }
+
+          case 'GET_PENDING_CAPTURE': {
+            if (!fromExtensionPage) return { ok: false };
+            const vault = await getVault();
+            const settings = await getSettings();
+            const pending = pendingCapture;
+            const fresh = !!pending && Date.now() - pending.at < CAPTURE_TTL_MS;
+            if (!vault || settings.vaultSource !== 'online' || !fresh || !pending) {
+              pendingCapture = null;
+              return { ok: true };
+            }
+            return { ok: true, capture: pending.capture };
+          }
+
+          case 'CLEAR_PENDING_CAPTURE': {
+            if (!fromExtensionPage) return { ok: false };
+            pendingCapture = null;
             return { ok: true };
           }
 

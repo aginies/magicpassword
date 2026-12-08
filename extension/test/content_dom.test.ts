@@ -194,7 +194,7 @@ interface Env {
   /** Content of the simulated `storage.local` (assertable after the run). */
   storage: Record<string, unknown>;
   /** Messages sent to the background by the script (assertable). */
-  sent: Array<{ type: string; nonce?: string }>;
+  sent: Array<{ type: string; nonce?: string; [k: string]: unknown }>;
   run(): void;
   /** Fires the registered `MutationObserver`s (simulates a DOM change). */
   pokeMutation(): void;
@@ -278,7 +278,7 @@ function makeEnv(opts: {
 
   const noop = () => {};
   /** Messages sent to the background (assertable: offer/accept protocol). */
-  const sent: Array<{ type: string; nonce?: string }> = [];
+  const sent: Array<{ type: string; nonce?: string; [k: string]: unknown }> = [];
   /** Simulated `storage.local`: a real in-memory map, assertable. */
   const storage: Record<string, unknown> = {
     autofillOnLoad: opts.autofill,
@@ -387,7 +387,15 @@ function makeEnv(opts: {
         // The polyfill requires `chrome.runtime.id` to load, then uses
         // `browser` as is (Firefox path): no callback wrapper.
         chrome: { runtime: { id: 'test' } },
-        location: { href: opts.pageUrl },
+        // `location` complet (origin/hostname…) : la capture s'en sert.
+        location: {
+          href: opts.pageUrl,
+          origin: new URL(opts.pageUrl).origin,
+          hostname: new URL(opts.pageUrl).hostname,
+          protocol: new URL(opts.pageUrl).protocol,
+          pathname: new URL(opts.pageUrl).pathname,
+          search: new URL(opts.pageUrl).search,
+        },
         navigator: { userAgent: 'node' },
         // The in-page generator uses `crypto.getRandomValues` (Web Crypto).
         crypto: globalThis.crypto,
@@ -411,6 +419,7 @@ function makeEnv(opts: {
         Node: { DOCUMENT_POSITION_FOLLOWING: 4 },
         HTMLInputElement: window.HTMLInputElement,
         HTMLTextAreaElement: window.HTMLTextAreaElement,
+        HTMLFormElement: window.HTMLFormElement,
       };
       sandbox.globalThis = sandbox;
       vm.createContext(sandbox);
@@ -1487,6 +1496,73 @@ async function main(): Promise<void> {
       JSON.stringify(env.sent.map((m) => m.type)),
     );
     check('panel closed, badge restored', shadow.querySelector('.panel').style.display === 'none');
+  }
+
+  // ── Capture : soumission d'un formulaire → CAPTURED_LOGIN ────────────────
+  console.log('login capture on submit:');
+  {
+    const env = makeEnv({
+      html: LOGIN_HTML,
+      pageUrl: 'https://bank.example/login',
+      entries: [],
+      autofill: false,
+    });
+    env.run();
+    await tick();
+    const doc = env.document;
+    (doc.querySelector('input[name="username"]') as HTMLInputElement).value = 'newuser@example.com';
+    (doc.querySelector('input[name="password"]') as HTMLInputElement).value = 'brand-new-pw';
+    doc.querySelector('form')!.dispatchEvent(
+      new env.window.Event('submit', { bubbles: true, cancelable: true }),
+    );
+    await tick();
+    const cap = env.sent.find((m) => m.type === 'CAPTURED_LOGIN') as
+      | { capture?: Record<string, string> }
+      | undefined;
+    check('unknown login submitted → CAPTURED_LOGIN sent', !!cap, JSON.stringify(env.sent.map((m) => m.type)));
+    check(
+      'capture carries site/user/password/origin',
+      cap?.capture?.username === 'newuser@example.com' &&
+        cap?.capture?.password === 'brand-new-pw' &&
+        cap?.capture?.url === 'https://bank.example' &&
+        cap?.capture?.siteTitle === 'bank.example',
+      JSON.stringify(cap?.capture),
+    );
+
+    // Même formulaire re-soumis : pas de doublon.
+    doc.querySelector('form')!.dispatchEvent(
+      new env.window.Event('submit', { bubbles: true, cancelable: true }),
+    );
+    await tick();
+    check(
+      're-submit → no duplicate capture',
+      env.sent.filter((m) => m.type === 'CAPTURED_LOGIN').length === 1,
+    );
+  }
+
+  // ── Capture ignorée : login déjà au coffre ────────────────────────────────
+  console.log('no capture for a known login:');
+  {
+    const env = makeEnv({
+      html: LOGIN_HTML,
+      pageUrl: 'https://bank.example/login',
+      entries: [ENTRY],
+      autofill: false,
+    });
+    env.run();
+    await tick();
+    const doc = env.document;
+    (doc.querySelector('input[name="username"]') as HTMLInputElement).value = ENTRY.username;
+    (doc.querySelector('input[name="password"]') as HTMLInputElement).value = 'different-pw';
+    doc.querySelector('form')!.dispatchEvent(
+      new env.window.Event('submit', { bubbles: true, cancelable: true }),
+    );
+    await tick();
+    check(
+      'known username → no CAPTURED_LOGIN (édité via le crayon)',
+      !env.sent.some((m) => m.type === 'CAPTURED_LOGIN'),
+      JSON.stringify(env.sent.map((m) => m.type)),
+    );
   }
 
   if (failures > 0) {
