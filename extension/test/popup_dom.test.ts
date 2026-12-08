@@ -617,6 +617,7 @@ async function main(): Promise<void> {
     check('SYNC_NOW sent', env.sent.some((m) => m.type === 'SYNC_NOW'));
     check('no error after success', !group.classList.contains('error'));
     check('label still a date after sync', !at.textContent.startsWith('⚠'), at.textContent);
+    check('24h format (no AM/PM)', !/AM|PM/.test(at.textContent + at.title), `${at.textContent} / ${at.title}`);
   }
 
   // ── 6d. Sync button: hidden in local mode, « never synced » label ────
@@ -960,6 +961,17 @@ async function main(): Promise<void> {
       'username prefilled + editable',
       el('entryUserInput').value === 'me@example.com' && !el('entryUserInput').readOnly,
     );
+
+    // Œil du champ mot de passe : afficher / masquer (comme dans l'app).
+    const passInput = el('entryPassInput');
+    const passToggle = el('entryPassToggle');
+    check('password hidden by default', passInput.type === 'password');
+    passToggle.dispatchEvent(new env.window.Event('click', { bubbles: true }));
+    await tick();
+    check('eye reveals the password', passInput.type === 'text');
+    passToggle.dispatchEvent(new env.window.Event('click', { bubbles: true }));
+    await tick();
+    check('eye hides it again', passInput.type === 'password');
 
     // Modifier identifiant + mot de passe → set-credentials sur l'uuid.
     el('entryUserInput').value = 'newuser';

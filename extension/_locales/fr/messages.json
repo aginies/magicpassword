@@ -401,5 +401,13 @@
   "syncFailed": {
     "message": "Échec de synchro",
     "description": "Label d'erreur du bouton Synchroniser."
+  },
+  "showPassword": {
+    "message": "Afficher le mot de passe",
+    "description": "Infobulle de l'œil : révèle le mot de passe du formulaire."
+  },
+  "hidePassword": {
+    "message": "Masquer le mot de passe",
+    "description": "Infobulle de l'œil : cache le mot de passe du formulaire."
   }
 }

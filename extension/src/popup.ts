@@ -127,6 +127,7 @@ const entryFormTitle = $('entryFormTitle');
 const entryTitleInput = $('entryTitleInput') as HTMLInputElement;
 const entryUserInput = $('entryUserInput') as HTMLInputElement;
 const entryPassInput = $('entryPassInput') as HTMLInputElement;
+const entryPassToggle = $('entryPassToggle') as HTMLButtonElement;
 const entryUrlInput = $('entryUrlInput') as HTMLInputElement;
 const entryCancelBtn = $('entryCancelBtn') as HTMLButtonElement;
 const entrySaveBtn = $('entrySaveBtn') as HTMLButtonElement;
@@ -804,6 +805,7 @@ function openAddForm(): void {
   entryUserInput.value = '';
   entryPassInput.value = '';
   entryUrlInput.value = '';
+  resetPassVisibility();
   entryTitleInput.readOnly = false;
   entryUrlInput.readOnly = false;
   entryTitleInput.classList.remove('readonly');
@@ -820,6 +822,7 @@ function openEditForm(entry: KdbxEntry): void {
   entryUserInput.value = entry.username;
   entryPassInput.value = entry.password;
   entryUrlInput.value = entry.url;
+  resetPassVisibility();
   // v1 : titre et URL en lecture seule — seul l'identifiant et le mot de
   // passe sont éditables (`set-credentials`).
   entryTitleInput.readOnly = true;
@@ -835,6 +838,28 @@ function closeEntryForm(): void {
   entryForm.hidden = true;
   editingUuid = null;
   entryPassInput.value = '';
+  resetPassVisibility();
+}
+
+/** L'œil du champ mot de passe revient à « masqué » à chaque ouverture/fermeture
+ * du formulaire (le mot de passe ne reste jamais affiché trop longtemps). */
+function resetPassVisibility(): void {
+  entryPassInput.type = 'password';
+  entryPassToggle.textContent = '👁️';
+  entryPassToggle.title = t('showPassword', 'Afficher le mot de passe');
+  entryPassToggle.setAttribute('aria-label', entryPassToggle.title);
+}
+
+/** Bascule afficher/masquer du mot de passe du formulaire d'entrée. */
+function togglePassVisibility(): void {
+  const show = entryPassInput.type === 'password';
+  entryPassInput.type = show ? 'text' : 'password';
+  entryPassToggle.textContent = show ? '🙈' : '👁️';
+  entryPassToggle.title = t(
+    show ? 'hidePassword' : 'showPassword',
+    show ? 'Masquer le mot de passe' : 'Afficher le mot de passe',
+  );
+  entryPassToggle.setAttribute('aria-label', entryPassToggle.title);
 }
 
 /** Nettoyage complet à la fermeture d'une vue (verrouillage…). */
@@ -875,6 +900,7 @@ entryForm.addEventListener('submit', (e) => {
   });
 });
 entryCancelBtn.addEventListener('click', closeEntryForm);
+entryPassToggle.addEventListener('click', togglePassVisibility);
 addEntryBtn.addEventListener('click', () => {
   if (entryForm.hidden) openAddForm();
   else closeEntryForm();
@@ -1002,10 +1028,15 @@ function renderSyncLabel(): void {
     month: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
+    hour12: false,
   }).format(d);
   syncAt.title =
     t('lastSyncTitle', 'Dernière synchro : ') +
-    new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeStyle: 'short' }).format(d);
+    new Intl.DateTimeFormat(undefined, {
+      dateStyle: 'short',
+      timeStyle: 'short',
+      hour12: false,
+    }).format(d);
 }
 
 /** Affiche le groupe « Synchroniser » uniquement en mode en ligne (déverrouillé). */

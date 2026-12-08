@@ -399,5 +399,13 @@
   "syncFailed": {
     "message": "Sync failed",
     "description": "Error label of the Sync button."
+  },
+  "showPassword": {
+    "message": "Show password",
+    "description": "Eye tooltip: reveals the form password."
+  },
+  "hidePassword": {
+    "message": "Hide password",
+    "description": "Eye tooltip: hides the form password."
   }
 }

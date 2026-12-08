@@ -20,7 +20,7 @@
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      width: 420px;
+      width: 480px;
       font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
       background: var(--bg);
       color: var(--text);
@@ -259,6 +259,15 @@
       border-radius: 8px; border: 1px solid var(--panel-2);
       background: var(--bg); color: var(--text);
     }
+    /* Œil afficher/masquer à l'intérieur du champ mot de passe (comme l'app). */
+    .pass-wrap { position: relative; }
+    .pass-wrap input { padding-right: 34px; }
+    .pass-toggle {
+      position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+      background: none; border: none; padding: 2px; cursor: pointer;
+      font-size: 14px; line-height: 1; opacity: .55;
+    }
+    .pass-toggle:hover { opacity: 1; }
     .entry-form .form-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
     /* Statut du push : succès (vert, effacé après quelques secondes) ou échec
        (rouge, persistant, avec « Réessayer »). */
@@ -394,7 +403,12 @@
         <label for="entryUserInput" data-i18n="fieldUsername">Identifiant</label>
         <input type="text" id="entryUserInput" autocomplete="off">
         <label for="entryPassInput" data-i18n="fieldPassword">Mot de passe</label>
-        <input type="password" id="entryPassInput" autocomplete="new-password">
+        <div class="pass-wrap">
+          <input type="password" id="entryPassInput" autocomplete="new-password">
+          <button type="button" id="entryPassToggle" class="pass-toggle"
+            data-i18n-title="showPassword" title="Afficher le mot de passe"
+            aria-label="Afficher le mot de passe">👁️</button>
+        </div>
         <label for="entryUrlInput" data-i18n="fieldUrl">URL</label>
         <input type="text" id="entryUrlInput" autocomplete="off" inputmode="url">
         <div class="form-actions">

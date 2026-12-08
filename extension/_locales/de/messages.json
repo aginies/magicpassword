@@ -399,5 +399,13 @@
   "syncFailed": {
     "message": "Synchro fehlgeschlagen",
     "description": "Fehlerlabel der Schaltfläche Synchronisieren."
+  },
+  "showPassword": {
+    "message": "Passwort anzeigen",
+    "description": "Tooltip des Auges: zeigt das Passwort des Formulars."
+  },
+  "hidePassword": {
+    "message": "Passwort verbergen",
+    "description": "Tooltip des Auges: verbirgt das Passwort des Formulars."
   }
 }
