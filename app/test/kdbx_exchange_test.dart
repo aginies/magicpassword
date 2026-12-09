@@ -146,6 +146,24 @@ void main() {
       expect(c.isFavorite, isTrue);
     });
 
+    test('importKdbxEntries copies attachments', () async {
+      final source = KdbxImportEntry(
+        title: 'Doc',
+        url: '',
+        username: '',
+        // Le brouillon s'écrit depuis `fields` : le titre y doit être présent
+        // (comme dans la photographie produite par parseKdbxForImport).
+        fields: const {EntryField.title: 'Doc'},
+        attachments: [
+          EntryAttachment(name: 'a.txt', bytes: Uint8List.fromList([1, 2])),
+        ],
+      );
+      await vault.importKdbxEntries([source], groupName: 'G');
+      final doc = vault.allEntries.singleWhere((e) => e.title == 'Doc');
+      expect(doc.attachments.single.name, 'a.txt');
+      expect(doc.attachments.single.bytes, <int>[1, 2]);
+    });
+
     test('empty import is a no-op', () async {
       expect(await vault.importKdbxEntries(const []), 0);
     });

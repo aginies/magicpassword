@@ -48,6 +48,20 @@ void main() {
       expect(c.entryType, 'card');
     });
 
+    test('attachments are photographed (not lost on import)', () async {
+      final vault = await VaultFile.create(password, config: config);
+      final entry = vault.rootGroup.createEntry()..title = 'Doc';
+      entry.setAttachment('rapport.txt', Uint8List.fromList([1, 2, 3]));
+      final bytes = await vault.save();
+      vault.lock();
+
+      final imported = await parseKdbxForImport(bytes, password);
+      final doc = imported.entries.singleWhere((e) => e.title == 'Doc');
+      expect(doc.attachments, hasLength(1));
+      expect(doc.attachments.single.name, 'rapport.txt');
+      expect(doc.attachments.single.bytes, <int>[1, 2, 3]);
+    });
+
     test('trash entries are excluded', () async {
       final vault = await VaultFile.create(password, config: config);
       vault.rootGroup.createEntry()

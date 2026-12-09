@@ -787,6 +787,66 @@ abstract class AppLocalizations {
   /// **'{name} · {adds, plural, =0{0 nouvelle entrée} =1{1 nouvelle entrée} other{{adds} nouvelles entrées}} · {dups, plural, =0{0 doublon} =1{1 doublon} other{{dups} doublons}} · {conf, plural, =0{0 conflit} =1{1 conflit} other{{conf} conflits}}'**
   String kdbxImportSummary(String name, int adds, int dups, int conf);
 
+  /// No description provided for @attachmentsSection.
+  ///
+  /// In fr, this message translates to:
+  /// **'Pièces jointes'**
+  String get attachmentsSection;
+
+  /// No description provided for @attachmentAdd.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ajouter un fichier'**
+  String get attachmentAdd;
+
+  /// No description provided for @attachmentAddError.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ajout du fichier impossible : {detail}'**
+  String attachmentAddError(String detail);
+
+  /// No description provided for @attachmentSave.
+  ///
+  /// In fr, this message translates to:
+  /// **'Enregistrer sur le disque'**
+  String get attachmentSave;
+
+  /// No description provided for @attachmentSaved.
+  ///
+  /// In fr, this message translates to:
+  /// **'Pièce jointe enregistrée : {path}'**
+  String attachmentSaved(String path);
+
+  /// No description provided for @attachmentSaveCancelled.
+  ///
+  /// In fr, this message translates to:
+  /// **'Enregistrement annulé'**
+  String get attachmentSaveCancelled;
+
+  /// No description provided for @attachmentSaveError.
+  ///
+  /// In fr, this message translates to:
+  /// **'Enregistrement de la pièce jointe impossible : {detail}'**
+  String attachmentSaveError(String detail);
+
+  /// No description provided for @attachmentRemove.
+  ///
+  /// In fr, this message translates to:
+  /// **'Retirer'**
+  String get attachmentRemove;
+
+  /// No description provided for @attachmentRemoveTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Retirer la pièce jointe'**
+  String get attachmentRemoveTitle;
+
+  /// No description provided for @attachmentRemoveConfirm.
+  ///
+  /// In fr, this message translates to:
+  /// **'Retirer « {name} » de cette entrée ? Le fichier n\'est supprimé d\'aucun disque — seulement du coffre.'**
+  String attachmentRemoveConfirm(String name);
+
   /// No description provided for @exportKdbx.
   ///
   /// In fr, this message translates to:

@@ -50,9 +50,23 @@ Future<String?> writeKdbxFile(
   String? suggestedName,
   SaveLocationPicker? saveLocation,
   DateTime? now,
-}) async {
+}) {
   final stamp = (now ?? DateTime.now()).toIso8601String().substring(0, 10);
-  final name = suggestedName ?? 'magicpassword-$stamp.kdbx';
+  return writeBytesFile(
+    bytes,
+    suggestedName: suggestedName ?? 'magicpassword-$stamp.kdbx',
+    saveLocation: saveLocation,
+  );
+}
+
+/// Écrit [bytes] sur disque (pièce jointe, export binaire…) via le dialogue
+/// « Enregistrer sous… » ; retourne le chemin écrit, `null` si annulé.
+Future<String?> writeBytesFile(
+  Uint8List bytes, {
+  String? suggestedName,
+  SaveLocationPicker? saveLocation,
+}) async {
+  final name = suggestedName ?? 'fichier';
   final picker = saveLocation ?? _pickSaveLocation;
 
   String? path;
@@ -83,7 +97,9 @@ bool get _isMobile =>
     defaultTargetPlatform == TargetPlatform.iOS;
 
 Future<String?> _pickSaveLocation(String suggestedName) async {
-  const typeGroup = XTypeGroup(label: 'KDBX', extensions: <String>['kdbx']);
+  // Tous types : le dialogue propose le nom suggéré (extension incluse) et
+  // laisse choisir l'emplacement — pièce jointe comme export KDBX.
+  const typeGroup = XTypeGroup(label: 'Fichier');
   final location = await getSaveLocation(
     suggestedName: suggestedName,
     acceptedTypeGroups: const <XTypeGroup>[typeGroup],

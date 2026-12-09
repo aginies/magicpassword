@@ -475,6 +475,44 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get attachmentsSection => 'Attachments';
+
+  @override
+  String get attachmentAdd => 'Add a file';
+
+  @override
+  String attachmentAddError(String detail) {
+    return 'Could not add the file: $detail';
+  }
+
+  @override
+  String get attachmentSave => 'Save to disk';
+
+  @override
+  String attachmentSaved(String path) {
+    return 'Attachment saved to $path';
+  }
+
+  @override
+  String get attachmentSaveCancelled => 'Save cancelled';
+
+  @override
+  String attachmentSaveError(String detail) {
+    return 'Could not save the attachment: $detail';
+  }
+
+  @override
+  String get attachmentRemove => 'Remove';
+
+  @override
+  String get attachmentRemoveTitle => 'Remove attachment';
+
+  @override
+  String attachmentRemoveConfirm(String name) {
+    return 'Remove \"$name\" from this entry? The file itself is not deleted from any disk — only from the vault.';
+  }
+
+  @override
   String get exportKdbx => 'Export vault (KDBX, encrypted)';
 
   @override

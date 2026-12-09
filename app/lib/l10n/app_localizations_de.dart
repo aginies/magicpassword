@@ -479,6 +479,44 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String get attachmentsSection => 'Anhänge';
+
+  @override
+  String get attachmentAdd => 'Datei hinzufügen';
+
+  @override
+  String attachmentAddError(String detail) {
+    return 'Datei konnte nicht hinzugefügt werden: $detail';
+  }
+
+  @override
+  String get attachmentSave => 'Auf Datenträger speichern';
+
+  @override
+  String attachmentSaved(String path) {
+    return 'Anhang gespeichert: $path';
+  }
+
+  @override
+  String get attachmentSaveCancelled => 'Speichern abgebrochen';
+
+  @override
+  String attachmentSaveError(String detail) {
+    return 'Anhang konnte nicht gespeichert werden: $detail';
+  }
+
+  @override
+  String get attachmentRemove => 'Entfernen';
+
+  @override
+  String get attachmentRemoveTitle => 'Anhang entfernen';
+
+  @override
+  String attachmentRemoveConfirm(String name) {
+    return '„$name“ aus diesem Eintrag entfernen? Die Datei wird nur aus dem Coffer entfernt, nicht von einem Datenträger.';
+  }
+
+  @override
   String get exportKdbx => 'Coffer exportieren (KDBX, verschlüsselt)';
 
   @override

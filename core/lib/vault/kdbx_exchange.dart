@@ -72,6 +72,7 @@ class KdbxImportEntry {
     this.tags = '',
     this.fields = const <EntryField, String>{},
     this.customFields = const <String, String>{},
+    this.attachments = const <EntryAttachment>[],
     this.isFavorite = false,
   });
 
@@ -96,6 +97,11 @@ class KdbxImportEntry {
 
   /// Champs personnalisés (tout ce qui n'est pas un champ typé).
   final Map<String, String> customFields;
+
+  /// Pièces jointes (binaires KDBX) : nom + octets photographiés. Sans
+  /// elles, les fichiers importés de KeePassXC seraient « perdus » à
+  /// l'import — le motif même de l'exposition des binaires sur [Entry].
+  final List<EntryAttachment> attachments;
 
   final bool isFavorite;
 
@@ -251,6 +257,11 @@ KdbxImportEntry snapshotKdbxEntry(KdbxEntry source) {
   final favorite =
       source.getString(KdbxKey('Favorite'))?.getText() == 'true';
 
+  final attachments = <EntryAttachment>[
+    for (final binary in source.binaryEntries)
+      EntryAttachment(name: binary.key.key, bytes: binary.value.value),
+  ];
+
   return KdbxImportEntry(
     title: text(EntryField.title),
     url: text(EntryField.url),
@@ -263,6 +274,7 @@ KdbxImportEntry snapshotKdbxEntry(KdbxEntry source) {
     tags: text(EntryField.tags),
     fields: Map.unmodifiable(fields),
     customFields: Map.unmodifiable(custom),
+    attachments: List.unmodifiable(attachments),
     isFavorite: favorite,
   );
 }

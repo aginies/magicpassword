@@ -879,6 +879,24 @@ class VaultController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Ajoute ou remplace la pièce jointe [name] sur [entry] et sauvegarde.
+  Future<void> setAttachment(Entry entry, String name, Uint8List bytes) async {
+    _invalidateCaches();
+    _requireVault();
+    entry.setAttachment(name, bytes);
+    await save();
+    notifyListeners();
+  }
+
+  /// Supprime la pièce jointe [name] de [entry] et sauvegarde.
+  Future<void> removeAttachment(Entry entry, String name) async {
+    _invalidateCaches();
+    _requireVault();
+    entry.removeAttachment(name);
+    await save();
+    notifyListeners();
+  }
+
   /// Supprime une entrée (vers la corbeille) et sauvegarde.
   Future<void> deleteEntry(Entry entry) async {
     _invalidateCaches();
@@ -1054,6 +1072,11 @@ class VaultController extends ChangeNotifier {
     for (final imported in entries) {
       final entry = group.createEntry();
       _draftFromKdbx(imported).applyTo(entry);
+      // Pièces jointes : les octets photographiés sont recopiés (sinon les
+      // fichiers d'un KDBX importé seraient perdus à l'import).
+      for (final attachment in imported.attachments) {
+        entry.setAttachment(attachment.name, attachment.bytes);
+      }
       count++;
     }
     await save();

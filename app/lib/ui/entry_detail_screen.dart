@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:file_selector/file_selector.dart' show openFile;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:magicpassword_core/magicpassword_core.dart';
@@ -11,6 +12,7 @@ import '../state/group_controller.dart';
 import '../state/vault_controller.dart';
 import 'entry_edit_screen.dart';
 import 'failure_text.dart';
+import 'kdbx_file.dart' show writeBytesFile;
 import 'open_url.dart';
 import 'share_in_group.dart';
 import 'share_screen.dart';
@@ -92,6 +94,47 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
     messenger.showSnackBar(
       SnackBar(content: Text(l10n.entryDeleted(1))),
     );
+  }
+
+  /// Ajoute une pièce jointe : sélecteur de fichier, lecture des octets,
+  /// écriture dans l'entrée + sauvegarde du coffre.
+  Future<void> _addAttachment() async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final file = await openFile();
+    if (file == null || !mounted) return;
+    setState(() {});
+    try {
+      final bytes = await file.readAsBytes();
+      if (!mounted) return;
+      final vault = context.read<VaultController>();
+      await vault.setAttachment(widget.entry, file.name, bytes);
+      if (mounted) setState(() {});
+    } catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.attachmentAddError('$e'))),
+      );
+    }
+  }
+
+  /// Supprime une pièce jointe (confirmation, puis sauvegarde du coffre).
+  Future<void> _removeAttachment(String name) async {
+    final l10n = AppLocalizations.of(context);
+    final confirmed = await confirmDialog(
+      context,
+      title: l10n.attachmentRemoveTitle,
+      content: Text(l10n.attachmentRemoveConfirm(name)),
+      confirmLabel: l10n.attachmentRemove,
+      destructive: true,
+    );
+    if (!confirmed || !mounted) return;
+    setState(() {});
+    await context.read<VaultController>().removeAttachment(
+      widget.entry,
+      name,
+    );
+    if (mounted) setState(() {});
   }
 
   /// Favori : coffre personnel, ou sauvegarde du coffre partagé en mode groupe.
@@ -667,6 +710,31 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
               ),
           ],
 
+          // Pièces jointes (binaires KDBX) : liste, enregistrement sur
+          // disque, ajout/suppression (coffre personnel seulement — une
+          // entrée de groupe est en lecture seule ici). La section est
+          // visible même vide en mode édition : l'ajout doit être découvable.
+          if (e.hasAttachments || !_inGroup) ...[
+            const SizedBox(height: 16),
+            SectionTitle(l10n.attachmentsSection, top: 0),
+            for (final attachment in e.attachments)
+              _AttachmentRow(
+                attachment: attachment,
+                onRemove: _inGroup
+                    ? null
+                    : () => _removeAttachment(attachment.name),
+              ),
+            if (!_inGroup)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: _addAttachment,
+                  icon: const Icon(Icons.add, size: 18),
+                  label: Text(l10n.attachmentAdd),
+                ),
+              ),
+          ],
+
           // Champs personnalisés
           if (e.customFields.isNotEmpty) ...[
             const SizedBox(height: 16),
@@ -698,6 +766,86 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
                   .toList(),
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+/// Ligne de pièce jointe : icône fichier, nom + taille, actions
+/// « enregistrer sur disque » et « supprimer » (mode groupe : suppression
+/// masquée, [onRemove] null).
+class _AttachmentRow extends StatelessWidget {
+  const _AttachmentRow({required this.attachment, this.onRemove});
+
+  final EntryAttachment attachment;
+  final VoidCallback? onRemove;
+
+  Future<void> _save(BuildContext context) async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final path = await writeBytesFile(
+        attachment.bytes,
+        suggestedName: attachment.name,
+      );
+      if (!context.mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            path == null
+                ? l10n.attachmentSaveCancelled
+                : l10n.attachmentSaved(path),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.attachmentSaveError('$e'))),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final l10n = AppLocalizations.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        children: [
+          Icon(Icons.attach_file, size: 18, color: scheme.primary),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  attachment.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                Text(
+                  attachment.humanSize,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.download_outlined, size: 18),
+            tooltip: l10n.attachmentSave,
+            onPressed: () => _save(context),
+          ),
+          if (onRemove != null)
+            IconButton(
+              icon: const Icon(Icons.delete_outline, size: 18),
+              tooltip: l10n.attachmentRemove,
+              onPressed: onRemove,
+            ),
         ],
       ),
     );

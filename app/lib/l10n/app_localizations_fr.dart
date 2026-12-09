@@ -493,6 +493,44 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
+  String get attachmentsSection => 'Pièces jointes';
+
+  @override
+  String get attachmentAdd => 'Ajouter un fichier';
+
+  @override
+  String attachmentAddError(String detail) {
+    return 'Ajout du fichier impossible : $detail';
+  }
+
+  @override
+  String get attachmentSave => 'Enregistrer sur le disque';
+
+  @override
+  String attachmentSaved(String path) {
+    return 'Pièce jointe enregistrée : $path';
+  }
+
+  @override
+  String get attachmentSaveCancelled => 'Enregistrement annulé';
+
+  @override
+  String attachmentSaveError(String detail) {
+    return 'Enregistrement de la pièce jointe impossible : $detail';
+  }
+
+  @override
+  String get attachmentRemove => 'Retirer';
+
+  @override
+  String get attachmentRemoveTitle => 'Retirer la pièce jointe';
+
+  @override
+  String attachmentRemoveConfirm(String name) {
+    return 'Retirer « $name » de cette entrée ? Le fichier n\'est supprimé d\'aucun disque — seulement du coffre.';
+  }
+
+  @override
   String get exportKdbx => 'Exporter le coffre (KDBX, chiffré)';
 
   @override
