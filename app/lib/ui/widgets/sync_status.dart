@@ -67,6 +67,10 @@ class SyncNowButton extends StatelessWidget {
 /// - **Hors ligne** (nuage rouge) : configurée mais erreur de connexion.
 /// - **Hors ligne** (nuage gris) : sync non configurée.
 ///
+/// L'indicateur est **toujours affiché** (y compris hors ligne) : le nuage
+/// barré reste cliquable pour ouvrir la reconnexion, et le label montre
+/// l'heure du **dernier sync** quand il en existe un (sinon « Hors ligne »).
+///
 /// Le survol (tooltip) donne le détail : l'adresse du serveur et la date du
 /// dernier sync quand c'est connecté, l'erreur sinon.
 ///
@@ -98,12 +102,15 @@ class SyncStatusIndicator extends StatelessWidget {
     final IconData icon;
     final String label;
     final String tooltip;
+    // Heure du dernier sync effectif (vide si jamais synchronisé) : affichée
+    // aussi hors ligne — utile de savoir depuis quand le coffre est à jour.
+    final lastCompact = formatSyncTimeCompact(sync.lastSyncAt, localeTag);
     if (sync.isConfigured && sync.isAuthenticated && sync.error == null) {
       // Connecté (session active, sans erreur) : seule la date+heure du
       // dernier sync effectif est affichée (vide si aucun sync encore).
       color = Colors.green;
       icon = Icons.cloud_done;
-      label = formatSyncTimeCompact(sync.lastSyncAt, localeTag);
+      label = lastCompact;
       final last = formatSyncTime(sync.lastSyncAt, localeTag);
       tooltip = last.isEmpty
           ? (sync.serverUrl ?? l10n.syncConnected)
@@ -113,19 +120,26 @@ class SyncStatusIndicator extends StatelessWidget {
       // Configurée mais session expirée : à reconnecter (mot de passe).
       color = Colors.orange;
       icon = Icons.cloud_off;
-      label = l10n.syncOffline;
+      label = lastCompact.isEmpty ? l10n.syncOffline : lastCompact;
       tooltip = l10n.syncSessionExpired;
     } else if (sync.isConfigured) {
       // Configurée mais injoignable (erreur de connexion).
       color = scheme.error;
       icon = Icons.cloud_off;
-      label = l10n.syncOffline;
+      label = lastCompact.isEmpty ? l10n.syncOffline : lastCompact;
+      tooltip = sync.error ?? l10n.syncOffline;
+    } else if (sync.error != null) {
+      // Non configurée mais une tentative a échoué (serveur injoignable,
+      // erreur réseau) : nuage barré **rouge**, pas gris.
+      color = scheme.error;
+      icon = Icons.cloud_off;
+      label = lastCompact.isEmpty ? l10n.syncOffline : lastCompact;
       tooltip = sync.error ?? l10n.syncOffline;
     } else {
       // Sync non configurée.
       color = scheme.onSurfaceVariant;
       icon = Icons.cloud_off;
-      label = l10n.syncOffline;
+      label = lastCompact.isEmpty ? l10n.syncOffline : lastCompact;
       tooltip = l10n.syncStatusOff;
     }
 
@@ -150,12 +164,14 @@ class SyncStatusIndicator extends StatelessWidget {
             ),
           );
           // Session absente/expirée : un tap ouvre le dialogue de reconnexion.
+          // Toute la zone (icône + label + marge tactile) est cliquable, pas
+          // seulement le texte — sinon un tap sur le nuage ne fait rien.
           if (!reconnectable) return content;
           return InkWell(
             borderRadius: BorderRadius.circular(6),
             onTap: () => showSyncReconnectDialog(context, biometric: biometric),
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
               child: content,
             ),
           );
