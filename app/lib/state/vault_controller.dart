@@ -1019,6 +1019,60 @@ class VaultController extends ChangeNotifier {
     return count;
   }
 
+  /// Exporte le coffre **chiffré et sans perte** : les octets du fichier de
+  /// coffre lui-même (enveloppe MPQ1 — KDBX4 interne chiffré, couche PQC).
+  /// Se rouvre avec le mot de passe maître ([VaultFile.open]) ; c'est la
+  /// sortie « passe-partout » du coffre, contrairement au CSV qui est en
+  /// clair et partiell. L'appelant écrit le résultat sur disque.
+  Future<Uint8List> exportKdbx() async {
+    return _requireVault().save();
+  }
+
+  /// Importe des entrées photographiées d'un fichier KDBX ([KdbxImportEntry],
+  /// voir `parseKdbxForImport`) dans [groupName] (racine si vide) et
+  /// sauvegarde. Renvoie le nombre d'entrées écrites.
+  ///
+  /// Écriture **sans perte** : tous les champs typés (carte, identité,
+  /// GnuPG, passkey…), les champs personnalisés et le favori sont posés
+  /// tels quels — contrairement au chemin CSV ([importEntries]) qui ne
+  /// connaît qu'un sous-ensemble de champs.
+  Future<int> importKdbxEntries(
+    Iterable<KdbxImportEntry> entries, {
+    String? groupName,
+  }) async {
+    final vault = _requireVault();
+    if (entries.isEmpty) return 0;
+    _invalidateCaches();
+
+    var group = vault.rootGroup;
+    final name = groupName?.trim() ?? '';
+    if (name.isNotEmpty) {
+      group = _findOrCreateGroup(vault.rootGroup, name);
+    }
+
+    var count = 0;
+    for (final imported in entries) {
+      final entry = group.createEntry();
+      _draftFromKdbx(imported).applyTo(entry);
+      count++;
+    }
+    await save();
+    notifyListeners();
+    return count;
+  }
+
+  /// Brouillon sans perte depuis une entrée KDBX importée : champs typés,
+  /// champs personnalisés, favori. Les champs absents de la photographie
+  /// restent vides ([EntryDraft] les vide à l'écriture — cible neuve, pas de
+  /// risque).
+  EntryDraft _draftFromKdbx(KdbxImportEntry imported) {
+    return EntryDraft.fromFields({
+      for (final field in EntryField.values) field: imported.fields[field] ?? '',
+    })
+      ..isFavorite = imported.isFavorite
+      ..customFields = Map.of(imported.customFields);
+  }
+
   /// Exporte les entrées au format CSV des navigateurs (Chrome, Edge, Brave,
   /// Firefox, Safari savent l'importer).
   ///

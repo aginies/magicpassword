@@ -19,6 +19,8 @@ import 'csv_export.dart';
 import 'devices_screen.dart';
 import 'groups_screen.dart';
 import 'import_screen.dart';
+import 'kdbx_file.dart';
+import 'kdbx_import_screen.dart';
 import 'trash_screen.dart';
 import 'vault_history_screen.dart';
 import 'exception_text.dart';
@@ -645,6 +647,38 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
   }
 
+  /// Ouvre l'écran d'import KDBX (export KeePassXC/KeePass ou coffre
+  /// MagicPassword) : lecture sur place, fusion sans perte dans un groupe.
+  void _openKdbxImport() {
+    Navigator.of(context).push(
+      MaterialPageRoute<int>(builder: (_) => const KdbxImportScreen()),
+    );
+  }
+
+  /// Exporte le coffre **chiffré et sans perte** (fichier KDBX/MagicPassword
+  /// complet, rouvrable avec le mot de passe maître). Pas de dialogue
+  /// d'avertissement « en clair » : le contenu est chiffré.
+  Future<void> _exportKdbx() async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final vault = context.read<VaultController>();
+    try {
+      final bytes = await vault.exportKdbx();
+      final path = await writeKdbxFile(bytes);
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(path == null ? l10n.exportCancelled : l10n.exportKdbxDone(path)),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.exportError('$e'))),
+      );
+    }
+  }
+
   /// Exporte les mots de passe au format CSV des navigateurs.
   ///
   /// Deux avertissements : le fichier est **en clair** (dialogue de
@@ -950,6 +984,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 subtitle: Text(l10n.exportDataHint),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: _exportCsv,
+              ),
+              // Export KDBX : sauvegarde complète chiffrée (le CSV est
+              // en clair et partiell — celui-ci est sans perte).
+              ListTile(
+                leading: const Icon(Icons.lock_outline),
+                title: Text(l10n.exportKdbx),
+                subtitle: Text(l10n.exportKdbxHint),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: _exportKdbx,
+              ),
+              // Import KDBX : export KeePassXC/KeePass ou coffre d'une autre
+              // machine, fusionné sans perte dans un groupe dédié.
+              ListTile(
+                leading: const Icon(Icons.lock_open_outlined),
+                title: Text(l10n.kdbxImportTitle),
+                subtitle: Text(l10n.kdbxImportHint),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: _openKdbxImport,
               ),
               // Corbeille : les entrées supprimées, à restaurer ou supprimer
               // définitivement (compte identique au badge de l'écran principal).

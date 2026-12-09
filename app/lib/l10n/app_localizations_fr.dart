@@ -439,6 +439,72 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
+  String get kdbxImportTitle => 'Importer un fichier KDBX';
+
+  @override
+  String get kdbxImportHint =>
+      'Lit un export KeePassXC / KeePass (.kdbx) ou un coffre MagicPassword (.kdbx) sur cet appareil, puis le fusionne sans perte dans le coffre : champs typés (carte, identité, GnuPG, passkey), champs personnalisés et favoris sont conservés. Rien ne passe par le réseau.';
+
+  @override
+  String get kdbxImportPick => 'Choisir un fichier KDBX…';
+
+  @override
+  String get kdbxImportChangeFile => 'Changer de fichier';
+
+  @override
+  String get kdbxImportPassword => 'Mot de passe du fichier';
+
+  @override
+  String get kdbxImportParse => 'Lire le fichier';
+
+  @override
+  String get kdbxImportWrongPassword =>
+      'Mot de passe incorrect (ou enveloppe illisible).';
+
+  @override
+  String kdbxImportError(String detail) {
+    return 'Échec de l\'import : $detail';
+  }
+
+  @override
+  String kdbxImportSummary(String name, int adds, int dups, int conf) {
+    String _temp0 = intl.Intl.pluralLogic(
+      adds,
+      locale: localeName,
+      other: '$adds nouvelles entrées',
+      one: '1 nouvelle entrée',
+      zero: '0 nouvelle entrée',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      dups,
+      locale: localeName,
+      other: '$dups doublons',
+      one: '1 doublon',
+      zero: '0 doublon',
+    );
+    String _temp2 = intl.Intl.pluralLogic(
+      conf,
+      locale: localeName,
+      other: '$conf conflits',
+      one: '1 conflit',
+      zero: '0 conflit',
+    );
+    return '$name · $_temp0 · $_temp1 · $_temp2';
+  }
+
+  @override
+  String get exportKdbx => 'Exporter le coffre (KDBX, chiffré)';
+
+  @override
+  String get exportKdbxHint =>
+      'Sauvegarde complète et chiffrée : se rouvre avec votre mot de passe maître.';
+
+  @override
+  String exportKdbxDone(String path) {
+    return 'Coffre exporté vers $path';
+  }
+
+  @override
   String get author => 'Auteur';
 
   @override

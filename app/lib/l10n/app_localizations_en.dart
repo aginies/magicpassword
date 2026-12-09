@@ -424,6 +424,69 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get kdbxImportTitle => 'Import a KDBX file';
+
+  @override
+  String get kdbxImportHint =>
+      'Reads a KeePassXC / KeePass export (.kdbx) or a MagicPassword vault (.kdbx) on this device, then merges it losslessly into the vault: typed fields (card, identity, GnuPG, passkey), custom fields and favourites are kept. Nothing goes over the network.';
+
+  @override
+  String get kdbxImportPick => 'Choose a KDBX file…';
+
+  @override
+  String get kdbxImportChangeFile => 'Change file';
+
+  @override
+  String get kdbxImportPassword => 'File password';
+
+  @override
+  String get kdbxImportParse => 'Read file';
+
+  @override
+  String get kdbxImportWrongPassword =>
+      'Wrong password (or unreadable envelope).';
+
+  @override
+  String kdbxImportError(String detail) {
+    return 'Import failed: $detail';
+  }
+
+  @override
+  String kdbxImportSummary(String name, int adds, int dups, int conf) {
+    String _temp0 = intl.Intl.pluralLogic(
+      adds,
+      locale: localeName,
+      other: '$adds new entries',
+      one: '1 new entry',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      dups,
+      locale: localeName,
+      other: '$dups duplicates',
+      one: '1 duplicate',
+    );
+    String _temp2 = intl.Intl.pluralLogic(
+      conf,
+      locale: localeName,
+      other: '$conf conflicts',
+      one: '1 conflict',
+    );
+    return '$name · $_temp0 · $_temp1 · $_temp2';
+  }
+
+  @override
+  String get exportKdbx => 'Export vault (KDBX, encrypted)';
+
+  @override
+  String get exportKdbxHint =>
+      'Full lossless encrypted backup: reopens with your master password.';
+
+  @override
+  String exportKdbxDone(String path) {
+    return 'Vault exported to $path';
+  }
+
+  @override
   String get author => 'Author';
 
   @override

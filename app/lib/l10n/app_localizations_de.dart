@@ -428,6 +428,69 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
+  String get kdbxImportTitle => 'KDBX-Datei importieren';
+
+  @override
+  String get kdbxImportHint =>
+      'Liest einen KeePassXC-/KeePass-Export (.kdbx) oder einen MagicPassword-Coffer (.kdbx) auf diesem Gerät und fügt ihn verlustfrei zusammen: typisierte Felder (Karte, Identität, GnuPG, Passkey), eigene Felder und Favoriten bleiben erhalten. Nichts verlässt das Gerät.';
+
+  @override
+  String get kdbxImportPick => 'KDBX-Datei wählen…';
+
+  @override
+  String get kdbxImportChangeFile => 'Datei ändern';
+
+  @override
+  String get kdbxImportPassword => 'Dateikennwort';
+
+  @override
+  String get kdbxImportParse => 'Datei lesen';
+
+  @override
+  String get kdbxImportWrongPassword =>
+      'Falsches Kennwort (oder unlesbare Hülle).';
+
+  @override
+  String kdbxImportError(String detail) {
+    return 'Import fehlgeschlagen: $detail';
+  }
+
+  @override
+  String kdbxImportSummary(String name, int adds, int dups, int conf) {
+    String _temp0 = intl.Intl.pluralLogic(
+      adds,
+      locale: localeName,
+      other: '$adds neue Einträge',
+      one: '1 neuer Eintrag',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      dups,
+      locale: localeName,
+      other: '$dups Duplikate',
+      one: '1 Duplikat',
+    );
+    String _temp2 = intl.Intl.pluralLogic(
+      conf,
+      locale: localeName,
+      other: '$conf Konflikte',
+      one: '1 Konflikt',
+    );
+    return '$name · $_temp0 · $_temp1 · $_temp2';
+  }
+
+  @override
+  String get exportKdbx => 'Coffer exportieren (KDBX, verschlüsselt)';
+
+  @override
+  String get exportKdbxHint =>
+      'Vollständiges verschlüsseltes Backup: öffnet sich mit Ihrem Hauptschlüssel wieder.';
+
+  @override
+  String exportKdbxDone(String path) {
+    return 'Coffer exportiert nach $path';
+  }
+
+  @override
   String get author => 'Autor';
 
   @override
