@@ -1031,8 +1031,20 @@ class VaultController extends ChangeNotifier {
   /// **Clair** : le résultat contient les mots de passe en clair — l'appelant
   /// doit prévenir l'utilisateur.
   String exportCsv() {
-    return exportPasswordCsv(allEntries.map(_toImportedEntry));
+    // Le matériel GnuPG n'est **jamais** exporté en clair (décision
+    // 2026-12-09, plan `plan/2026-12-09_gnupg.md`) : exception assumée à
+    // l'invariant « rien ne doit disparaître » du CSV. Les entrées qui en
+    // portent une sont sautées, et le dialogue d'export le signale via
+    // [gnupgEntryCount] — la perte n'est jamais silencieuse. La sortie
+    // supported d'une clé GnuPG est le fichier .asc (phase 4 du plan).
+    return exportPasswordCsv(
+      allEntries.where((e) => !e.hasGnupg).map(_toImportedEntry),
+    );
   }
+
+  /// Nombre d'entrées du coffre portant du matériel GnuPG — jamais exportées
+  /// en CSV (voir [exportCsv]) ; affiché dans le dialogue d'export.
+  int get gnupgEntryCount => allEntries.where((e) => e.hasGnupg).length;
 
   /// Traduit une entrée du coffre en ligne de CSV.
   ImportedEntry _toImportedEntry(Entry entry) {

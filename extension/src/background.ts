@@ -59,6 +59,7 @@ import {
   SyncError,
 } from './sync/types.js';
 import { matchesUrl } from './url_match.js';
+import { visibleEntries } from './entry_type.js';
 import browser from './browser.js';
 import type { Runtime } from 'webextension-polyfill';
 
@@ -313,9 +314,13 @@ function isValidPatch(p: unknown): boolean {
 
 /** Écrit le coffre (mémoire + `storage.session`). */
 async function storeVault(vault: StoredVault): Promise<void> {
-  vaultCache = vault;
+  // Les types masqués (clés GnuPG) ne sortent jamais du background : filtre
+  // au chemin unique d'écriture, donc popup, panneau, remplissage et
+  // raccourci voient la même liste. Purement affichage — le push re-patche
+  // les octets KDBX du serveur, les entrées filtrées n'y retournent pas.
+  vaultCache = { ...vault, entries: visibleEntries(vault.entries) };
   await browser.storage.session.set({
-    [VAULT_KEY]: vault,
+    [VAULT_KEY]: vaultCache,
     [VAULT_ACTIVITY_KEY]: vault.lastActivity,
   });
 }
@@ -659,7 +664,7 @@ async function syncUnlock(
     } satisfies VaultKeys,
   });
   await noteSyncedAt();
-  return { name: parsed.name, count: parsed.entries.length };
+  return { name: parsed.name, count: visibleEntries(parsed.entries).length };
 }
 
 /** Lit le matériau de clés en cache ; `null` s'il n'y en a pas (verrouillé,
@@ -894,7 +899,7 @@ async function syncNow(): Promise<{
   });
   return {
     name: parsed.name,
-    count: parsed.entries.length,
+    count: visibleEntries(parsed.entries).length,
     version: meta.version,
     syncedAt: await noteSyncedAt(),
   };
@@ -1171,7 +1176,7 @@ browser.runtime.onMessage.addListener(
             return {
               ok: true,
               name: parsed.name,
-              count: parsed.entries.length,
+              count: visibleEntries(parsed.entries).length,
             };
           }
 

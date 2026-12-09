@@ -29,6 +29,10 @@ import '../../l10n/app_localizations.dart';
       return (l10n.typeDatabase, Icons.storage);
     case EntryType.apiKey:
       return (l10n.typeApiKey, Icons.key);
+    case EntryType.gnupg:
+      // Icône distincte de la clé API (Icons.key) et du mot de passe
+      // (Icons.vpn_key) : un bouclier « signé ».
+      return (l10n.typeGnupg, Icons.gpp_maybe);
     case EntryType.other:
       return (l10n.typeOther, Icons.more_horiz);
   }

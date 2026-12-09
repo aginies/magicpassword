@@ -666,6 +666,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
               Expanded(child: Text(l10n.exportWarning)),
             ],
           ),
+          // Les entrées GnuPG ne sont jamais exportées en clair : la perte
+          // est annoncée ici plutôt que silencieuse (plan 2026-12-09).
+          if (vault.gnupgEntryCount > 0) ...[
+            const SizedBox(height: 8),
+            Text(l10n.exportSkippedGnupg(vault.gnupgEntryCount)),
+          ],
           const SizedBox(height: 12),
           Text(
             l10n.exportDataHint,

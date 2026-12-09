@@ -293,6 +293,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get exportNothing => 'The vault is empty: nothing to export.';
 
   @override
+  String exportSkippedGnupg(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count GnuPG entries will not be exported',
+      one: '1 GnuPG entry will not be exported',
+    );
+    return '$_temp0 (keys never leave the vault in clear).';
+  }
+
+  @override
   String get importData => 'Import from a browser';
 
   @override
@@ -437,6 +448,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get typeApiKey => 'API key';
 
   @override
+  String get typeGnupg => 'GnuPG key';
+
+  @override
   String get typeOther => 'Other';
 
   @override
@@ -552,6 +566,53 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get passkeyPrivateKeyStored => 'stored in the vault (encrypted)';
+
+  @override
+  String get gnupgSection => 'GnuPG key';
+
+  @override
+  String get gnupgPublicKey => 'Public key';
+
+  @override
+  String get gnupgPrivateKey => 'Private key';
+
+  @override
+  String get gnupgPublicKeyStored => 'ASCII-armored block (not secret)';
+
+  @override
+  String get gnupgPassphrase => 'Passphrase';
+
+  @override
+  String get gnupgFingerprint => 'Fingerprint';
+
+  @override
+  String get gnupgImportFile => 'Import from file…';
+
+  @override
+  String get gnupgImportPublic => 'Public key imported';
+
+  @override
+  String get gnupgImportPrivate => 'Private key imported';
+
+  @override
+  String get gnupgImportBoth => 'Public and private keys imported';
+
+  @override
+  String gnupgImportError(Object detail) {
+    return 'Unrecognized file: $detail';
+  }
+
+  @override
+  String get gnupgPrivateStored => 'stored in the vault (encrypted)';
+
+  @override
+  String get gnupgSameVaultWarning =>
+      'The private key and its passphrase are in the same vault: anyone who opens the vault gets both.';
+
+  @override
+  String gnupgExportedAsc(Object path) {
+    return 'Exported to $path';
+  }
 
   @override
   String get generate => 'Generate';
