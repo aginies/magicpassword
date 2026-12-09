@@ -11,6 +11,7 @@
 #   server     server/pubspec.yaml         + server/lib/src/version.dart
 #   core       core/pubspec.yaml           + app/pubspec.lock (verrou de la
 #              dépendance de chemin sur core : il porte la version de core)
+#   cli        cli/pubspec.yaml            (CLI mpvault, Dart pur)
 #   extension  extension/manifest.json     + extension/package.json
 #              + extension/package-lock.json (entrées racine)
 #
@@ -43,7 +44,7 @@ set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
 
-COMPONENTS=(app server core extension)
+COMPONENTS=(app server core extension cli)
 SEMVER_RE='^[0-9]+\.[0-9]+\.[0-9]+$'
 
 # ---------------------------------------------------------------------------
@@ -76,6 +77,7 @@ files_of() {
     core)      printf '%s\n' core/pubspec.yaml app/pubspec.lock ;;
     extension) printf '%s\n' extension/manifest.json extension/package.json \
                               extension/package-lock.json ;;
+    cli)       printf '%s\n' cli/pubspec.yaml ;;
     *) die "composant inconnu : $1" ;;
   esac
 }
@@ -83,8 +85,8 @@ files_of() {
 # Fichier « de référence » d'un composant (celui dont on lit la version).
 primary_of() {
   case "$1" in
-    app|server|core) printf '%s\n' "$1/pubspec.yaml" ;;
-    extension)       printf '%s\n' extension/manifest.json ;;
+    app|server|core|cli) printf '%s\n' "$1/pubspec.yaml" ;;
+    extension)           printf '%s\n' extension/manifest.json ;;
   esac
 }
 

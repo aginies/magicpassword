@@ -7,8 +7,8 @@ repos**, offline-first, dont le format interne est un **KDBX4 standard** (lisibl
 par KeePassXC, KeeWeb, pykeepass…).
 
 Le cœur est un package **Dart pur, zéro C / zéro FFI** : même surface d'attaque
-réduite, et un seul code pour Android, macOS, Linux et Windows (CLI prévue,
-phase 5).
+réduite, et un seul code pour Android, macOS, Linux et Windows (plus un CLI
+Dart pur, `mpvault`).
 
 ## État du projet
 
@@ -19,7 +19,7 @@ phase 5).
 | 2 (app) | App Flutter, déverrouillage, auto-verrouillage, thème | ✅ fait |
 | 3 | TOTP, partage QR | ✅ fait |
 | 4 | Synchronisation E2E, **groupes de partage** | ✅ fait |
-| 5 | Autofill, CLI, extension navigateur | 🚧 partiel (extension ✅, autofill ✅, CLI à venir) |
+| 5 | Autofill, CLI, extension navigateur | ✅ fait (extension ✅, autofill ✅, CLI ✅) |
 
 ## Fonctionnalités
 
@@ -103,6 +103,7 @@ magicpassword/
 │   └── test/              #   tests widget / unitaires (flutter test)
 ├── server/                # serveur de sync REST + SQLite (E2E)
 ├── extension/             # extension navigateur (Chrome + Firefox, MV3)
+├── cli/                   # mpvault : CLI Dart pur (list / get / code, TOTP)
 └── scripts/               # version.sh (show/check/bump), check-i18n.sh
 ```
 

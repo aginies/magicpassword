@@ -5,8 +5,8 @@ offline-first, whose internal format is **standard KDBX4** (readable by
 KeePassXC, KeeWeb, pykeepass…).
 
 The core is a **pure Dart package, zero C / zero FFI**: the same reduced attack
-surface, and a single codebase for Android, macOS, Linux and Windows (a CLI is
-planned, phase 5).
+surface, and a single codebase for Android, macOS, Linux and Windows (plus a
+pure-Dart CLI, `mpvault`).
 
 **English** · [Français](README.fr.md)
 
@@ -25,7 +25,7 @@ planned, phase 5).
 | 2 (app) | Flutter app, unlock, auto-lock, theme | ✅ done |
 | 3 | TOTP, QR sharing | ✅ done |
 | 4 | E2E synchronisation, **shared groups** | ✅ done |
-| 5 | Autofill, CLI, browser extension | 🚧 partial (extension ✅, autofill ✅, CLI pending) |
+| 5 | Autofill, CLI, browser extension | ✅ done (extension ✅, autofill ✅, CLI ✅) |
 
 ## Features
 
@@ -103,6 +103,7 @@ magicpassword/
 │   └── test/              #   widget / unit tests (flutter test)
 ├── server/                # REST sync server + SQLite (E2E)
 ├── extension/             # browser extension (Chrome + Firefox, MV3)
+├── cli/                   # mpvault: pure-Dart CLI (list / get / code, TOTP)
 └── scripts/               # version.sh (show/check/bump), check-i18n.sh
 ```
 
