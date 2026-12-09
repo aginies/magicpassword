@@ -398,15 +398,6 @@ class SyncClient {
     ];
   }
 
-  /// Télécharge le blob d'une version de l'historique (ou `null` si id
-  /// inconnu). Utile pour un futur « prévisualiser avant restauration ».
-  Future<VaultMeta?> vaultHistoryEntry(String token, int id) async {
-    final res = await _send('GET', 'api/vault/history/$id', token);
-    if (res.statusCode == 404) return null;
-    _requireOk(res);
-    return VaultMeta.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
-  }
-
   /// Restaure une version de l'historique comme coffre courant. Renvoie les
   /// métriques de la version courante après restauration, **ou `null` si
   /// l'id est inconnu** (404). Lève [SyncVaultLockedException] (423) si un

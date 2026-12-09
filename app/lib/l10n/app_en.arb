@@ -175,8 +175,6 @@
   "@gnupgImportError": { "placeholders": { "detail": {} } },
   "gnupgPrivateStored": "stored in the vault (encrypted)",
   "gnupgSameVaultWarning": "The private key and its passphrase are in the same vault: anyone who opens the vault gets both.",
-  "gnupgExportedAsc": "Exported to {path}",
-  "@gnupgExportedAsc": { "placeholders": { "path": {} } },
   "generate": "Generate",
   "chars": "{length} chars",
   "genLower": "lowercase",

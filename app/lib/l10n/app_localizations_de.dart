@@ -616,11 +616,6 @@ class AppLocalizationsDe extends AppLocalizations {
       'Privater Schlüssel und Passphrase liegen im gleichen Tresor: wer den Tresor öffnet, erhält beides.';
 
   @override
-  String gnupgExportedAsc(Object path) {
-    return 'Exportiert nach $path';
-  }
-
-  @override
   String get generate => 'Generieren';
 
   @override

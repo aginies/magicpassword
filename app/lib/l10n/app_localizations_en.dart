@@ -610,11 +610,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'The private key and its passphrase are in the same vault: anyone who opens the vault gets both.';
 
   @override
-  String gnupgExportedAsc(Object path) {
-    return 'Exported to $path';
-  }
-
-  @override
   String get generate => 'Generate';
 
   @override

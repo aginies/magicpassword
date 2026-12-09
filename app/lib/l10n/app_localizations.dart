@@ -1093,12 +1093,6 @@ abstract class AppLocalizations {
   /// **'La clé privée et sa passphrase sont dans le même coffre : quiconque ouvre le coffre obtient les deux.'**
   String get gnupgSameVaultWarning;
 
-  /// No description provided for @gnupgExportedAsc.
-  ///
-  /// In fr, this message translates to:
-  /// **'Exporté dans {path}'**
-  String gnupgExportedAsc(Object path);
-
   /// No description provided for @generate.
   ///
   /// In fr, this message translates to:

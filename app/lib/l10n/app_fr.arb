@@ -189,8 +189,6 @@
   "@gnupgImportError": { "placeholders": { "detail": {} } },
   "gnupgPrivateStored": "stockée dans le coffre (chiffrée)",
   "gnupgSameVaultWarning": "La clé privée et sa passphrase sont dans le même coffre : quiconque ouvre le coffre obtient les deux.",
-  "gnupgExportedAsc": "Exporté dans {path}",
-  "@gnupgExportedAsc": { "placeholders": { "path": {} } },
   "generate": "Générer",
   "chars": "{length} car.",
   "@chars": { "placeholders": { "length": { "type": "int" } } },

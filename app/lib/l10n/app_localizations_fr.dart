@@ -625,11 +625,6 @@ class AppLocalizationsFr extends AppLocalizations {
       'La clé privée et sa passphrase sont dans le même coffre : quiconque ouvre le coffre obtient les deux.';
 
   @override
-  String gnupgExportedAsc(Object path) {
-    return 'Exporté dans $path';
-  }
-
-  @override
   String get generate => 'Générer';
 
   @override
