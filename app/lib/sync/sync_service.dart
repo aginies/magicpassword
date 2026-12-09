@@ -9,6 +9,7 @@ import '../storage/vault_storage.dart';
 import 'group_client.dart';
 import 'sync_client.dart';
 import 'sync_credentials.dart';
+import 'sync_state.dart';
 
 /// Orchestration de la synchronisation (offline-first, « la plus récente
 /// gagne »).
@@ -199,6 +200,15 @@ class SyncService extends ChangeNotifier with WidgetsBindingObserver {
   /// : l'app garde la config (serveur + email) mais doit se reconnecter.
   bool get isAuthenticated => _token != null;
   bool get isBusy => _busy;
+
+  /// État de connexion au serveur, dérivé de [isConfigured],
+  /// [isAuthenticated] et [error] — source unique partagée par l'indicateur
+  /// de topbar et la pastille des réglages (voir [SyncState]).
+  SyncState get state => SyncState.of(
+    configured: isConfigured,
+    authenticated: isAuthenticated,
+    hasError: _error != null,
+  );
 
   /// Client des **groupes de partage** pour la session courante : même serveur,
   /// même jeton que la sync du coffre. `null` si l'app n'est pas connectée

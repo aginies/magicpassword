@@ -294,6 +294,17 @@ class AppLocalizationsFr extends AppLocalizations {
   String get exportNothing => 'Le coffre est vide : rien à exporter.';
 
   @override
+  String exportSkippedGnupg(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count entrées GnuPG ne seront pas exportées',
+      one: '1 entrée GnuPG ne sera pas exportée',
+    );
+    return '$_temp0 (les clés ne quittent jamais le coffre en clair).';
+  }
+
+  @override
   String get importData => 'Importer depuis un navigateur';
 
   @override
@@ -452,6 +463,9 @@ class AppLocalizationsFr extends AppLocalizations {
   String get typeApiKey => 'Clé API';
 
   @override
+  String get typeGnupg => 'Clé GnuPG';
+
+  @override
   String get typeOther => 'Autre';
 
   @override
@@ -567,6 +581,48 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get passkeyPrivateKeyStored => 'stockée dans le coffre (chiffrée)';
+
+  @override
+  String get gnupgSection => 'Clé GnuPG';
+
+  @override
+  String get gnupgPublicKey => 'Clé publique';
+
+  @override
+  String get gnupgPrivateKey => 'Clé privée';
+
+  @override
+  String get gnupgPublicKeyStored => 'bloc ASCII-armored (non secret)';
+
+  @override
+  String get gnupgPassphrase => 'Phrase secrète';
+
+  @override
+  String get gnupgFingerprint => 'Empreinte';
+
+  @override
+  String get gnupgImportFile => 'Importer depuis un fichier…';
+
+  @override
+  String get gnupgImportPublic => 'Clé publique importée';
+
+  @override
+  String get gnupgImportPrivate => 'Clé privée importée';
+
+  @override
+  String get gnupgImportBoth => 'Clé publique et clé privée importées';
+
+  @override
+  String gnupgImportError(Object detail) {
+    return 'Fichier non reconnu : $detail';
+  }
+
+  @override
+  String get gnupgPrivateStored => 'stockée dans le coffre (chiffrée)';
+
+  @override
+  String get gnupgSameVaultWarning =>
+      'La clé privée et sa passphrase sont dans le même coffre : quiconque ouvre le coffre obtient les deux.';
 
   @override
   String get generate => 'Générer';

@@ -295,6 +295,17 @@ class AppLocalizationsDe extends AppLocalizations {
   String get exportNothing => 'Der Tresor ist leer: nichts zu exportieren.';
 
   @override
+  String exportSkippedGnupg(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count GnuPG-Einträge werden nicht exportiert',
+      one: '1 GnuPG-Eintrag wird nicht exportiert',
+    );
+    return '$_temp0 (Schlüssel verlassen den Tresor niemals im Klartext).';
+  }
+
+  @override
   String get importData => 'Aus einem Browser importieren';
 
   @override
@@ -441,6 +452,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get typeApiKey => 'API-Schlüssel';
 
   @override
+  String get typeGnupg => 'GnuPG-Schlüssel';
+
+  @override
   String get typeOther => 'Sonstiges';
 
   @override
@@ -557,6 +571,49 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get passkeyPrivateKeyStored => 'im Tresor gespeichert (verschlüsselt)';
+
+  @override
+  String get gnupgSection => 'GnuPG-Schlüssel';
+
+  @override
+  String get gnupgPublicKey => 'Öffentlicher Schlüssel';
+
+  @override
+  String get gnupgPrivateKey => 'Privater Schlüssel';
+
+  @override
+  String get gnupgPublicKeyStored => 'ASCII-Panzerblock (nicht geheim)';
+
+  @override
+  String get gnupgPassphrase => 'Passphrase';
+
+  @override
+  String get gnupgFingerprint => 'Fingerabdruck';
+
+  @override
+  String get gnupgImportFile => 'Aus Datei importieren…';
+
+  @override
+  String get gnupgImportPublic => 'Öffentlicher Schlüssel importiert';
+
+  @override
+  String get gnupgImportPrivate => 'Privater Schlüssel importiert';
+
+  @override
+  String get gnupgImportBoth =>
+      'Öffentlicher und privater Schlüssel importiert';
+
+  @override
+  String gnupgImportError(Object detail) {
+    return 'Datei nicht erkannt: $detail';
+  }
+
+  @override
+  String get gnupgPrivateStored => 'im Tresor gespeichert (verschlüsselt)';
+
+  @override
+  String get gnupgSameVaultWarning =>
+      'Privater Schlüssel und Passphrase liegen im gleichen Tresor: wer den Tresor öffnet, erhält beides.';
 
   @override
   String get generate => 'Generieren';

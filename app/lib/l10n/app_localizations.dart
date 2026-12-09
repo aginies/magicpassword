@@ -595,6 +595,12 @@ abstract class AppLocalizations {
   /// **'Le coffre est vide : rien à exporter.'**
   String get exportNothing;
 
+  /// No description provided for @exportSkippedGnupg.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count, plural, =1{1 entrée GnuPG ne sera pas exportée} other{{count} entrées GnuPG ne seront pas exportées}} (les clés ne quittent jamais le coffre en clair).'**
+  String exportSkippedGnupg(int count);
+
   /// No description provided for @importData.
   ///
   /// In fr, this message translates to:
@@ -774,6 +780,12 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Clé API'**
   String get typeApiKey;
+
+  /// No description provided for @typeGnupg.
+  ///
+  /// In fr, this message translates to:
+  /// **'Clé GnuPG'**
+  String get typeGnupg;
 
   /// No description provided for @typeOther.
   ///
@@ -1002,6 +1014,84 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'stockée dans le coffre (chiffrée)'**
   String get passkeyPrivateKeyStored;
+
+  /// No description provided for @gnupgSection.
+  ///
+  /// In fr, this message translates to:
+  /// **'Clé GnuPG'**
+  String get gnupgSection;
+
+  /// No description provided for @gnupgPublicKey.
+  ///
+  /// In fr, this message translates to:
+  /// **'Clé publique'**
+  String get gnupgPublicKey;
+
+  /// No description provided for @gnupgPrivateKey.
+  ///
+  /// In fr, this message translates to:
+  /// **'Clé privée'**
+  String get gnupgPrivateKey;
+
+  /// No description provided for @gnupgPublicKeyStored.
+  ///
+  /// In fr, this message translates to:
+  /// **'bloc ASCII-armored (non secret)'**
+  String get gnupgPublicKeyStored;
+
+  /// No description provided for @gnupgPassphrase.
+  ///
+  /// In fr, this message translates to:
+  /// **'Phrase secrète'**
+  String get gnupgPassphrase;
+
+  /// No description provided for @gnupgFingerprint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Empreinte'**
+  String get gnupgFingerprint;
+
+  /// No description provided for @gnupgImportFile.
+  ///
+  /// In fr, this message translates to:
+  /// **'Importer depuis un fichier…'**
+  String get gnupgImportFile;
+
+  /// No description provided for @gnupgImportPublic.
+  ///
+  /// In fr, this message translates to:
+  /// **'Clé publique importée'**
+  String get gnupgImportPublic;
+
+  /// No description provided for @gnupgImportPrivate.
+  ///
+  /// In fr, this message translates to:
+  /// **'Clé privée importée'**
+  String get gnupgImportPrivate;
+
+  /// No description provided for @gnupgImportBoth.
+  ///
+  /// In fr, this message translates to:
+  /// **'Clé publique et clé privée importées'**
+  String get gnupgImportBoth;
+
+  /// No description provided for @gnupgImportError.
+  ///
+  /// In fr, this message translates to:
+  /// **'Fichier non reconnu : {detail}'**
+  String gnupgImportError(Object detail);
+
+  /// No description provided for @gnupgPrivateStored.
+  ///
+  /// In fr, this message translates to:
+  /// **'stockée dans le coffre (chiffrée)'**
+  String get gnupgPrivateStored;
+
+  /// No description provided for @gnupgSameVaultWarning.
+  ///
+  /// In fr, this message translates to:
+  /// **'La clé privée et sa passphrase sont dans le même coffre : quiconque ouvre le coffre obtient les deux.'**
+  String get gnupgSameVaultWarning;
 
   /// No description provided for @generate.
   ///

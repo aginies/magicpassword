@@ -32,6 +32,8 @@
 /// ## Outils
 ///
 /// - [PasswordGenerator] : générateur de mots de passe.
+/// - [GnuPGArmor] : détection / validation structurelle des blocs GnuPG
+///   ASCII-armored (clé publique / privée) stockés par [Entry].
 /// - [StrengthMeter] : mètre de robustesse (zxcvbn) → [StrengthResult],
 ///   [StrengthLevel], [StrengthFeedback].
 ///
@@ -61,6 +63,7 @@ export 'vault/breach.dart';
 export 'vault/envelope.dart';
 export 'vault/entry.dart';
 export 'vault/generator.dart';
+export 'vault/gnupg.dart';
 export 'vault/group.dart';
 export 'vault/group_key.dart';
 export 'vault/group_key_seal.dart';

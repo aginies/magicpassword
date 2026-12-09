@@ -246,4 +246,40 @@ void main() {
       'Company',
     });
   });
+
+  test('gnupg fields are KDBX4 fields with exact keys', () async {
+    // Same provenance rule as the card/identity fields above: the GnuPG keys
+    // are a MagicPassword convention, pinned here so a rename breaks the
+    // test deliberately. The passphrase and the private key are stored as
+    // protected values (encrypted at rest inside the vault), the fingerprint
+    // and the public key as plain strings — third-party readers see the same
+    // key names either way.
+    final vault = await VaultFile.create(password, config: config);
+    final entry = vault.rootGroup.createEntry();
+    entry.title = 'Clé GnuPG';
+    entry.gnupgFingerprint = 'E6BC8B77CBAF87';
+    entry.gnupgPublicKey = '-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nabc\n';
+    entry.gnupgPassphrase = 'phrase secrète';
+    entry.gnupgPrivateKey = '-----BEGIN PGP PRIVATE KEY BLOCK-----\n\ndef\n';
+
+    final inner = extractInnerKdbx4(await vault.save());
+    final file = await KdbxFormat().read(
+      inner,
+      Credentials(ProtectedValue.fromString(password)),
+    );
+    final raw = file.body.rootGroup.entries.single;
+    final fields = <String, String?>{
+      for (final e in raw.stringEntries) e.key.key: e.value?.getText(),
+    };
+
+    expect(fields['Title'], 'Clé GnuPG');
+    expect(fields['GnuPGFingerprint'], 'E6BC8B77CBAF87');
+    expect(fields['GnuPGPublicKey'], contains('PUBLIC KEY BLOCK'));
+    expect(fields['GnuGPPassphrase'], 'phrase secrète');
+    expect(fields['GnuPGPrivateKey'], contains('PRIVATE KEY BLOCK'));
+    expect(
+      fields.keys.toSet(),
+      {'Title', 'GnuPGFingerprint', 'GnuPGPublicKey', 'GnuGPPassphrase', 'GnuPGPrivateKey'},
+    );
+  });
 }

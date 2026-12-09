@@ -496,6 +496,58 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
             ),
           ],
 
+          // Clé GnuPG : empreinte + matériel armored. La clé publique n'est
+          // pas un secret (affichage en clair), la clé privée et la phrase
+          // secrète sont masquées par défaut ( widgets secret ).
+          if (e.hasGnupg) ...[
+            const SizedBox(height: 16),
+            SectionTitle(l10n.gnupgSection, top: 0),
+            if (e.gnupgFingerprint.isNotEmpty)
+              _InfoRow(
+                icon: Icons.fingerprint,
+                label: l10n.gnupgFingerprint,
+                value: e.gnupgFingerprint,
+                onCopy: () => copySecret(
+                  context,
+                  e.gnupgFingerprint,
+                  l10n.gnupgFingerprint,
+                ),
+              ),
+            if (e.gnupgPublicKey.isNotEmpty)
+              _InfoRow(
+                icon: Icons.public,
+                label: l10n.gnupgPublicKey,
+                value: l10n.gnupgPublicKeyStored,
+                onCopy: () => copySecret(
+                  context,
+                  e.gnupgPublicKey,
+                  l10n.gnupgPublicKey,
+                ),
+              ),
+            if (e.gnupgPrivateKey.isNotEmpty)
+              _SecretDisplay(
+                label: l10n.gnupgPrivateKey,
+                value: e.gnupgPrivateKey,
+                icon: Icons.lock,
+                onCopy: () => copySecret(
+                  context,
+                  e.gnupgPrivateKey,
+                  l10n.gnupgPrivateKey,
+                ),
+              ),
+            if (e.gnupgPassphrase.isNotEmpty)
+              _SecretDisplay(
+                label: l10n.gnupgPassphrase,
+                value: e.gnupgPassphrase,
+                icon: Icons.password,
+                onCopy: () => copySecret(
+                  context,
+                  e.gnupgPassphrase,
+                  l10n.gnupgPassphrase,
+                ),
+              ),
+          ],
+
           // Carte bancaire
           if (hasCard) ...[
             const SizedBox(height: 16),

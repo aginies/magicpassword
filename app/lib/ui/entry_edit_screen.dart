@@ -5,6 +5,8 @@ import 'package:provider/provider.dart';
 import '../l10n/app_localizations.dart';
 import '../lock/user_activity.dart';
 import '../state/vault_controller.dart';
+import 'gnupg_file.dart';
+import 'mono_font.dart';
 import 'widgets/entry_type_filter.dart';
 import 'widgets/section_title.dart';
 import 'widgets/strength_meter.dart';
@@ -48,6 +50,14 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
   // Champs personnalisés (liste de paires)
   final List<_CustomField> _custom = [];
 
+  // GnuPG : contrôleurs dédiés (l'import depuis fichier écrit dans les
+  // champs, `initialValue` ne suffirait pas).
+  final _gnupgPubCtrl = TextEditingController();
+  final _gnupgPrivCtrl = TextEditingController();
+  final _gnupgPassCtrl = TextEditingController();
+  final _gnupgUserCtrl = TextEditingController();
+  bool _showGnupgPass = false;
+
   bool get _isEditing => widget.entry != null;
 
   @override
@@ -56,6 +66,10 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
     if (_isEditing) {
       _draft = EntryDraft.fromEntry(widget.entry!);
       _passwordCtrl.text = _draft[EntryField.password];
+      _gnupgPubCtrl.text = _draft[EntryField.gnupgPublicKey];
+      _gnupgPrivCtrl.text = _draft[EntryField.gnupgPrivateKey];
+      _gnupgPassCtrl.text = _draft[EntryField.gnupgPassphrase];
+      _gnupgUserCtrl.text = _draft[EntryField.username];
       // Type persisté prioritaire, sinon détection par champs (voir
       // `Entry.resolvedType` dans le cœur : même règle que le filtre de la liste).
       _type = widget.entry!.resolvedType;
@@ -67,6 +81,10 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
       // brouillon s'il en impose un, sinon « web ».
       _draft = widget.draft ?? EntryDraft();
       _passwordCtrl.text = _draft[EntryField.password];
+      _gnupgPubCtrl.text = _draft[EntryField.gnupgPublicKey];
+      _gnupgPrivCtrl.text = _draft[EntryField.gnupgPrivateKey];
+      _gnupgPassCtrl.text = _draft[EntryField.gnupgPassphrase];
+      _gnupgUserCtrl.text = _draft[EntryField.username];
       _type =
           EntryType.tryParse(_draft[EntryField.entryType]) ?? EntryType.web;
     }
@@ -75,7 +93,85 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
   @override
   void dispose() {
     _passwordCtrl.dispose();
+    _gnupgPubCtrl.dispose();
+    _gnupgPrivCtrl.dispose();
+    _gnupgPassCtrl.dispose();
+    _gnupgUserCtrl.dispose();
     super.dispose();
+  }
+
+  /// Importe une clé GnuPG depuis un fichier (armure ASCII : `gpg --export`,
+  /// `gpg --export-secret-keys`, trousseau exporté…). Le contenu est snifé —
+  /// l'extension ne préjuge de rien : bloc public → champ clé publique, bloc
+  /// secret → champ clé privée, les deux dans un même fichier (export de
+  /// trousseau) → les deux champs.
+  ///
+  /// N'écrase jamais un champ déjà rempli par l'utilisateur (l'import ne
+  /// fait que préremplir). MVP : une clé de chaque type par fichier ; la
+  /// sélection dans un trousseau multi-clés est prévue en phase 4 du plan
+  /// `plan/2026-12-09_gnupg.md`.
+  Future<void> _importGnupgFile() async {
+    final l10n = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final file = await pickGnupgFile();
+    if (file == null) return;
+    final List<GnuPGBlock> blocks;
+    try {
+      blocks = GnuPGArmor.parse(file.content);
+    } on FormatException catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.gnupgImportError(e.message))),
+      );
+      return;
+    }
+    GnuPGBlock? pub;
+    GnuPGBlock? priv;
+    for (final b in blocks) {
+      if (b.kind == GnuPGBlockKind.publicKey && pub == null) pub = b;
+      if (b.kind == GnuPGBlockKind.privateKey && priv == null) priv = b;
+    }
+    if (pub == null && priv == null) {
+      messenger.showSnackBar(
+        SnackBar(content: Text(l10n.gnupgImportError('gnuPGArmorNoBlock'))),
+      );
+      return;
+    }
+    setState(() {
+      // Ne préremplit que les champs vides : jamais d'écrasement.
+      if (pub != null && _gnupgPubCtrl.text.trim().isEmpty) {
+        _gnupgPubCtrl.text = pub.armor;
+        _draft[EntryField.gnupgPublicKey] = pub.armor;
+      }
+      if (priv != null && _gnupgPrivCtrl.text.trim().isEmpty) {
+        _gnupgPrivCtrl.text = priv.armor;
+        _draft[EntryField.gnupgPrivateKey] = priv.armor;
+      }
+      // UID de la clé dans l'en-tête `Comment` (si présent) : préremplit
+      // titre et utilisateur, sans écraser ce que l'utilisateur a saisi.
+      final uid = (pub ?? priv)!.comment;
+      if (uid != null && uid.trim().isNotEmpty) {
+        if (_draft[EntryField.title].trim().isEmpty) {
+          _draft[EntryField.title] = uid;
+        }
+        if (_draft[EntryField.username].trim().isEmpty) {
+          _draft[EntryField.username] = uid;
+          _gnupgUserCtrl.text = uid;
+        }
+      }
+      // Le type doit rester « gnupg » : l'import a une raison d'être ici.
+      _type = EntryType.gnupg;
+    });
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          pub != null && priv != null
+              ? l10n.gnupgImportBoth
+              : pub != null
+              ? l10n.gnupgImportPublic
+              : l10n.gnupgImportPrivate,
+        ),
+      ),
+    );
   }
 
   void _generatePassword() {
@@ -188,8 +284,12 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
             const SizedBox(height: 12),
 
             // Champs de connexion (URL, utilisateur, mot de passe) :
-            // tous les types sauf carte et identité (pas de mdp pour ceux-là).
-            if (_type != EntryType.card && _type != EntryType.identity) ...[
+            // tous les types sauf carte, identité (pas de mdp pour ceux-là)
+            // et clé GnuPG (pas d'URL ni de mot de passe : le secret, c'est
+            // la clé privée).
+            if (_type != EntryType.card &&
+                _type != EntryType.identity &&
+                _type != EntryType.gnupg) ...[
               // Pour une clé API, le secret principal est la clé : elle passe
               // avant l'URL et le mot de passe (souvent absent pour un jeton).
               if (_type == EntryType.apiKey) ...[
@@ -259,6 +359,115 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
             ],
             const SizedBox(height: 16),
 
+            // Clé GnuPG : import depuis fichier (armure ASCII) ou collage
+            // manuel. Clé publique + clé privée + phrase secrète (masquée,
+            // bascule afficher/masquer), en chasse fixe pour l'armure.
+            if (_type == EntryType.gnupg) ...[
+              SectionTitle(l10n.gnupgSection),
+              OutlinedButton.icon(
+                onPressed: _busy ? null : _importGnupgFile,
+                icon: const Icon(Icons.file_open_outlined),
+                label: Text(l10n.gnupgImportFile),
+              ),
+              const SizedBox(height: 12),
+              // Nom de la clé (UID) : l'import le préremplit depuis l'en-tête
+              // `Comment` de l'armure ; reste éditable à la main.
+              TextFormField(
+                controller: _gnupgUserCtrl,
+                decoration: InputDecoration(
+                  labelText: l10n.usernameField,
+                  prefixIcon: const Icon(Icons.person),
+                ),
+                onChanged: (v) {
+                  UserActivity.ping();
+                  _draft[EntryField.username] = v;
+                },
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _gnupgPubCtrl,
+                minLines: 3,
+                maxLines: 8,
+                style: MonoFont.style(fontSize: 12),
+                decoration: InputDecoration(
+                  labelText: l10n.gnupgPublicKey,
+                  prefixIcon: const Icon(Icons.public),
+                  helperText:
+                      '-----BEGIN PGP PUBLIC KEY BLOCK-----\n'
+                      '… gpg --export > cle.pub.asc',
+                ),
+                onChanged: (v) {
+                  UserActivity.ping();
+                  _draft[EntryField.gnupgPublicKey] = v;
+                },
+              ),
+              const SizedBox(height: 12),
+              // Clé privée : en clair dans le formulaire (chasse fixe pour
+              // l'armure), masquée par défaut à l'écran de détail. Flutter
+              // interdit `obscureText` + multiligne — d'où le pas de bascule
+              // ici ; la phrase secrète, elle, reste masquée.
+              TextFormField(
+                controller: _gnupgPrivCtrl,
+                minLines: 3,
+                maxLines: 8,
+                style: MonoFont.style(fontSize: 12),
+                decoration: InputDecoration(
+                  labelText: l10n.gnupgPrivateKey,
+                  prefixIcon: const Icon(Icons.lock),
+                  helperText: l10n.gnupgPrivateStored,
+                ),
+                onChanged: (v) {
+                  UserActivity.ping();
+                  _draft[EntryField.gnupgPrivateKey] = v;
+                },
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: _gnupgPassCtrl,
+                obscureText: !_showGnupgPass,
+                decoration: InputDecoration(
+                  labelText: l10n.gnupgPassphrase,
+                  prefixIcon: const Icon(Icons.password),
+                  suffixIcon: IconButton(
+                    icon: Icon(
+                      _showGnupgPass
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                    ),
+                    onPressed: () =>
+                        setState(() => _showGnupgPass = !_showGnupgPass),
+                  ),
+                ),
+                onChanged: (v) {
+                  UserActivity.ping();
+                  _draft[EntryField.gnupgPassphrase] = v;
+                },
+              ),
+              const SizedBox(height: 8),
+              // Avertissement exigé par le plan : la clé privée et sa
+              // passphrase voyagent dans le même coffre chiffré.
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.warning_amber_outlined,
+                    size: 16,
+                    color: scheme.error,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      l10n.gnupgSameVaultWarning,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+            ],
+
             // Carte bancaire
             if (_type == EntryType.card) ...[
               SectionTitle(l10n.cardSection),
@@ -292,32 +501,41 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
               ]),
             ],
 
-            // 2FA / TOTP
-            const SizedBox(height: 16),
-            SectionTitle(l10n.totpSection),
-            TextFormField(
-              initialValue: _draft[EntryField.otpAuth],
-              decoration: InputDecoration(
-                labelText: l10n.totpUriField,
-                hintText: 'otpauth://totp/…',
-                prefixIcon: const Icon(Icons.qr_code_2),
-                helperText: l10n.totpUriHint,
+            // 2FA / TOTP : jamais pour une clé GnuPG (le secret, c'est la clé
+            // privée), un compte base de données (utilisateur/mot de passe,
+            // pas de second facteur TOTP), une identité (document d'état civil,
+            // pas de compte à protéger) ni une clé API (le secret est le jeton
+            // lui-même, pas de compte à second facteur).
+            if (_type != EntryType.gnupg &&
+                _type != EntryType.database &&
+                _type != EntryType.identity &&
+                _type != EntryType.apiKey) ...[
+              const SizedBox(height: 16),
+              SectionTitle(l10n.totpSection),
+              TextFormField(
+                initialValue: _draft[EntryField.otpAuth],
+                decoration: InputDecoration(
+                  labelText: l10n.totpUriField,
+                  hintText: 'otpauth://totp/…',
+                  prefixIcon: const Icon(Icons.qr_code_2),
+                  helperText: l10n.totpUriHint,
+                ),
+                validator: (v) {
+                  final s = (v ?? '').trim();
+                  if (s.isEmpty) return null;
+                  try {
+                    OtpAuth.parse(s);
+                    return null;
+                  } on FormatException {
+                    return l10n.totpUriInvalid;
+                  }
+                },
+                onChanged: (v) {
+                  UserActivity.ping();
+                  _draft[EntryField.otpAuth] = v;
+                },
               ),
-              validator: (v) {
-                final s = (v ?? '').trim();
-                if (s.isEmpty) return null;
-                try {
-                  OtpAuth.parse(s);
-                  return null;
-                } on FormatException {
-                  return l10n.totpUriInvalid;
-                }
-              },
-              onChanged: (v) {
-                UserActivity.ping();
-                _draft[EntryField.otpAuth] = v;
-              },
-            ),
+            ],
 
             // Champs personnalisés
             const SizedBox(height: 16),

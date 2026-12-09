@@ -23,6 +23,14 @@ enum EntryType {
   /// « champ personnalisé », elle a sa propre catégorie, son icône et son
   /// formulaire (voir `Entry.apiKey`).
   apiKey,
+
+  /// Clé GnuPG : clé publique, clé privée et phrase secrète (voir
+  /// `Entry.gnupgPublicKey`…). Matériel stocké et synchronisé ; l'app ne
+  /// l'utilise pas (signer/vérifier/chiffrer : c'est gpg qui le fait).
+  ///
+  /// Jamais exporté en CSV (décision 2026-12-09, voir le plan
+  /// `plan/2026-12-09_gnupg.md`) : la sortie supported est le fichier .asc.
+  gnupg,
   other;
 
   /// Mappe une valeur stockée vers l'enum.
@@ -252,6 +260,40 @@ class Entry {
   set nationalIdNumber(String value) =>
       _setString(_nationalIdNumberKey, value);
 
+  // --- GnuPG ---
+
+  /// Empreinte de la clé (hexadécimal), en clair : sert à l'affichage et à la
+  /// recherche, ce n'est pas un secret.
+  String get gnupgFingerprint => _string(_gnupgFingerprintKey) ?? '';
+  set gnupgFingerprint(String value) =>
+      _setString(_gnupgFingerprintKey, value);
+
+  /// Clé publique au format ASCII-armored (`-----BEGIN PGP PUBLIC KEY
+  /// BLOCK-----`), en clair : une clé publique n'est pas un secret.
+  String get gnupgPublicKey => _string(_gnupgPublicKeyKey) ?? '';
+  set gnupgPublicKey(String value) => _setString(_gnupgPublicKeyKey, value);
+
+  /// Phrase secrète de la clé privée, stockée protégée comme un mot de passe.
+  String get gnupgPassphrase => _string(_gnupgPassphraseKey) ?? '';
+  set gnupgPassphrase(String value) =>
+      _setString(_gnupgPassphraseKey, value, protect: true);
+
+  /// Clé privée au format ASCII-armored
+  /// (`-----BEGIN PGP PRIVATE KEY BLOCK-----`), stockée protégée. Volontairement
+  /// **exclue** de [searchText] (comme [passkeyPrivateKeyPem]) : son contenu ne
+  /// doit jamais nourrir l'index de recherche.
+  String get gnupgPrivateKey => _string(_gnupgPrivateKeyKey) ?? '';
+  set gnupgPrivateKey(String value) =>
+      _setString(_gnupgPrivateKeyKey, value, protect: true);
+
+  /// `true` si l'entrée porte du matériel GnuPG (au moins un champ rempli).
+  /// Sert notamment à exclure ces entrées de l'export CSV en clair.
+  bool get hasGnupg =>
+      gnupgFingerprint.isNotEmpty ||
+      gnupgPublicKey.isNotEmpty ||
+      gnupgPassphrase.isNotEmpty ||
+      gnupgPrivateKey.isNotEmpty;
+
   // -----------------------------------------------------------------
   // Passkey (attributs KPEX_PASSKEY_*, convention KeePassXC)
   // -----------------------------------------------------------------
@@ -350,6 +392,9 @@ class Entry {
         passkeyUsername,
         passkeyCredentialId,
         passkeyUserHandle,
+        // Empreinte GnuPG seulement : jamais la clé privée ni la phrase
+        // secrète (voir les getters gnupg).
+        gnupgFingerprint,
         ...customFields.values,
       ].join('\n').toLowerCase();
 
@@ -458,6 +503,10 @@ enum EntryField {
   country,
   passportNumber,
   nationalIdNumber,
+  gnupgFingerprint,
+  gnupgPublicKey,
+  gnupgPassphrase,
+  gnupgPrivateKey,
   passkeyRelyingParty,
   passkeyUsername,
   passkeyCredentialId,
@@ -497,6 +546,10 @@ enum EntryField {
     EntryField.country => _countryKey,
     EntryField.passportNumber => _passportNumberKey,
     EntryField.nationalIdNumber => _nationalIdNumberKey,
+    EntryField.gnupgFingerprint => _gnupgFingerprintKey,
+    EntryField.gnupgPublicKey => _gnupgPublicKeyKey,
+    EntryField.gnupgPassphrase => _gnupgPassphraseKey,
+    EntryField.gnupgPrivateKey => _gnupgPrivateKeyKey,
     EntryField.passkeyRelyingParty => _passkeyRelyingPartyKey,
     EntryField.passkeyUsername => _passkeyUsernameKey,
     EntryField.passkeyCredentialId => _passkeyCredentialIdKey,
@@ -512,6 +565,8 @@ enum EntryField {
     // La graine TOTP produit les codes du second facteur : c'est un secret,
     // au même titre que le mot de passe (KeePassXC protège aussi son `otp`).
     EntryField.otpAuth ||
+    EntryField.gnupgPassphrase ||
+    EntryField.gnupgPrivateKey ||
     EntryField.passkeyCredentialId ||
     EntryField.passkeyUserHandle ||
     EntryField.passkeyPrivateKeyPem => true,
@@ -607,6 +662,14 @@ final KdbxKey _zipCodeKey = KdbxKey('ZipCode');
 final KdbxKey _countryKey = KdbxKey('Country');
 final KdbxKey _passportNumberKey = KdbxKey('PassportNumber');
 final KdbxKey _nationalIdNumberKey = KdbxKey('NationalIdNumber');
+
+// Bloc GnuPG : convention MagicPassword (comme carte/identité), pas de
+// template de référence tiers. La clé privée et la phrase secrète sont
+// protégées (ProtectedValue) ; la clé publique et l'empreinte sont en clair.
+final KdbxKey _gnupgFingerprintKey = KdbxKey('GnuPGFingerprint');
+final KdbxKey _gnupgPublicKeyKey = KdbxKey('GnuPGPublicKey');
+final KdbxKey _gnupgPassphraseKey = KdbxKey('GnuGPPassphrase');
+final KdbxKey _gnupgPrivateKeyKey = KdbxKey('GnuPGPrivateKey');
 
 final KdbxKey _favoriteKey = KdbxKey('Favorite');
 
