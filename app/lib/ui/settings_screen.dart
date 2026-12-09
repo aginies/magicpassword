@@ -14,6 +14,7 @@ import '../state/vault_controller.dart';
 import '../sync/sync_client.dart' show SyncException, isAllowedServerUrl;
 import '../sync/sync_format.dart';
 import '../sync/sync_service.dart';
+import '../sync/sync_state.dart';
 import 'csv_export.dart';
 import 'devices_screen.dart';
 import 'groups_screen.dart';
@@ -90,6 +91,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
     // Dernière synchronisation (date + heure), si connue.
     final lastSync = formatSyncTime(sync.lastSyncAt, localeTag);
+    // « Connecté » au sens des réglages = session active (avec ou sans
+    // erreur de sync passagère) — exactement l'ancien test `isAuthenticated`,
+    // exprimé via la machine d'états partagée (voir `SyncState`).
+    final hasSession =
+        sync.state == SyncState.connected ||
+        sync.state == SyncState.serverError;
     return [
       ListTile(
         leading: const Icon(Icons.cloud_outlined),
@@ -98,10 +105,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
         // Statut de connexion en fin de ligne (connecté / session expirée) :
         // le titre est l'adresse du serveur, pas le statut. La case
         // « Se reconnecter » (ci-dessous) prend le relais si la session a
-        // expiré.
+        // expiré. État dérivé de la machine partagée (voir `SyncState`,
+        // également utilisée par l'indicateur de topbar) : ici le rendu
+        // reste binaire — session active (même avec une erreur de sync
+        // passagère) = vert, session expirée = orange.
         trailing: Icon(
-          sync.isAuthenticated ? Icons.cloud_done : Icons.cloud_off,
-          color: sync.isAuthenticated ? Colors.green : Colors.orange,
+          hasSession ? Icons.cloud_done : Icons.cloud_off,
+          color: hasSession ? Colors.green : Colors.orange,
           size: 22,
         ),
       ),

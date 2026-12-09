@@ -5,6 +5,7 @@ import '../../l10n/app_localizations.dart';
 import '../../platform/biometric_backend.dart';
 import '../../sync/sync_format.dart';
 import '../../sync/sync_service.dart';
+import '../../sync/sync_state.dart';
 import 'sync_reconnect_dialog.dart';
 
 /// Bouton « synchroniser maintenant » de la topbar.
@@ -98,49 +99,37 @@ class SyncStatusIndicator extends StatelessWidget {
     // reconnecter, et une session active n'a pas à ouvrir de dialogue.
     final reconnectable = sync.isConfigured && !sync.isAuthenticated;
 
-    final Color color;
-    final IconData icon;
     final String label;
     final String tooltip;
+    // État et couleurs partagés avec les réglages (voir `SyncState`).
+    final state = sync.state;
+    final color = state.color(scheme);
+    final icon = state.icon;
     // Heure du dernier sync effectif (vide si jamais synchronisé) : affichée
     // aussi hors ligne — utile de savoir depuis quand le coffre est à jour.
     final lastCompact = formatSyncTimeCompact(sync.lastSyncAt, localeTag);
-    if (sync.isConfigured && sync.isAuthenticated && sync.error == null) {
-      // Connecté (session active, sans erreur) : seule la date+heure du
-      // dernier sync effectif est affichée (vide si aucun sync encore).
-      color = Colors.green;
-      icon = Icons.cloud_done;
-      label = lastCompact;
-      final last = formatSyncTime(sync.lastSyncAt, localeTag);
-      tooltip = last.isEmpty
-          ? (sync.serverUrl ?? l10n.syncConnected)
-          : '${sync.serverUrl ?? l10n.syncConnected}\n'
-              '${l10n.syncLastSync} : $last';
-    } else if (sync.isConfigured && !sync.isAuthenticated) {
-      // Configurée mais session expirée : à reconnecter (mot de passe).
-      color = Colors.orange;
-      icon = Icons.cloud_off;
-      label = lastCompact.isEmpty ? l10n.syncOffline : lastCompact;
-      tooltip = l10n.syncSessionExpired;
-    } else if (sync.isConfigured) {
-      // Configurée mais injoignable (erreur de connexion).
-      color = scheme.error;
-      icon = Icons.cloud_off;
-      label = lastCompact.isEmpty ? l10n.syncOffline : lastCompact;
-      tooltip = sync.error ?? l10n.syncOffline;
-    } else if (sync.error != null) {
-      // Non configurée mais une tentative a échoué (serveur injoignable,
-      // erreur réseau) : nuage barré **rouge**, pas gris.
-      color = scheme.error;
-      icon = Icons.cloud_off;
-      label = lastCompact.isEmpty ? l10n.syncOffline : lastCompact;
-      tooltip = sync.error ?? l10n.syncOffline;
-    } else {
-      // Sync non configurée.
-      color = scheme.onSurfaceVariant;
-      icon = Icons.cloud_off;
-      label = lastCompact.isEmpty ? l10n.syncOffline : lastCompact;
-      tooltip = l10n.syncStatusOff;
+    switch (state) {
+      case SyncState.connected:
+        // Connecté (session active, sans erreur) : seule la date+heure du
+        // dernier sync effectif est affichée (vide si aucun sync encore).
+        label = lastCompact;
+        final last = formatSyncTime(sync.lastSyncAt, localeTag);
+        tooltip = last.isEmpty
+            ? (sync.serverUrl ?? l10n.syncConnected)
+            : '${sync.serverUrl ?? l10n.syncConnected}\n'
+                '${l10n.syncLastSync} : $last';
+      case SyncState.sessionExpired:
+        // Configurée mais session expirée : à reconnecter (mot de passe).
+        label = lastCompact.isEmpty ? l10n.syncOffline : lastCompact;
+        tooltip = l10n.syncSessionExpired;
+      case SyncState.serverError:
+        // Erreur de connexion (configurée ou pas) : nuage barré rouge.
+        label = lastCompact.isEmpty ? l10n.syncOffline : lastCompact;
+        tooltip = sync.error ?? l10n.syncOffline;
+      case SyncState.unconfigured:
+        // Sync non configurée.
+        label = lastCompact.isEmpty ? l10n.syncOffline : lastCompact;
+        tooltip = l10n.syncStatusOff;
     }
 
     return Tooltip(
