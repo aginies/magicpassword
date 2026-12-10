@@ -12,6 +12,7 @@ import '../sync/group_client.dart';
 import 'group_detail_screen.dart';
 import 'failure_text.dart';
 import 'widgets/confirm_dialog.dart';
+import 'widgets/failure_panel.dart';
 import 'widgets/group_code_dialog.dart';
 import 'widgets/qr_scanner_screen.dart';
 import 'widgets/text_input_dialog.dart';
@@ -219,28 +220,11 @@ class _GroupsScreenState extends State<GroupsScreen> {
       return const Center(child: CircularProgressIndicator());
     }
     if (error != null && groups.groups.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.cloud_off_outlined,
-                size: 48,
-                color: Theme.of(context).colorScheme.outline,
-              ),
-              const SizedBox(height: 12),
-              Text(failureText(l10n, error), textAlign: TextAlign.center),
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.refresh),
-                label: Text(l10n.retry),
-                onPressed: _refresh,
-              ),
-            ],
-          ),
-        ),
+      return FailurePanel(
+        icon: Icons.cloud_off_outlined,
+        message: failureText(l10n, error),
+        retryLabel: l10n.retry,
+        onRetry: _refresh,
       );
     }
     if (groups.groups.isEmpty) {
