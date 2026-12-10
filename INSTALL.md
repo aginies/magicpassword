@@ -229,21 +229,56 @@ In the app (*Settings → sync account*), enter the server URL
 ### Where is the vault file?
 
 The vault is a single file, **`magicpassword.mpvault`**, in the app's data
-directory — not in `~/Documents`:
+directory:
 
 | Platform | Location |
 |---|---|
 | Linux | `~/.local/share/magicpassword/magicpassword.mpvault` (`$XDG_DATA_HOME`) |
 | Android | `/storage/emulated/0/Android/data/com.magicpassword.magicpassword/files/magicpassword.mpvault` |
+| Windows | `%USERPROFILE%\Documents\magicpassword.mpvault` |
+| macOS | `~/Documents/magicpassword.mpvault` |
 
 A vault left in `~/Documents` by 0.9.5 or earlier is moved there automatically
 on the next start (the old file is gone afterwards, the new one appears — an
 existing file at the new location is never overwritten).
 
-Back it up by copying that file; restore by putting it back. The browser
-extension opens the same file (section 3).
+> **Windows and macOS still use `Documents`.** That is the app's historical
+> behaviour there (`path_provider` → the *Documents* folder), kept for
+> compatibility. Linux no longer does: `Documents` is a *user* folder — synced
+> to a cloud, backed up, shared — where an encrypted blob has no business.
+> Point `MAGICPASSWORD_VAULT` at a location you control if that bothers you;
+> both the app and the CLI honour it.
 
-## 3. Browser extension
+Back it up by copying that file; restore by putting it back. The browser
+extension opens the same file (section 4).
+
+## 3. CLI (`mpvault`)
+
+A pure-Dart command line over the same vault: list entries, print a password or
+the current TOTP code.
+
+| Platform | Download | Build it yourself |
+|---|---|---|
+| Linux | `magicpassword-mpvault-<tag>-linux-x64.tar.gz` | `dart compile exe bin/mpvault.dart -o mpvault` in `cli/` |
+| Windows | `magicpassword-mpvault-<tag>-windows-x64.zip` | the same, on a Windows machine (CI job `cli-windows`) |
+
+Both are standalone: no Dart SDK, no Flutter, no runtime to install.
+
+```sh
+./mpvault list              # numbered list
+./mpvault get GitHub        # password on stdout, masked prompt on stderr
+```
+
+The master password is read from **stdin**, never as an argument (an argument
+would land in the shell history). Exit codes are script-friendly: `0` success,
+`1` vault error (wrong password, corrupt file), `2` usage error (no such entry,
+no vault found).
+
+It looks for the vault in `--vault`, then `MAGICPASSWORD_VAULT`, then the same
+locations as the table above — see [`cli/README.md`](cli/README.md) for the
+full behaviour and the shell-completion scripts.
+
+## 4. Browser extension
 
 ```sh
 cd extension
