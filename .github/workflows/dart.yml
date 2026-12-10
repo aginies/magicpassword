@@ -8,6 +8,10 @@ name: Dart CI
 # - `server` (le serveur de sync REST + SQLite : analyze + test),
 # - `server-windows` (le même serveur compilé sur Windows : analyze + test +
 #   binaire autonome, packagé sur tag),
+# - `cli` (l'interface en ligne de commande `mpvault`, Dart pur : analyze +
+#   test + binaire autonome Linux, packagé sur tag),
+# - `cli-windows` (la même CLI compilée sur Windows : analyze + test + .exe,
+#   packagé sur tag),
 # - `extension` (l'extension navigateur TypeScript : typecheck + exports + test
 #   + build + packager Chrome/Firefox + lint).
 #
@@ -537,6 +541,192 @@ jobs:
           if-no-files-found: error
           path: ${{ runner.temp }}/magicpassword-sync-*-windows-x64.zip
 
+  # Interface en ligne de commande `mpvault` : Dart pur (zéro Flutter), donc un
+  # simple `dart compile exe`. Elle n'était construite *ni testée* par la CI :
+  # ses tests n'avaient jamais tourné nulle part, et une régression dans le
+  # CLI — ou dans `core/lib/vault/vault_path.dart`, qu'elle partage avec l'app —
+  # passait inaperçue.
+  cli:
+    name: cli — analyze + test + build (linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+
+      # `cli` dépend de `core` (chemin) qui dépend de `core/kdbx` (chemin).
+      - name: Resolve dependencies (core/kdbx)
+        working-directory: core/kdbx
+        run: dart pub get
+
+      - name: Resolve dependencies (core)
+        working-directory: core
+        run: dart pub get
+
+      - name: Resolve dependencies (cli)
+        working-directory: cli
+        run: dart pub get
+
+      # `cli/lib`, `cli/bin` et `cli/test` doivent rester à zéro diagnostic.
+      - name: Analyze cli
+        working-directory: cli
+        run: dart analyze
+
+      # Les tests appellent `runCli()` en processus (pas de sous-processus) :
+      # ils sont indépendants de la plateforme et doivent passer ici comme sur
+      # Windows (voir `cli-windows`).
+      - name: Test cli
+        working-directory: cli
+        run: dart test
+
+      # ── Artefacts de publication (tag uniquement) ────────────────────────
+      # Binaire autonome : l'utilisateur n'a pas besoin du SDK Dart.
+      - name: Build cli exe (tag)
+        if: startsWith(github.ref, 'refs/tags/')
+        working-directory: cli
+        run: dart compile exe bin/mpvault.dart -o "${RUNNER_TEMP}/mpvault"
+
+      # Smoke test : le binaire compilé démarre et rend son usage. `about` et
+      # `--help` ne touchent pas au coffre (pas de mot de passe, pas de HOME)
+      # — on prouve que l'exécutable lui-même fonctionne, pas l'environnement.
+      - name: Smoke test cli (tag)
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          set -eu
+          "${RUNNER_TEMP}/mpvault" --help > /dev/null
+          "${RUNNER_TEMP}/mpvault" about | head -1
+          # Un coffre absent doit sortir en 2 (erreur d'usage), jamais en 0 :
+          # un script qui teste le code de sortie ne doit pas être trompé.
+          set +e
+          env -u XDG_DATA_HOME HOME="${RUNNER_TEMP}/empty-home" \
+            "${RUNNER_TEMP}/mpvault" list < /dev/null > /dev/null 2>&1
+          code=$?
+          set -e
+          if [ "$code" -ne 2 ]; then
+            echo "::error::mpvault a rendu $code au lieu de 2 sur un coffre absent."
+            exit 1
+          fi
+
+      - name: Package cli (tag)
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          set -eu
+          dir="${RUNNER_TEMP}/magicpassword-cli-${GITHUB_REF_NAME}"
+          mkdir -p "$dir"
+          cp "${RUNNER_TEMP}/mpvault" "$dir/mpvault"
+          cp cli/README.md "$dir/README.md"
+          chmod 755 "$dir/mpvault"
+          tar -C "${RUNNER_TEMP}" -czf \
+            "${RUNNER_TEMP}/magicpassword-mpvault-${GITHUB_REF_NAME}-linux-x64.tar.gz" \
+            "$(basename "$dir")"
+
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          name: cli-release
+          if-no-files-found: error
+          path: ${{ runner.temp }}/magicpassword-mpvault-*-linux-x64.tar.gz
+
+  # Même CLI, compilée avec la chaîne native Windows : `dart compile exe` n'y
+  # croise pas les libc de Linux, donc l'exécutable Windows doit être produit sur
+  # un runner Windows. Les tests y tournent aussi — la résolution du coffre y
+  # diffère (`%USERPROFILE%\Documents` plutôt que XDG), et une régression propre
+  # à Windows passerait sinon inaperçue.
+  cli-windows:
+    name: cli (Windows) — analyze + test + build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dart-lang/setup-dart@v1
+        with:
+          sdk: stable
+
+      - name: Resolve dependencies (core/kdbx)
+        working-directory: core/kdbx
+        run: dart pub get
+
+      - name: Resolve dependencies (core)
+        working-directory: core
+        run: dart pub get
+
+      - name: Resolve dependencies (cli)
+        working-directory: cli
+        run: dart pub get
+
+      - name: Analyze cli
+        working-directory: cli
+        run: dart analyze
+
+      - name: Test cli
+        working-directory: cli
+        run: dart test
+
+      # ── Artefacts de publication (tag uniquement) ────────────────────────
+      # zip (pas de tar.gz : la cible Windows dé zippe nativement), comme le
+      # serveur Windows.
+      - name: Build cli exe (tag)
+        if: startsWith(github.ref, 'refs/tags/')
+        working-directory: cli
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dart compile exe bin/mpvault.dart -o "${env:RUNNER_TEMP}\mpvault.exe"
+          # Smoke test : le binaire compilé démarre et rend son usage.
+          & "${env:RUNNER_TEMP}\mpvault.exe" --help | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "mpvault.exe --help → $LASTEXITCODE" }
+          # `about` d'abord dans une variable : le tuber directement dans
+          # Select-Object -First 1 referme le pipe et peut tuer le processus
+          # natif par SIGPIPE avant qu'il n'ait fini.
+          $about = & "${env:RUNNER_TEMP}\mpvault.exe" about
+          if ($LASTEXITCODE -ne 0) { throw "mpvault.exe about → $LASTEXITCODE" }
+          $about | Select-Object -First 1
+
+      - name: Package cli windows (tag)
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP "magicpassword-cli-$env:GITHUB_REF_NAME"
+          New-Item -ItemType Directory -Path $dir | Out-Null
+          Copy-Item "${env:RUNNER_TEMP}\mpvault.exe" $dir
+          Copy-Item cli\README.md $dir
+          @'
+          MagicPassword — interface en ligne de commande (Windows)
+
+          Lancer :      mpvault.exe --help
+          Coffre :      mpvault.exe list
+
+          Emplacement du coffre (dans l'ordre) :
+            1. --vault <chemin>
+            2. variable d'environnement MAGICPASSWORD_VAULT
+            3. %USERPROFILE%\Documents\magicpassword.mpvault  (là où l'app le
+               dépose aujourd'hui), puis le Documents redirigé par OneDrive,
+               puis %LOCALAPPDATA%\magicpassword\
+
+          Le mot de passe est lu sur l'entrée standard (jamais en argument de
+          ligne de commande : il finirait dans l'historique du shell).
+
+          Voir cli/README.md à la racine du dépôt pour la documentation.
+
+          En cas d'erreur de DLL, installer le redistribuable Visual C++ :
+          https://aka.ms/vs/17/release/vc_redist.x64.exe
+          '@ | Set-Content -Path (Join-Path $dir "README-windows.txt") -Encoding utf8
+          $zip = "${env:RUNNER_TEMP}\magicpassword-mpvault-$env:GITHUB_REF_NAME-windows-x64.zip"
+          Compress-Archive -Path $dir -DestinationPath $zip -Force
+          Get-Item $zip | Format-List Name, Length
+
+      - uses: actions/upload-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          name: cli-release-windows
+          if-no-files-found: error
+          path: ${{ runner.temp }}/magicpassword-mpvault-*-windows-x64.zip
+
   extension:
     name: extension — typecheck + test + build + package (Chrome + Firefox)
     runs-on: ubuntu-latest
@@ -619,7 +809,7 @@ jobs:
   # sur un tag.
   release:
     name: release — Release GitHub (tag vX.Y.Z)
-    needs: [docs, core, kdbx-fork, app, app-windows, server, server-windows, extension]
+    needs: [docs, core, kdbx-fork, app, app-windows, server, server-windows, cli, cli-windows, extension]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     timeout-minutes: 10
