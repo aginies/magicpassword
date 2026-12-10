@@ -104,6 +104,24 @@ void main() {
       expect(r.out.join('\n'), isNot(contains('GitHub')));
     });
 
+    test('wide-character titles keep the column aligned', () async {
+      // CJK titles occupy two terminal columns each: alignment must use
+      // display width, not `length`.
+      final vault = await VaultFile.create(password, config: config);
+      vault.rootGroup.createEntry()..title = 'AB'..username = 'u1';
+      vault.rootGroup.createEntry()..title = '日本語'..username = 'u2';
+      final file = File(p.join(tempDir.path, 'wide.mpvault'));
+      await file.writeAsBytes(await vault.save(), flush: true);
+      vault.lock();
+      final r = await run(['--vault', file.path, 'list']);
+      expect(r.code, 0);
+      // '日本語' (display width 6) pads 'AB' (width 2) with 4 spaces, so the
+      // '·' separator lands at the same TERMINAL column on both lines
+      // (character indices differ — that's expected and correct).
+      expect(r.out[0], contains('AB     ·'));
+      expect(r.out[1], contains('日本語 ·'));
+    });
+
     test('empty vault → placeholder', () async {
       final vault = await VaultFile.create(password, config: config);
       final file = File(p.join(tempDir.path, 'empty.mpvault'));
@@ -140,6 +158,45 @@ void main() {
       final r = await run(vaultArgs('get') + ['e']);
       expect(r.code, 3);
       expect(r.err.join('\n'), contains('ambiguous'));
+    });
+
+    test('ambiguous list truncated at 20 → "… and N more"', () async {
+      // A vault with 25 entries all matching "x": only 20 candidates are
+      // printed, and the truncation is made explicit.
+      final vault = await VaultFile.create(password, config: config);
+      for (var i = 0; i < 25; i++) {
+        vault.rootGroup.createEntry()
+          ..title = 'xypad $i'
+          ..username = 'u$i';
+      }
+      final file = File(p.join(tempDir.path, 'many.mpvault'));
+      await file.writeAsBytes(await vault.save(), flush: true);
+      vault.lock();
+      final r = await run(['--vault', file.path, 'get', 'x']);
+      expect(r.code, 3);
+      final text = r.err.join('\n');
+      expect(text, contains('... and 5 more.'));
+      // Exactly 20 candidate lines printed.
+      expect(RegExp(r'^\s+\d+\. ', multiLine: true).allMatches(text).length, 20);
+    });
+
+    test('ambiguous candidates numbered by listing position, not rank', () async {
+      // Candidates are numbered as in `list` (position in the vault), not
+      // 1..N in the candidate list — so `get <n>` from the error works.
+      final vault = await VaultFile.create(password, config: config);
+      vault.rootGroup.createEntry()..title = 'aaa-first';
+      vault.rootGroup.createEntry()..title = 'bbb-match';
+      vault.rootGroup.createEntry()..title = 'ccc-match';
+      final file = File(p.join(tempDir.path, 'amb.mpvault'));
+      await file.writeAsBytes(await vault.save(), flush: true);
+      vault.lock();
+      final r = await run(['--vault', file.path, 'get', 'match']);
+      expect(r.code, 3);
+      final text = r.err.join('\n');
+      // Positions 2 and 3 in the vault — not 1 and 2.
+      expect(text, contains('2. bbb-match'));
+      expect(text, contains('3. ccc-match'));
+      expect(text, isNot(contains('1. bbb-match')));
     });
 
     test('missing query → exit 2', () async {
@@ -225,6 +282,31 @@ void main() {
       expect(text, contains('Password: set'));
       expect(text, isNot(contains('S3cr3t!')));
       expect(text, contains('2FA:'));
+      // Reveal hint: the number from the listing (GitHub is #1), not a
+      // bare title.
+      expect(text, contains('mpvault get 1'));
+    });
+
+    test('reveal hint quotes titles with spaces', () async {
+      final vault = await VaultFile.create(password, config: config);
+      // Entry NOT in the numbered pool ordering used by `get <n>`? It is —
+      // but a title with spaces must never be emitted bare in the hint.
+      vault.rootGroup.createEntry()
+        ..title = 'My Long Title'
+        ..password = 'pw';
+      final file = File(p.join(tempDir.path, 'space.mpvault'));
+      await file.writeAsBytes(await vault.save(), flush: true);
+      vault.lock();
+      final r = await run(['--vault', file.path, 'show', 'My Long Title']);
+      expect(r.code, 0);
+      final text = r.out.join('\n');
+      // The entry IS in the pool → numeric hint; if it ever falls back to
+      // the title, it must be quoted.
+      expect(
+        text.contains('mpvault get 1') || text.contains('mpvault get "My Long Title"'),
+        isTrue,
+      );
+      expect(text, isNot(contains('mpvault get My Long Title`')));
     });
 
     test('entry without password → Password: none', () async {
@@ -345,6 +427,14 @@ void main() {
       final text = r.out.join('\n');
       expect(text, contains('Password: set'));
       expect(text, isNot(contains('S3cr3t!')));
+    });
+
+    test('numeric selection works before any list (full-vault pool)', () async {
+      // `get 1` right after unlock: the pool defaults to the full vault
+      // listing, not an empty list.
+      final r = await runShellWith(['get 1', 'quit']);
+      expect(r.code, 0);
+      expect(r.out, contains('S3cr3t!'));
     });
 
     test('numeric selection refers to the last listing', () async {

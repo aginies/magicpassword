@@ -15,15 +15,19 @@ dart compile exe bin/mpvault.dart -o mpvault   # standalone binary
 mpvault list [query]          # numbered list: title · username · URL
 mpvault get <query>           # plaintext password on stdout
 mpvault code <query>          # current TOTP code (error if no 2FA)
-mpvault show <query>          # entry details (never reveals secrets)
+mpvault show <query>          # entry details (password/2FA masked; notes shown verbatim)
 mpvault shell                 # interactive mode (see below)
 mpvault about                 # license and copyright details
 
 Options:
 -v, --vault <path>            # vault file (default: the app's XDG location,
-                              # ~/.local/share/magicpassword/)
+                              # ~/.local/share/magicpassword/ — Linux only)
 -h, --help
 ```
+
+> **Default vault path is Linux-only** (XDG Base Directory: `$XDG_DATA_HOME/magicpassword`).
+> On Windows/macOS the CLI cannot locate the app's vault automatically — pass
+> `--vault <path>` explicitly (the app itself stores the vault elsewhere there).
 
 The **master password is read from stdin** (never as an argument — it would
 end up in the shell history). On a terminal, the "Master password:" prompt is

@@ -112,7 +112,7 @@ Commands:
                     Aliases: ls, find, search.
   get <query>       Print the password of the matching entry.
   code <query>      Print the entry's current TOTP code (error if none).
-  show <query>      Show entry details (no secret is revealed).
+  show <query>      Show entry details (password/2FA masked; notes as-is).
   shell             Interactive mode: unlock ONCE, then run commands
                     (list / get / code / show) until `quit`.
                     Bare `mpvault` on a terminal starts the shell.
@@ -297,9 +297,18 @@ Future<int> resolveEntry(
   }
   if (matches.length > 1) {
     err('mpvault: "$query_" is ambiguous:');
+    // Candidates are numbered by their position in the pool numeric
+    // selection uses (last listing in the shell, full vault otherwise) —
+    // NOT by their rank in this candidate list, which would not match
+    // `get <n>`.
+    final pool = listed ?? vault.entries;
     for (var i = 0; i < matches.length && i < 20; i++) {
       final e = matches[i];
-      err('  ${i + 1}. ${e.title} (${e.username})');
+      final pos = pool.indexOf(e) + 1;
+      err('  ${pos > 0 ? '$pos.' : '-'} ${e.title} (${e.username})');
+    }
+    if (matches.length > 20) {
+      err('  ... and ${matches.length - 20} more.');
     }
     err('mpvault: refine the query, or use a number from `list`.');
     return 3;
@@ -324,13 +333,18 @@ Future<List<Entry>> cmdList(
   final titles = entries
       .map((e) => e.title.isEmpty ? '(untitled)' : e.title)
       .toList();
-  final titleWidth = titles.map((t) => t.length).reduce((a, b) => a > b ? a : b);
+  // Display width (not `length`): CJK/emoji titles occupy two terminal
+  // columns, so `length`-based padding would misalign the column.
+  final titleWidth =
+      titles.map(_displayWidth).reduce((a, b) => a > b ? a : b);
   final numberWidth = '${entries.length}'.length;
   for (var i = 0; i < entries.length; i++) {
     final e = entries[i];
     final number = '${i + 1}'.padLeft(numberWidth);
+    final padded =
+        titles[i] + ' ' * (titleWidth - _displayWidth(titles[i]));
     final parts = <String>[
-      '${palette.dim('$number.')} ${palette.bold(titles[i].padRight(titleWidth))}',
+      '${palette.dim('$number.')} ${palette.bold(padded)}',
       if (e.username.isNotEmpty) e.username,
       if (e.url.isNotEmpty) palette.dim(e.url),
     ];
@@ -339,8 +353,9 @@ Future<List<Entry>> cmdList(
   return entries;
 }
 
-/// `show`: entry details on stdout — secrets are NEVER printed (password
-/// and 2FA are only reported as set/unset).
+/// `show`: entry details on stdout — password and 2FA are NEVER printed
+/// (only reported as set/unset). Notes ARE printed verbatim: do not store
+/// secrets there if `show` output must stay secret-free.
 Future<int> cmdShow(
   UnlockedVault vault,
   String query,
@@ -366,7 +381,14 @@ Future<int> cmdShow(
       out('  $line');
     }
   }
-  out(palette.dim('Use `mpvault get $title` to reveal the password.'));
+  // Reveal hint: prefer the number from the listing numeric selection
+  // works with (last listing in the shell, full vault otherwise); a bare
+  // title would break for titles with spaces, so quote it as fallback.
+  final pool = listed ?? vault.entries;
+  final pos = pool.indexOf(entry);
+  final hint =
+      pos >= 0 ? 'mpvault get ${pos + 1}' : 'mpvault get "$title"';
+  out(palette.dim('Use `$hint` to reveal the password.'));
   return 0;
 }, listed: listed);
 
@@ -517,7 +539,9 @@ Future<int> runShell(
   // of tests/production appends \n, which would break the display.
   final writePrompt = prompt ?? stderr.write;
   // Last displayed listing: numeric selection (`get 3`) refers to it.
-  var listed = <Entry>[];
+  // Before the first `list`, it defaults to the full vault — same pool as
+  // numeric selection outside the shell, so `get 3` works right away.
+  var listed = vault.entries;
   final count = vault.entries.length;
   out(_notice);
   out('${palette.green('Vault unlocked')} — '
@@ -581,10 +605,37 @@ Commands:
   ${palette.bold('list [filter]')}     list entries, numbered (aliases: ls, find, search)
   ${palette.bold('get <query>')}       print the password
   ${palette.bold('code <query>')}      print the current TOTP code
-  ${palette.bold('show <query>')}      show entry details (no secret revealed)
+  ${palette.bold('show <query>')}      show entry details (secrets masked, notes shown)
   ${palette.bold('help')}              this help
   ${palette.bold('about')}             license and copyright details
   ${palette.bold('quit')}              lock the vault and exit (aliases: exit, q)
 
 <query> is a number from the last `list`, an exact title, or a search
 term — e.g. `list git` then `code 2`.''';
+
+/// Approximate display width of [s] in terminal columns: East-Asian wide
+/// characters and emoji count as 2 (most terminals render them double-width).
+/// Enough to align the `list` title column with CJK/emoji titles.
+int _displayWidth(String s) {
+  var width = 0;
+  for (final r in s.runes) {
+    width += _isWideRune(r) ? 2 : 1;
+  }
+  return width;
+}
+
+bool _isWideRune(int r) =>
+    (r >= 0x1100 && r <= 0x115F) || // Hangul Jamo
+    (r >= 0x2E80 && r <= 0x303E) || // CJK Radicals … CJK Symbols
+    (r >= 0x3041 && r <= 0x33FF) || // Hiragana … CJK Compatibility
+    (r >= 0x3400 && r <= 0x4DBF) || // CJK Unified Ideographs Ext-A
+    (r >= 0x4E00 && r <= 0x9FFF) || // CJK Unified Ideographs
+    (r >= 0xA000 && r <= 0xA4CF) || // Yi
+    (r >= 0xAC00 && r <= 0xD7A3) || // Hangul Syllables
+    (r >= 0xF900 && r <= 0xFAFF) || // CJK Compatibility Ideographs
+    (r >= 0xFE30 && r <= 0xFE4F) || // CJK Compatibility Forms
+    (r >= 0xFF00 && r <= 0xFF60) || // Fullwidth Forms
+    (r >= 0xFFE0 && r <= 0xFFE6) ||
+    (r >= 0x1F300 && r <= 0x1F64F) || // Emoji (symbols, pictographs…)
+    (r >= 0x1F900 && r <= 0x1F9FF) || // Emoji Supplemental
+    (r >= 0x20000 && r <= 0x3FFFD); // CJK Ext-B and beyond
