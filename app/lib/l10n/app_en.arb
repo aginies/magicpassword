@@ -91,6 +91,8 @@
   "exportNothing": "The vault is empty: nothing to export.",
   "exportSkippedGnupg": "{count, plural, =1{1 GnuPG entry will not be exported} other{{count} GnuPG entries will not be exported}} (keys never leave the vault in clear).",
   "@exportSkippedGnupg": { "placeholders": { "count": { "type": "int" } } },
+  "exportWithheldPasskey": "{count, plural, =1{1 passkey will not be exported} other{{count} passkeys will not be exported}} (a passkey's private key *is* the login credential: the entries are exported, without their passkey).",
+  "@exportWithheldPasskey": { "placeholders": { "count": { "type": "int" } } },
   "importData": "Import from a browser",
   "importDataHint": "Chrome, Edge, Brave, Firefox, Safari, KeePass (CSV).",
   "importTitle": "Import passwords",

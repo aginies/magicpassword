@@ -716,6 +716,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
             const SizedBox(height: 8),
             Text(l10n.exportSkippedGnupg(vault.gnupgEntryCount)),
           ],
+          // Idem pour les passkeys : l'entrée part, sa clé privée non
+          // (décision 2026-12-10 — voir `VaultController.exportCsv`).
+          if (vault.passkeyEntryCount > 0) ...[
+            const SizedBox(height: 8),
+            Text(l10n.exportWithheldPasskey(vault.passkeyEntryCount)),
+          ],
           const SizedBox(height: 12),
           Text(
             l10n.exportDataHint,

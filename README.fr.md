@@ -319,8 +319,15 @@ format CSV de Chrome, réimportable par tous les navigateurs ci-dessus.
   champs personnalisés — rien n'est perdu en silence.
 - L'export est **en clair** par nature : l'app avertit avant d'écrire, et les
   champs que le format à 5 colonnes ne connaît pas (carte, identité, OTP,
-  attributs passkey, champs personnalisés) sont reportés dans la colonne
-  `note`.
+  champs personnalisés) sont reportés dans la colonne `note`.
+- **Les attributs passkey ne sont jamais exportés**, contrairement au reste :
+  la clé privée d'un passkey *est* l'identifiant de connexion du compte, dans
+  un fichier texte clair qui relève de la même classe de secret qu'une clé
+  privée GnuPG. L'entrée, elle, est exportée — perdre la ligne perdrait son
+  mot de passe, ce qui serait pire — et une ligne `passkey: withheld` dans la
+  note, plus un décompte dans le dialogue d'export, empêchent que la perte ne
+  soit silencieuse. Pour déplacer des passkeys entre coffres, passer par KDBX,
+  qui transporte intactement les attributs `KPEX_PASSKEY_*`.
 
 ## Le fork `core/kdbx`
 

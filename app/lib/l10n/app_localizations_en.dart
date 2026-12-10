@@ -304,6 +304,17 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String exportWithheldPasskey(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count passkeys will not be exported',
+      one: '1 passkey will not be exported',
+    );
+    return '$_temp0 (a passkey\'s private key *is* the login credential: the entries are exported, without their passkey).';
+  }
+
+  @override
   String get importData => 'Import from a browser';
 
   @override

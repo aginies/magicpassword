@@ -91,6 +91,8 @@
   "exportNothing": "Der Tresor ist leer: nichts zu exportieren.",
   "exportSkippedGnupg": "{count, plural, =1{1 GnuPG-Eintrag wird nicht exportiert} other{{count} GnuPG-Einträge werden nicht exportiert}} (Schlüssel verlassen den Tresor niemals im Klartext).",
   "@exportSkippedGnupg": { "placeholders": { "count": { "type": "int" } } },
+  "exportWithheldPasskey": "{count, plural, =1{1 Passkey wird nicht exportiert} other{{count} Passkeys werden nicht exportiert}} (der private Schlüssel eines Passkeys *ist* die Anmeldungsangabe: die Einträge werden exportiert, ohne ihr Passkey).",
+  "@exportWithheldPasskey": { "placeholders": { "count": { "type": "int" } } },
   "importData": "Aus einem Browser importieren",
   "importDataHint": "Chrome, Edge, Brave, Firefox, Safari, KeePass (CSV).",
   "importTitle": "Passwörter importieren",

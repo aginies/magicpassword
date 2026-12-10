@@ -306,8 +306,16 @@ by all of the above.
   `KPEX_PASSKEY_*` attributes in the note and are kept); unknown columns are
   kept as custom fields — nothing is silently lost.
 - The export is **plain text** by nature: the app warns before writing, and
-  fields the 5-column format cannot represent (card, identity, OTP, passkey
-  attributes, custom fields) are carried into the `note` column.
+  fields the 5-column format cannot represent (card, identity, OTP, custom
+  fields) are carried into the `note` column.
+- **Passkey attributes are never exported**, unlike everything else: the private
+  key of a passkey *is* the login credential for that account, in a plaintext
+  file that is the same class of secret as a GnuPG private key. The entry
+  itself is still exported — dropping the row would lose its password, a worse
+  outcome than withholding the passkey — and a `passkey: withheld` line in the
+  note, plus a count in the export dialog, keep the loss from being silent.
+  Move passkeys between vaults over KDBX, which carries the `KPEX_PASSKEY_*`
+  attributes intact.
 
 ## The `core/kdbx` fork
 

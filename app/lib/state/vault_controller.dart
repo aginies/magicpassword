@@ -1144,6 +1144,13 @@ class VaultController extends ChangeNotifier {
   /// identité, champs personnalisés, OTP) sont déversés dans la colonne
   /// `note`, une ligne par champ (`clé: valeur`).
   ///
+  /// **Les attributs passkey, eux, ne sont jamais exportés** (décision
+  /// 2026-12-10) : la clé privée d'un passkey *est* l'identifiant de connexion
+  /// du compte, au même titre qu'une clé secrète GnuPG, et le CSV est un
+  /// fichier texte clair. L'entrée est néanmoins exportée — sauter la ligne
+  /// entière perdrait son mot de passe, ce qui serait pire que la retenue.
+  /// Voir [_toImportedEntry] et [passkeyEntryCount].
+  ///
   /// **Clair** : le résultat contient les mots de passe en clair — l'appelant
   /// doit prévenir l'utilisateur.
   String exportCsv() {
@@ -1161,6 +1168,12 @@ class VaultController extends ChangeNotifier {
   /// Nombre d'entrées du coffre portant du matériel GnuPG — jamais exportées
   /// en CSV (voir [exportCsv]) ; affiché dans le dialogue d'export.
   int get gnupgEntryCount => allEntries.where((e) => e.hasGnupg).length;
+
+  /// Nombre d'entrées du coffre portant au moins un attribut passkey — dont la
+  /// clé privée n'est **jamais** exportée en CSV (voir [exportCsv]) ; affiché
+  /// dans le dialogue d'export, comme [gnupgEntryCount].
+  int get passkeyEntryCount =>
+      allEntries.where((e) => !e.hasGnupg && e.hasAnyPasskey).length;
 
   /// Traduit une entrée du coffre en ligne de CSV.
   ImportedEntry _toImportedEntry(Entry entry) {
@@ -1199,6 +1212,18 @@ class VaultController extends ChangeNotifier {
     addLine('passportNumber', entry.passportNumber);
     addLine('nationalIdNumber', entry.nationalIdNumber);
 
+    // Attributs passkey : volontairement absents du CSV (voir [exportCsv]).
+    // Le marqueur tient l'invariant « rien ne disparaît en silence » sans
+    // publier le matériel : il n'est pas relu comme un attribut à l'import,
+    // `extractPasskeyFromNotes` ne connaissant que `passkeyRelyingParty`,
+    // `passkeyCredentialId`, `KPEX_PASSKEY_*`, etc. — pas `passkey`.
+    if (entry.hasAnyPasskey) {
+      addLine(
+        'passkey',
+        'withheld (never exported in clear, still in the vault)',
+      );
+    }
+
     return ImportedEntry(
       title: entry.title.isEmpty ? entry.url : entry.title,
       url: entry.url,
@@ -1211,11 +1236,9 @@ class VaultController extends ChangeNotifier {
       // antérieures au champ) : l'export le reporte dans la note.
       entryType:
           entry.entryType.isEmpty ? entry.resolvedType.name : entry.entryType,
-      passkeyRelyingParty: entry.passkeyRelyingParty,
-      passkeyUsername: entry.passkeyUsername,
-      passkeyCredentialId: entry.passkeyCredentialId,
-      passkeyUserHandle: entry.passkeyUserHandle,
-      passkeyPrivateKeyPem: entry.passkeyPrivateKeyPem,
+      // Aucun champ passkey : la retenue est décidée ici, pas dans `core`,
+      // exactement comme la politique GnuPG (`hasGnupg`) est appliquée dans
+      // l'app et non dans l'exporteur.
       customFields: entry.customFields,
     );
   }

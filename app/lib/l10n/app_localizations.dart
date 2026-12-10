@@ -601,6 +601,12 @@ abstract class AppLocalizations {
   /// **'{count, plural, =1{1 entrée GnuPG ne sera pas exportée} other{{count} entrées GnuPG ne seront pas exportées}} (les clés ne quittent jamais le coffre en clair).'**
   String exportSkippedGnupg(int count);
 
+  /// No description provided for @exportWithheldPasskey.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count, plural, =1{1 passkey ne sera pas exporté} other{{count} passkeys ne seront pas exportés}} (la clé privée d\'un passkey *est* l\'identifiant de connexion : les entrées sont exportées, sans leur passkey).'**
+  String exportWithheldPasskey(int count);
+
   /// No description provided for @importData.
   ///
   /// In fr, this message translates to:
