@@ -202,6 +202,25 @@ smartphone (`deploy` : APK release + `adb install`) sont centralisés dans
 lance `flutter analyze` + `flutter test` + `flutter build` (linux + android) à
 chaque push.
 
+## Emplacement du coffre
+
+Par défaut, le coffre vit dans le dossier de données de l'app
+(`~/.local/share/magicpassword` sous Linux, conforme XDG). Pour le stocker
+ailleurs — clé portable, disque chiffré dédié, instance de test — imposez le
+chemin au lancement, ou via la variable d'environnement (même effet, pratique
+pour les lanceurs `.desktop`) :
+
+```sh
+magicpassword --vault /mnt/usb/magicpassword.mpvault
+MAGICPASSWORD_VAULT=/mnt/usb/magicpassword.mpvault magicpassword
+```
+
+`--vault <chemin>` et `--vault=<chemin>` sont tous deux acceptés ; `~` est
+étendu. Le répertoire parent est créé si besoin ; si le fichier n'existe pas
+encore, l'écran de déverrouillage propose de créer le coffre à cet
+emplacement. Le CLI [`mpvault`](../cli/README.md) accepte la même option
+`--vault`.
+
 ## Signature de release
 
 Les builds release ne sont signés **que** si `android/key.properties` existe

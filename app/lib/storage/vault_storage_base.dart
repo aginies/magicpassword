@@ -13,7 +13,11 @@ abstract class VaultStorage {
   /// Prépare le stockage : résout le répertoire du coffre et migre un coffre
   /// resté à l'ancien emplacement. À appeler dans `main()` avant de créer le
   /// contrôleur.
-  Future<void> init();
+  ///
+  /// [vaultPath] impose un emplacement précis au coffre (argument `--vault`
+  /// ou variable `MAGICPASSWORD_VAULT`) : le répertoire parent est créé et la
+  /// migration héritée est ignorée — l'utilisateur a choisi où vit son coffre.
+  Future<void> init({String? vaultPath});
 
   /// Chemin (identifiant) par défaut du coffre.
   String get defaultVaultPath;

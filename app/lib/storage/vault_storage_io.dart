@@ -38,6 +38,38 @@ String? linuxDataDirFrom(Map<String, String> env) {
   return posix.join(home, '.local', 'share', _appDirName);
 }
 
+/// Résout l'emplacement du coffre imposé par l'utilisateur : argument
+/// `--vault <chemin>` / `--vault=<chemin>` (prioritaire), sinon la variable
+/// d'environnement `MAGICPASSWORD_VAULT`. `null` si aucun (→ emplacement par
+/// défaut). Un `~` en tête de chemin est étendu avec `HOME`.
+///
+/// Fonction pure (environnement injecté) pour les tests.
+String? vaultPathFromArgs(List<String> args, Map<String, String> environment) {
+  String? value;
+  for (var i = 0; i < args.length; i++) {
+    final arg = args[i];
+    if (arg == '--vault' || arg == '--vault-path') {
+      if (i + 1 < args.length) value = args[++i];
+    } else if (arg.startsWith('--vault=')) {
+      value = arg.substring('--vault='.length);
+    }
+  }
+  value = value?.trim();
+  if (value == null || value.isEmpty) {
+    value = environment['MAGICPASSWORD_VAULT']?.trim();
+  }
+  if (value == null || value.isEmpty) return null;
+
+  // Expansion de `~` (le shell ne le fait pas pour la variable d'environnement).
+  if (value == '~' || value.startsWith('~/')) {
+    final home = environment['HOME'];
+    if (home != null && home.isNotEmpty) {
+      value = value == '~' ? home : '$home/${value.substring(2)}';
+    }
+  }
+  return value;
+}
+
 /// Déplace le coffre hérité de [from] vers [to].
 ///
 /// No-op (et `false`) si [from] est absent ou si [to] existe déjà : on
@@ -76,9 +108,24 @@ bool moveVaultFile(String from, String to) {
 /// Implémentation disque (desktop / mobile).
 class _IoVaultStorage implements VaultStorage {
   String? _dir;
+  String? _customPath;
 
   @override
-  Future<void> init() async {
+  Future<void> init({String? vaultPath}) async {
+    // Emplacement imposé (`--vault` / MAGICPASSWORD_VAULT) : on crée le
+    // répertoire parent et c'est tout — pas de résolution XDG ni de migration
+    // héritée, l'utilisateur a choisi où vit son coffre.
+    final custom = vaultPath?.trim();
+    if (custom != null && custom.isNotEmpty) {
+      _customPath = custom;
+      try {
+        Directory(p.dirname(custom)).createSync(recursive: true);
+      } catch (_) {
+        // Répertoire parent non créable : l'erreur remontera à la première
+        // écriture (création du coffre), sans blocage du démarrage.
+      }
+      return;
+    }
     // Sous Linux le coffre vit dans le dossier de données de l'app
     // (`~/.local/share/magicpassword`), pas dans `~/Documents` : Documents est
     // un dossier *utilisateur* (cloud, sauvegardes, partage) où un blob
@@ -137,7 +184,7 @@ class _IoVaultStorage implements VaultStorage {
 
   @override
   String get defaultVaultPath =>
-      p.join(_dir ?? Directory.current.path, vaultFileName);
+      _customPath ?? p.join(_dir ?? Directory.current.path, vaultFileName);
 
   @override
   bool exists(String path) => File(path).existsSync();

@@ -1284,7 +1284,12 @@ class VaultController extends ChangeNotifier {
   }
 
   /// À appeler dans main() avant de créer le contrôleur.
-  static Future<void> initVaultPath() => vaultStorage.init();
+  ///
+  /// [vaultPath] impose un emplacement précis au coffre (argument `--vault`
+  /// ou variable `MAGICPASSWORD_VAULT`) ; `null` garde l'emplacement par
+  /// défaut (dossier de données de l'app, XDG sous Linux).
+  static Future<void> initVaultPath({String? vaultPath}) =>
+      vaultStorage.init(vaultPath: vaultPath);
 }
 
 /// Données d'une entrée pour la création / modification (formulaire).

@@ -81,6 +81,90 @@ void main() {
     });
   });
 
+  group('vaultPathFromArgs (--vault / MAGICPASSWORD_VAULT)', () {
+    test('argument --vault <chemin>', () {
+      expect(
+        vaultPathFromArgs(['--vault', '/tmp/x.mpvault'], const {}),
+        '/tmp/x.mpvault',
+      );
+    });
+
+    test('forme --vault=<chemin>', () {
+      expect(
+        vaultPathFromArgs(['--vault=/tmp/x.mpvault'], const {}),
+        '/tmp/x.mpvault',
+      );
+    });
+
+    test('repli sur la variable d\'environnement', () {
+      expect(
+        vaultPathFromArgs(const [], {
+          'MAGICPASSWORD_VAULT': '/env/x.mpvault',
+        }),
+        '/env/x.mpvault',
+      );
+    });
+
+    test('l\'argument l\'emporte sur la variable d\'environnement', () {
+      expect(
+        vaultPathFromArgs(
+          ['--vault', '/arg.mpvault'],
+          const {'MAGICPASSWORD_VAULT': '/env.mpvault'},
+        ),
+        '/arg.mpvault',
+      );
+    });
+
+    test('expansion de ~ avec HOME', () {
+      expect(
+        vaultPathFromArgs(
+          ['--vault', '~/coffre.mpvault'],
+          const {'HOME': '/home/alice'},
+        ),
+        '/home/alice/coffre.mpvault',
+      );
+      expect(
+        vaultPathFromArgs(const [], {
+          'HOME': '/home/alice',
+          'MAGICPASSWORD_VAULT': '~',
+        }),
+        '/home/alice',
+      );
+    });
+
+    test('valeurs vides ignorées : null (emplacement par défaut)', () {
+      expect(vaultPathFromArgs(const [], const {}), isNull);
+      expect(vaultPathFromArgs(['--vault', '  '], const {}), isNull);
+      expect(
+        vaultPathFromArgs(const [], {'MAGICPASSWORD_VAULT': ''}),
+        isNull,
+      );
+    });
+  });
+
+  group('emplacement imposé au stockage (init(vaultPath:))', () {
+    test('crée le répertoire parent et impose le chemin', () async {
+      final storage = createVaultStorage();
+      final target = '${tmp.path}/a/b/coffre.mpvault';
+      await storage.init(vaultPath: target);
+
+      expect(storage.defaultVaultPath, target);
+      expect(Directory('${tmp.path}/a/b').existsSync(), isTrue);
+    });
+
+    test('écrire / lire / supprimer sur l\'emplacement imposé', () async {
+      final storage = createVaultStorage();
+      final target = '${tmp.path}/x/coffre.mpvault';
+      await storage.init(vaultPath: target);
+
+      await storage.writeBytes(target, Uint8List.fromList([1, 2, 3]));
+      expect(storage.exists(target), isTrue);
+      expect(storage.readBytes(target), [1, 2, 3]);
+      await storage.delete(target);
+      expect(storage.exists(target), isFalse);
+    });
+  });
+
   group('migration d\'un coffre hérité de Documents', () {
     late Directory legacy;
 

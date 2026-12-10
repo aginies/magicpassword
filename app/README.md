@@ -187,6 +187,24 @@ The multi-platform build (linux / android) and the phone deployment
 [`../build.sh`](../build.sh). CI (`.github/workflows/dart.yml`) runs
 `flutter analyze` + `flutter test` + `flutter build` (linux + android) on every push.
 
+## Vault location
+
+By default the vault lives in the app data directory (`~/.local/share/
+magicpassword` under Linux, XDG-aware). To store it somewhere else —
+portable drive, dedicated encrypted disk, test instance — pass the path at
+launch, or set the environment variable (same effect, handy for `.desktop`
+launchers):
+
+```sh
+magicpassword --vault /mnt/usb/magicpassword.mpvault
+MAGICPASSWORD_VAULT=/mnt/usb/magicpassword.mpvault magicpassword
+```
+
+`--vault <path>` and `--vault=<path>` are both accepted; `~` is expanded.
+The parent directory is created if missing; if the file does not exist yet,
+the unlock screen offers to create the vault there. The same `--vault`
+option exists in the [`mpvault` CLI](../cli/README.md).
+
 ## Release signing
 
 Release builds are signed **only** when `android/key.properties` exists
