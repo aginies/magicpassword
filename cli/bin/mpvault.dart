@@ -6,7 +6,7 @@ Future<void> main(List<String> args) async {
   // On a terminal, without an explicit command: interactive mode (unlock
   // once, then list / get / code / show). On a pipe, keep the usage.
   // `--vault X` alone counts as "no command": the shell inherits options.
-  const known = {'list', 'ls', 'find', 'search', 'get', 'code', 'show', 'shell', 'help'};
+  const known = {'list', 'ls', 'find', 'search', 'get', 'code', 'show', 'shell', 'help', 'about', 'license'};
   final hasCommand =
       args.any((a) => !a.startsWith('-') && known.contains(a));
   var argv = args;

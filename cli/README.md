@@ -12,11 +12,12 @@ dart compile exe bin/mpvault.dart -o mpvault   # standalone binary
 ## Usage
 
 ```
-mpvault list [query]          # title · username · URL (one line per entry)
+mpvault list [query]          # numbered list: title · username · URL
 mpvault get <query>           # plaintext password on stdout
 mpvault code <query>          # current TOTP code (error if no 2FA)
 mpvault show <query>          # entry details (never reveals secrets)
 mpvault shell                 # interactive mode (see below)
+mpvault about                 # license and copyright details
 
 Options:
 -v, --vault <path>            # vault file (default: the app's XDG location,
@@ -36,8 +37,24 @@ read -rs PW && echo "$PW" | ./mpvault get GitHub   # or via a pipe
 ```
 
 The query is first matched **exactly against titles**, then against the
-vault's multi-field search; an ambiguous query lists the candidates (exit
-code 3).
+vault's multi-field search; an ambiguous query lists the numbered
+candidates (exit code 3).
+
+**Numbered selection**: `list` prints each entry with a number, and
+`get` / `code` / `show` accept that number — handy when titles are long or
+similar:
+
+```
+$ ./mpvault list git
+1. GitHub   · alice · https://github.com
+2. GitLab   · bob   · https://gitlab.com
+$ ./mpvault code 2        # TOTP of GitLab
+123456
+```
+
+In the interactive shell, numbers refer to the **last displayed list** (so
+`list git` then `code 2` works); outside the shell they refer to the full
+vault listing (same order as plain `list`).
 
 ## Interactive mode (`shell`)
 
@@ -47,12 +64,16 @@ the vault is locked on exit:
 ```
 $ ./mpvault --vault vault.mpvault         # no command, on a terminal:
 Master password: ********                 #   the shell starts directly
-Vault unlocked — 42 entries. Type help for commands, quit to exit.
+Copyright (C) 2025-2026  Antoine Ginies
+This program comes with ABSOLUTELY NO WARRANTY; for details type 'about'.
+...
+Vault unlocked — 42 entries. Type help for commands, about for license, quit to exit.
 mpvault> list
-GitHub   · alice · https://github.com
-mpvault> get GitHub
+1. GitHub   · alice · https://github.com
+2. GitLab   · bob   · https://gitlab.com
+mpvault> get 1
 S3cr3t!
-mpvault> code GitHub
+mpvault> code 2
 123456
 mpvault> show GitHub
 Title:    GitHub
@@ -64,8 +85,9 @@ mpvault> quit
 Vault locked. Bye.
 ```
 
-Shell commands: `list` / `ls` / `find` / `search` [filter], `get <title>`,
-`code <title>`, `show <title>`, `help`, `quit` / `exit` / `q`. Run
+Shell commands: `list` / `ls` / `find` / `search` [filter], `get <query>`,
+`code <query>`, `show <query>` (query = number from the last list, exact
+title, or search term), `help`, `about`, `quit` / `exit` / `q`. Run
 `./mpvault shell` explicitly, or just `./mpvault` (or `./mpvault --vault …`)
 on a terminal: interactive mode kicks in without a command.
 

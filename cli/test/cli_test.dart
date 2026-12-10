@@ -63,13 +63,38 @@ void main() {
   List<String> vaultArgs(String command) => ['--vault', vaultPath, command];
 
   group('list', () {
-    test('lists entries (title · username · url)', () async {
+    test('lists entries numbered (N. title · username · url)', () async {
       final r = await run(vaultArgs('list'));
       expect(r.code, 0);
-      expect(r.out.join('\n'), contains('GitHub · alice · https://github.com'));
-      // Titles are padded to a common width for alignment.
-      expect(r.out.join('\n'), contains('Fresh  · carol · https://fresh.io'));
-      expect(r.out.join('\n'), contains('NoPass'));
+      // Entries are numbered and titles padded to a common width.
+      expect(r.out.join('\n'), contains('1. GitHub · alice · https://github.com'));
+      expect(r.out.join('\n'), contains('2. Fresh  · carol · https://fresh.io'));
+      expect(r.out.join('\n'), contains('3. NoPass'));
+    });
+
+    test('numeric selection: get / code / show <number>', () async {
+      final fixed = DateTime.utc(2026, 12, 1, 12, 0, 0);
+      final g = await run(vaultArgs('get') + ['1']);
+      expect(g.code, 0);
+      expect(g.out.single, 'S3cr3t!');
+
+      final c = await run(vaultArgs('code') + ['1'], now: fixed);
+      expect(c.code, 0);
+      expect(c.out.single, matches(RegExp(r'^\d{6}$')));
+
+      final s = await run(vaultArgs('show') + ['2']);
+      expect(s.code, 0);
+      expect(s.out.join('\n'), contains('Fresh'));
+    });
+
+    test('numeric selection: out-of-range number → exit 4', () async {
+      final r = await run(vaultArgs('get') + ['9']);
+      expect(r.code, 4);
+      expect(r.err.join('\n'), contains('no entry #9'));
+    });
+
+    test('numeric selection: 0 → exit 4', () async {
+      expect((await run(vaultArgs('get') + ['0'])).code, 4);
     });
 
     test('filters by query', () async {
@@ -121,6 +146,37 @@ void main() {
       final r = await run(vaultArgs('get'));
       expect(r.code, 2);
     });
+  });
+
+  group('about', () {
+    test('about prints the license without unlocking the vault', () async {
+      var asked = false;
+      final out = <String>[];
+      final code = await runCli(
+        ['about'],
+        readPassword: () async {
+          asked = true;
+          return password;
+        },
+        out: out.add,
+        err: (_) {},
+      );
+      expect(code, 0);
+      expect(asked, isFalse);
+      final text = out.join('\n');
+      expect(text, contains('Copyright (C) 2025-2026  Antoine Ginies'));
+      expect(text, contains('ABSOLUTELY NO WARRANTY'));
+      expect(text, contains('GNU General Public License'));
+    });
+
+    test('usage shows the classic notice at the top', () async {
+      final r = await run(['--help']);
+      expect(r.code, 0);
+      final text = r.out.join('\n');
+      expect(text, contains("ABSOLUTELY NO WARRANTY; for details type 'about'"));
+      expect(text, contains('about             License and copyright details.'));
+    });
+
   });
 
   group('palette', () {
@@ -277,10 +333,11 @@ void main() {
       expect(out.join('\n'), contains('pw'));
     });
 
-    test('banner shows the entry count', () async {
+    test('banner shows the entry count and the license notice', () async {
       final r = await runShellWith(['quit']);
       // 3 entries in the test vault.
       expect(r.out.join('\n'), contains('3 entries'));
+      expect(r.out.join('\n'), contains('Copyright (C) 2025-2026  Antoine Ginies'));
     });
 
     test('show works in the shell', () async {
@@ -288,6 +345,20 @@ void main() {
       final text = r.out.join('\n');
       expect(text, contains('Password: set'));
       expect(text, isNot(contains('S3cr3t!')));
+    });
+
+    test('numeric selection refers to the last listing', () async {
+      final fixed = DateTime.utc(2026, 12, 1, 12, 0, 0);
+      // `list` shows all 3 entries; `list Git` renumbers to a 1-entry pool,
+      // so `code 1` after the filter hits GitHub and `code 2` is out of range.
+      final r = await runShellWith(
+        ['list Git', 'code 1', 'code 2', 'get 1', 'quit'],
+        now: fixed,
+      );
+      expect(r.code, 0);
+      expect(r.out.any((l) => RegExp(r'^\d{6}$').hasMatch(l)), isTrue);
+      expect(r.out, contains('S3cr3t!'));
+      expect(r.err.join('\n'), contains('no entry #2'));
     });
 
     test('filter works: ls <query>', () async {

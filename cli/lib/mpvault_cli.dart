@@ -76,11 +76,39 @@ ArgParser buildParser() {
     );
 }
 
+/// Classic GPL notice, shown at the top of the usage and of the shell.
+const String _notice = '''
+Copyright (C) 2025-2026  Antoine Ginies
+This program comes with ABSOLUTELY NO WARRANTY; for details type 'about'.
+This is free software, and you are welcome to redistribute it
+under certain conditions; type 'about' for details.''';
+
+String get _about => '''
+$_notice
+
+mpvault — MagicPassword command-line interface.
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with this program.  If not, see <https://www.gnu.org/licenses/>.
+''';
+
 String get _usage => '''
+$_notice
+
 Usage: mpvault <command> [options]
 
 Commands:
-  list [query]      List entries (title, username, URL).
+  list [query]      List entries, numbered (title, username, URL).
                     Aliases: ls, find, search.
   get <query>       Print the password of the matching entry.
   code <query>      Print the entry's current TOTP code (error if none).
@@ -88,6 +116,10 @@ Commands:
   shell             Interactive mode: unlock ONCE, then run commands
                     (list / get / code / show) until `quit`.
                     Bare `mpvault` on a terminal starts the shell.
+  about             License and copyright details.
+
+<query> is a number from `list`, an exact title, or a search term
+(e.g. `mpvault list git` then `mpvault code 2` in the shell).
 
 Options:
 ${buildParser().usage}
@@ -222,21 +254,38 @@ Future<String> readPasswordFromReader(LineReader readLine) async {
   }
 }
 
-/// Resolves a query to ONE entry: exact title match first, then
-/// [UnlockedVault.search]; ambiguity → list candidates and exit code 3.
+/// Resolves a query to ONE entry. A **number** selects by position in
+/// [listed] (the last displayed list, or the whole vault when null) — this
+/// pairs with the numbered `list` output. Otherwise: exact title match
+/// first, then [UnlockedVault.search]; ambiguity → numbered candidates and
+/// exit code 3.
+///
 /// Returns the exit code of [action] (the entry is unique, the action
 /// decides success).
 Future<int> resolveEntry(
   UnlockedVault vault,
   String query,
   Sink err,
-  int Function(Entry entry) action,
-) async {
+  int Function(Entry entry) action, {
+  List<Entry>? listed,
+}) async {
   final query_ = query.trim();
   if (query_.isEmpty) {
     err('mpvault: empty query.');
     return 2;
   }
+
+  // Numeric selection: `get 3` → the 3rd entry of the current listing.
+  final number = int.tryParse(query_);
+  if (number != null) {
+    final pool = listed ?? vault.entries;
+    if (number < 1 || number > pool.length) {
+      err('mpvault: no entry #$number (list has ${pool.length}).');
+      return 4;
+    }
+    return action(pool[number - 1]);
+  }
+
   final all = vault.entries;
   final exact = all
       .where((e) => e.title.toLowerCase() == query_.toLowerCase())
@@ -248,16 +297,20 @@ Future<int> resolveEntry(
   }
   if (matches.length > 1) {
     err('mpvault: "$query_" is ambiguous:');
-    for (final e in matches.take(20)) {
-      err('  - ${e.title} (${e.username})');
+    for (var i = 0; i < matches.length && i < 20; i++) {
+      final e = matches[i];
+      err('  ${i + 1}. ${e.title} (${e.username})');
     }
+    err('mpvault: refine the query, or use a number from `list`.');
     return 3;
   }
   return action(matches.single);
 }
 
-/// `list`: one line per entry — title, username, URL (titles aligned).
-Future<int> cmdList(
+/// `list`: one numbered line per entry — N. title, username, URL (titles
+/// aligned). The numbers feed numeric selection: `get 3`, `code 3`, etc.
+/// Returns the listed entries (for numeric selection in the shell).
+Future<List<Entry>> cmdList(
   UnlockedVault vault,
   String query,
   Sink out, {
@@ -266,22 +319,24 @@ Future<int> cmdList(
   final entries = query.isEmpty ? vault.entries : vault.search(query);
   if (entries.isEmpty) {
     out('(no entries)');
-    return 0;
+    return const [];
   }
   final titles = entries
       .map((e) => e.title.isEmpty ? '(untitled)' : e.title)
       .toList();
-  final width = titles.map((t) => t.length).reduce((a, b) => a > b ? a : b);
+  final titleWidth = titles.map((t) => t.length).reduce((a, b) => a > b ? a : b);
+  final numberWidth = '${entries.length}'.length;
   for (var i = 0; i < entries.length; i++) {
     final e = entries[i];
+    final number = '${i + 1}'.padLeft(numberWidth);
     final parts = <String>[
-      palette.bold(titles[i].padRight(width)),
+      '${palette.dim('$number.')} ${palette.bold(titles[i].padRight(titleWidth))}',
       if (e.username.isNotEmpty) e.username,
       if (e.url.isNotEmpty) palette.dim(e.url),
     ];
     out(parts.where((p) => p.isNotEmpty).join(' · '));
   }
-  return 0;
+  return entries;
 }
 
 /// `show`: entry details on stdout — secrets are NEVER printed (password
@@ -292,6 +347,7 @@ Future<int> cmdShow(
   Sink out,
   Sink err, {
   Palette palette = const Palette(),
+  List<Entry>? listed,
 }) => resolveEntry(vault, query, err, (entry) {
   final title = entry.title.isEmpty ? '(untitled)' : entry.title;
   out('${palette.bold('Title:')}    $title');
@@ -312,20 +368,25 @@ Future<int> cmdShow(
   }
   out(palette.dim('Use `mpvault get $title` to reveal the password.'));
   return 0;
-});
+}, listed: listed);
 
 /// `get`: the plaintext password on stdout (one line). Exit 5 if the entry
 /// has none. The password is printed raw — no styling, copy-paste safe.
-Future<int> cmdGet(UnlockedVault vault, String query, Sink out, Sink err) =>
-    resolveEntry(vault, query, err, (entry) {
-      final password = entry.password;
-      if (password == null || password.isEmpty) {
-        err("mpvault: this entry has no password.");
-        return 5;
-      }
-      out(password);
-      return 0;
-    });
+Future<int> cmdGet(
+  UnlockedVault vault,
+  String query,
+  Sink out,
+  Sink err, {
+  List<Entry>? listed,
+}) => resolveEntry(vault, query, err, (entry) {
+  final password = entry.password;
+  if (password == null || password.isEmpty) {
+    err("mpvault: this entry has no password.");
+    return 5;
+  }
+  out(password);
+  return 0;
+}, listed: listed);
 
 /// `code`: the current TOTP code (or the code at instant [now], for tests)
 /// on stdout.
@@ -335,6 +396,7 @@ Future<int> cmdCode(
   Sink out,
   Sink err, {
   DateTime? now,
+  List<Entry>? listed,
 }) => resolveEntry(vault, query, err, (entry) {
   final otp = entry.otpAuth;
   if (otp == null || otp.isEmpty) {
@@ -350,7 +412,7 @@ Future<int> cmdCode(
   }
   out(now == null ? parsed.code() : parsed.codeAt(now));
   return 0;
-});
+}, listed: listed);
 
 /// CLI entry point. Returns the POSIX exit code:
 /// 0 success, 1 vault/read error, 2 usage/missing arguments,
@@ -391,25 +453,32 @@ Future<int> runCli(
     case 'ls':
     case 'find':
     case 'search':
-      return withVault(vaultPath, readPassword, err, (v) => cmdList(v, query, out, palette: palette));
+      return withVault(vaultPath, readPassword, err, (v) async {
+        await cmdList(v, query, out, palette: palette);
+        return 0;
+      });
     case 'get':
       if (query.trim().isEmpty) {
-        err('mpvault get: missing query (title or search).');
+        err('mpvault get: missing query (title, number or search).');
         return 2;
       }
       return withVault(vaultPath, readPassword, err, (v) => cmdGet(v, query, out, err));
     case 'code':
       if (query.trim().isEmpty) {
-        err('mpvault code: missing query (title or search).');
+        err('mpvault code: missing query (title, number or search).');
         return 2;
       }
       return withVault(vaultPath, readPassword, err, (v) => cmdCode(v, query, out, err, now: now?.call()));
     case 'show':
       if (query.trim().isEmpty) {
-        err('mpvault show: missing query (title or search).');
+        err('mpvault show: missing query (title, number or search).');
         return 2;
       }
       return withVault(vaultPath, readPassword, err, (v) => cmdShow(v, query, out, err, palette: palette));
+    case 'about':
+    case 'license':
+      out(_about);
+      return 0;
     case 'shell':
       return withVault(
         vaultPath,
@@ -447,10 +516,14 @@ Future<int> runShell(
   // Prompt WITHOUT newline (raw write, defaults to stderr): the `err` sink
   // of tests/production appends \n, which would break the display.
   final writePrompt = prompt ?? stderr.write;
+  // Last displayed listing: numeric selection (`get 3`) refers to it.
+  var listed = <Entry>[];
   final count = vault.entries.length;
+  out(_notice);
   out('${palette.green('Vault unlocked')} — '
       '${palette.bold('$count')} ${count == 1 ? 'entry' : 'entries'}. '
       'Type ${palette.bold('help')} for commands, '
+      '${palette.bold('about')} for license, '
       '${palette.bold('quit')} to exit.');
   while (true) {
     writePrompt(palette.cyan('mpvault> '));
@@ -470,24 +543,24 @@ Future<int> runShell(
       case 'ls':
       case 'find':
       case 'search':
-        await cmdList(vault, arg, out, palette: palette);
+        listed = await cmdList(vault, arg, out, palette: palette);
       case 'get':
         if (arg.trim().isEmpty) {
-          err('mpvault: get — missing query (title or search).');
+          err('mpvault: get — missing query (title, number or search).');
         } else {
-          await cmdGet(vault, arg, out, err);
+          await cmdGet(vault, arg, out, err, listed: listed);
         }
       case 'code':
         if (arg.trim().isEmpty) {
-          err('mpvault: code — missing query (title or search).');
+          err('mpvault: code — missing query (title, number or search).');
         } else {
-          await cmdCode(vault, arg, out, err, now: now?.call());
+          await cmdCode(vault, arg, out, err, now: now?.call(), listed: listed);
         }
       case 'show':
         if (arg.trim().isEmpty) {
-          err('mpvault: show — missing query (title or search).');
+          err('mpvault: show — missing query (title, number or search).');
         } else {
-          await cmdShow(vault, arg, out, err, palette: palette);
+          await cmdShow(vault, arg, out, err, palette: palette, listed: listed);
         }
       case 'help':
       case '?':
@@ -505,9 +578,13 @@ Future<int> runShell(
 
 String _shellHelp(Palette palette) => '''
 Commands:
-  ${palette.bold('list [filter]')}     list entries (aliases: ls, find, search)
-  ${palette.bold('get <title>')}      print the password
-  ${palette.bold('code <title>')}     print the current TOTP code
-  ${palette.bold('show <title>')}     show entry details (no secret revealed)
-  ${palette.bold('help')}             this help
-  ${palette.bold('quit')}             lock the vault and exit (aliases: exit, q)''';
+  ${palette.bold('list [filter]')}     list entries, numbered (aliases: ls, find, search)
+  ${palette.bold('get <query>')}       print the password
+  ${palette.bold('code <query>')}      print the current TOTP code
+  ${palette.bold('show <query>')}      show entry details (no secret revealed)
+  ${palette.bold('help')}              this help
+  ${palette.bold('about')}             license and copyright details
+  ${palette.bold('quit')}              lock the vault and exit (aliases: exit, q)
+
+<query> is a number from the last `list`, an exact title, or a search
+term — e.g. `list git` then `code 2`.''';
