@@ -301,11 +301,21 @@ class Entry {
   // -----------------------------------------------------------------
 
   /// `true` si l'entrée porte un passkey complet : identifiant de credential
-  /// **et** clé privée. C'est le critère affiché (badge dans la liste et
-  /// section du détail) ; des attributs partiels restent conservés dans le
-  /// coffre mais ne sont pas signalés.
+  /// **et** clé privée. C'est le critère du badge dans la liste ; un passkey
+  /// partiel reste affiché dans le détail (voir [hasAnyPasskey]) et conservé.
   bool get hasPasskey =>
       passkeyCredentialId.isNotEmpty && passkeyPrivateKeyPem.isNotEmpty;
+
+  /// `true` si l'entrée porte AU MOINS un attribut de passkey (relying party,
+  /// utilisateur, credential ID, user handle ou clé privée). Critère d'affichage
+  /// de la section du détail et d'ouverture du formulaire d'édition : un
+  /// passkey partiel doit rester visible et corrigeable, pas invisible.
+  bool get hasAnyPasskey =>
+      passkeyRelyingParty.isNotEmpty ||
+      passkeyUsername.isNotEmpty ||
+      passkeyCredentialId.isNotEmpty ||
+      passkeyUserHandle.isNotEmpty ||
+      passkeyPrivateKeyPem.isNotEmpty;
 
   /// Identifiant du site (relying party), ex. `example.com`.
   String get passkeyRelyingParty => _string(_passkeyRelyingPartyKey) ?? '';

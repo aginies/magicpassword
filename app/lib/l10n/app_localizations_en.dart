@@ -672,6 +672,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get passkeyAdd => 'Add a passkey';
 
   @override
+  String get passkeyRemove => 'Remove passkey';
+
+  @override
   String get gnupgSection => 'GnuPG key';
 
   @override

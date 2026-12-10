@@ -1153,6 +1153,12 @@ abstract class AppLocalizations {
   /// **'Ajouter une passkey'**
   String get passkeyAdd;
 
+  /// No description provided for @passkeyRemove.
+  ///
+  /// In fr, this message translates to:
+  /// **'Retirer la passkey'**
+  String get passkeyRemove;
+
   /// No description provided for @gnupgSection.
   ///
   /// In fr, this message translates to:

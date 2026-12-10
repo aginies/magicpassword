@@ -163,4 +163,88 @@ void main() {
     expect(find.text('Site (relying party)'), findsOneWidget);
     expect(find.text('Clé privée'), findsOneWidget);
   });
+
+  testWidgets('partial passkey (relying party only) shows in detail', (
+    tester,
+  ) async {
+    await bigScreen(tester);
+    // Passkey PARTIEL : seulement le relying party — pas de credential ID
+    // ni de clé privée (hasPasskey faux). La section du détail doit quand
+    // même s'afficher (même critère que le formulaire d'édition), sinon
+    // l'entrée serait invisible et non corrigeable.
+    late Entry entry;
+    await tester.runAsync(() async {
+      entry = await vault.addEntry(
+        EntryDraft.fromFields({
+          EntryField.title: 'Partial',
+          EntryField.passkeyRelyingParty: 'partial.example.com',
+        }),
+      );
+    });
+    expect(entry.hasPasskey, isFalse);
+    expect(entry.hasAnyPasskey, isTrue);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<VaultController>.value(
+        value: vault,
+        child: testApp(EntryDetailScreen(entry: entry)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Passkey'), findsOneWidget);
+    expect(find.text('partial.example.com'), findsOneWidget);
+    // Attributs absents : pas de lignes vides trompeuses.
+    expect(find.text('Identifiant de credential'), findsNothing);
+    expect(find.text('Clé privée'), findsNothing);
+  });
+
+  testWidgets('remove passkey clears the fields and collapses the section', (
+    tester,
+  ) async {
+    await bigScreen(tester);
+    late Entry entry;
+    await tester.runAsync(() async {
+      entry = await vault.addEntry(
+        EntryDraft.fromFields({
+          EntryField.title: 'Site',
+          EntryField.passkeyRelyingParty: 'example.com',
+          EntryField.passkeyCredentialId: 'abc123',
+          EntryField.passkeyPrivateKeyPem: '-----BEGIN PRIVATE KEY-----',
+        }),
+      );
+    });
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<VaultController>.value(
+        value: vault,
+        child: testApp(EntryEditScreen(entry: entry)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Site (relying party)'), findsOneWidget);
+
+    // « Retirer la passkey » : la section se referme, le bouton d'ajout
+    // revient.
+    await tester.ensureVisible(find.text('Retirer la passkey'));
+    await tester.tap(find.text('Retirer la passkey'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Site (relying party)'), findsNothing);
+    expect(find.text('Ajouter une passkey'), findsOneWidget);
+
+    // Enregistrer après retrait : les attributs passkey ont disparu du
+    // coffre (convention « vide == absent »).
+    await tester.ensureVisible(find.text('Enregistrer'));
+    await tester.tap(find.text('Enregistrer'));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 800)),
+    );
+    await tester.pump();
+
+    final saved = vault.allEntries.singleWhere((e) => e.title == 'Site');
+    expect(saved.hasAnyPasskey, isFalse);
+    expect(saved.passkeyCredentialId, isEmpty);
+    expect(saved.passkeyPrivateKeyPem, isEmpty);
+  });
 }

@@ -191,6 +191,7 @@
   "passkeyPrivateKey": "Privater Schlüssel",
   "passkeyPrivateKeyStored": "im Tresor gespeichert (verschlüsselt)",
   "passkeyAdd": "Passkey hinzufügen",
+  "passkeyRemove": "Passkey entfernen",
   "gnupgSection": "GnuPG-Schlüssel",
   "gnupgPublicKey": "Öffentlicher Schlüssel",
   "gnupgPrivateKey": "Privater Schlüssel",

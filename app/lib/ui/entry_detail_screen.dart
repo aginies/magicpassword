@@ -485,8 +485,10 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
 
           // Passkey (attributs KPEX_PASSKEY_*, convention KeePassXC) : affiché
           // et conservé, mais pas encore utilisable depuis l'app (création et
-          // usage : extension, phase 2).
-          if (e.hasPasskey) ...[
+          // usage : extension, phase 2). Critère : AU MOINS un attribut (même
+          // partiel) — comme le formulaire d'édition, sinon une entrée à
+          // relying party seule serait invisible ici.
+          if (e.hasAnyPasskey) ...[
             const SizedBox(height: 16),
             SectionTitle(l10n.passkeySection, top: 0),
             if (e.passkeyRelyingParty.isNotEmpty)
@@ -511,16 +513,17 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
                   l10n.passkeyUsername,
                 ),
               ),
-            _InfoRow(
-              icon: Icons.fingerprint,
-              label: l10n.passkeyCredentialId,
-              value: e.passkeyCredentialId,
-              onCopy: () => copySecret(
-                context,
-                e.passkeyCredentialId,
-                l10n.passkeyCredentialId,
+            if (e.passkeyCredentialId.isNotEmpty)
+              _InfoRow(
+                icon: Icons.fingerprint,
+                label: l10n.passkeyCredentialId,
+                value: e.passkeyCredentialId,
+                onCopy: () => copySecret(
+                  context,
+                  e.passkeyCredentialId,
+                  l10n.passkeyCredentialId,
+                ),
               ),
-            ),
             if (e.passkeyUserHandle.isNotEmpty)
               _InfoRow(
                 icon: Icons.badge,
@@ -532,11 +535,12 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
                   l10n.passkeyUserHandle,
                 ),
               ),
-            _InfoRow(
-              icon: Icons.lock,
-              label: l10n.passkeyPrivateKey,
-              value: l10n.passkeyPrivateKeyStored,
-            ),
+            if (e.passkeyPrivateKeyPem.isNotEmpty)
+              _InfoRow(
+                icon: Icons.lock,
+                label: l10n.passkeyPrivateKey,
+                value: l10n.passkeyPrivateKeyStored,
+              ),
           ],
 
           // Clé GnuPG : empreinte + matériel armored. La clé publique n'est

@@ -205,6 +205,7 @@
   "passkeyPrivateKey": "Clé privée",
   "passkeyPrivateKeyStored": "stockée dans le coffre (chiffrée)",
   "passkeyAdd": "Ajouter une passkey",
+  "passkeyRemove": "Retirer la passkey",
   "gnupgSection": "Clé GnuPG",
   "gnupgPublicKey": "Clé publique",
   "gnupgPrivateKey": "Clé privée",

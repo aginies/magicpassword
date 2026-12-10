@@ -594,6 +594,25 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
                   },
                 ),
               ]),
+              // Retirer la passkey : vide les cinq champs et referme la
+              // section (convention « vide == absent » : à l'enregistrement,
+              // les attributs passkey sont supprimés du coffre). Rien n'est
+              // écrit avant « Créer/Enregistrer » — pas de confirmation.
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => setState(() {
+                    _draft[EntryField.passkeyRelyingParty] = '';
+                    _draft[EntryField.passkeyUsername] = '';
+                    _draft[EntryField.passkeyCredentialId] = '';
+                    _draft[EntryField.passkeyUserHandle] = '';
+                    _draft[EntryField.passkeyPrivateKeyPem] = '';
+                    _showPasskey = false;
+                  }),
+                  icon: const Icon(Icons.delete_outline),
+                  label: Text(l10n.passkeyRemove),
+                ),
+              ),
             ] else ...[
               const SizedBox(height: 8),
               Align(
