@@ -111,10 +111,11 @@ Commands:
   list [query]      List entries, numbered (title, username, URL).
                     Aliases: ls, find, search.
   get <query>       Print the password of the matching entry.
+  apikey <query>    Print the entry's API key (aliases: key).
   code <query>      Print the entry's current TOTP code (error if none).
-  show <query>      Show entry details (password/2FA masked; notes as-is).
+  show <query>      Show entry details (secrets masked; notes as-is).
   shell             Interactive mode: unlock ONCE, then run commands
-                    (list / get / code / show) until `quit`.
+                    (list / get / apikey / code / show) until `quit`.
                     Bare `mpvault` on a terminal starts the shell.
   about             License and copyright details.
 
@@ -375,6 +376,8 @@ Future<int> cmdShow(
       '${hasPassword ? palette.green('set') : 'none'}');
   final hasOtp = entry.otpAuth != null && entry.otpAuth!.isNotEmpty;
   out('${palette.bold('2FA:')}      ${hasOtp ? palette.green('yes') : 'no'}');
+  final hasApiKey = entry.apiKey.isNotEmpty;
+  out('${palette.bold('API key:')}  ${hasApiKey ? palette.green('set') : 'none'}');
   if (entry.notes.isNotEmpty) {
     out('${palette.bold('Notes:')}');
     for (final line in const LineSplitter().convert(entry.notes)) {
@@ -407,6 +410,24 @@ Future<int> cmdGet(
     return 5;
   }
   out(password);
+  return 0;
+}, listed: listed);
+
+/// `apikey`: the entry's API key on stdout (one line, raw — copy-paste
+/// safe). Exit 5 if the entry has none.
+Future<int> cmdApiKey(
+  UnlockedVault vault,
+  String query,
+  Sink out,
+  Sink err, {
+  List<Entry>? listed,
+}) => resolveEntry(vault, query, err, (entry) {
+  final apiKey = entry.apiKey;
+  if (apiKey.isEmpty) {
+    err('mpvault: this entry has no API key.');
+    return 5;
+  }
+  out(apiKey);
   return 0;
 }, listed: listed);
 
@@ -491,6 +512,13 @@ Future<int> runCli(
         return 2;
       }
       return withVault(vaultPath, readPassword, err, (v) => cmdCode(v, query, out, err, now: now?.call()));
+    case 'apikey':
+    case 'key':
+      if (query.trim().isEmpty) {
+        err('mpvault apikey: missing query (title, number or search).');
+        return 2;
+      }
+      return withVault(vaultPath, readPassword, err, (v) => cmdApiKey(v, query, out, err));
     case 'show':
       if (query.trim().isEmpty) {
         err('mpvault show: missing query (title, number or search).');
@@ -580,6 +608,13 @@ Future<int> runShell(
         } else {
           await cmdCode(vault, arg, out, err, now: now?.call(), listed: listed);
         }
+      case 'apikey':
+      case 'key':
+        if (arg.trim().isEmpty) {
+          err('mpvault: apikey — missing query (title, number or search).');
+        } else {
+          await cmdApiKey(vault, arg, out, err, listed: listed);
+        }
       case 'show':
         if (arg.trim().isEmpty) {
           err('mpvault: show — missing query (title, number or search).');
@@ -604,6 +639,7 @@ String _shellHelp(Palette palette) => '''
 Commands:
   ${palette.bold('list [filter]')}     list entries, numbered (aliases: ls, find, search)
   ${palette.bold('get <query>')}       print the password
+  ${palette.bold('apikey <query>')}    print the API key (alias: key)
   ${palette.bold('code <query>')}      print the current TOTP code
   ${palette.bold('show <query>')}      show entry details (secrets masked, notes shown)
   ${palette.bold('help')}              this help

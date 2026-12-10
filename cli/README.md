@@ -14,6 +14,7 @@ dart compile exe bin/mpvault.dart -o mpvault   # standalone binary
 ```
 mpvault list [query]          # numbered list: title · username · URL
 mpvault get <query>           # plaintext password on stdout
+mpvault apikey <query>        # entry's API key on stdout (alias: key)
 mpvault code <query>          # current TOTP code (error if no 2FA)
 mpvault show <query>          # entry details (password/2FA masked; notes shown verbatim)
 mpvault shell                 # interactive mode (see below)
@@ -45,7 +46,7 @@ vault's multi-field search; an ambiguous query lists the numbered
 candidates (exit code 3).
 
 **Numbered selection**: `list` prints each entry with a number, and
-`get` / `code` / `show` accept that number — handy when titles are long or
+`get` / `apikey` / `code` / `show` accept that number — handy when titles are long or
 similar:
 
 ```
@@ -90,7 +91,7 @@ Vault locked. Bye.
 ```
 
 Shell commands: `list` / `ls` / `find` / `search` [filter], `get <query>`,
-`code <query>`, `show <query>` (query = number from the last list, exact
+`apikey <query>`, `code <query>`, `show <query>` (query = number from the last list, exact
 title, or search term), `help`, `about`, `quit` / `exit` / `q`. Run
 `./mpvault shell` explicitly, or just `./mpvault` (or `./mpvault --vault …`)
 on a terminal: interactive mode kicks in without a command.

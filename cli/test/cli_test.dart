@@ -32,6 +32,10 @@ void main() {
     vault.rootGroup.createEntry()
       ..title = 'NoPass'
       ..url = 'https://nopass.example';
+    vault.rootGroup.createEntry()
+      ..title = 'API'
+      ..username = 'svc'
+      ..apiKey = 'ak_test_123';
     final file = File(p.join(tempDir.path, 'magicpassword.mpvault'));
     await file.writeAsBytes(await vault.save(), flush: true);
     vault.lock();
@@ -336,6 +340,51 @@ void main() {
     });
   });
 
+  group('apikey', () {
+    test('prints the API key on stdout (alias: key)', () async {
+      final r = await run(vaultArgs('apikey') + ['API']);
+      expect(r.code, 0);
+      expect(r.out, contains('ak_test_123'));
+      expect(r.err, isEmpty);
+
+      final k = await run(vaultArgs('key') + ['API']);
+      expect(k.code, 0);
+      expect(k.out, contains('ak_test_123'));
+    });
+
+    test('numeric selection: apikey <number>', () async {
+      final r = await run(vaultArgs('apikey') + ['4']);
+      expect(r.code, 0);
+      expect(r.out, contains('ak_test_123'));
+    });
+
+    test('entry without API key → exit 5, message on stderr', () async {
+      final r = await run(vaultArgs('apikey') + ['GitHub']);
+      expect(r.code, 5);
+      expect(r.err.join('\n'), contains('has no API key'));
+      expect(r.out, isEmpty);
+    });
+
+    test('unknown entry → exit 4', () async {
+      expect((await run(vaultArgs('apikey') + ['Nope'])).code, 4);
+    });
+
+    test('missing query → exit 2', () async {
+      expect((await run(vaultArgs('apikey'))).code, 2);
+    });
+
+    test('show reports the API key as set/none (never printed)', () async {
+      final s = await run(vaultArgs('show') + ['API']);
+      expect(s.code, 0);
+      // Label padded for column alignment: 'API key:  set'.
+      expect(s.out.join('\n'), contains('API key:  set'));
+      expect(s.out.join('\n'), isNot(contains('ak_test_123')));
+
+      final n = await run(vaultArgs('show') + ['GitHub']);
+      expect(n.out.join('\n'), contains('API key:  none'));
+    });
+  });
+
   group('code', () {
     test('prints the TOTP code for a known instant', () async {
       // secret JBSWY3DPEHPK3PXP, fixed instant → deterministic expected code.
@@ -417,8 +466,8 @@ void main() {
 
     test('banner shows the entry count and the license notice', () async {
       final r = await runShellWith(['quit']);
-      // 3 entries in the test vault.
-      expect(r.out.join('\n'), contains('3 entries'));
+      // 4 entries in the test vault.
+      expect(r.out.join('\n'), contains('4 entries'));
       expect(r.out.join('\n'), contains('Copyright (C) 2025-2026  Antoine Ginies'));
     });
 
@@ -427,6 +476,12 @@ void main() {
       final text = r.out.join('\n');
       expect(text, contains('Password: set'));
       expect(text, isNot(contains('S3cr3t!')));
+    });
+
+    test('apikey works in the shell (by title and number)', () async {
+      final r = await runShellWith(['apikey API', 'key 4', 'quit']);
+      expect(r.code, 0);
+      expect(r.out.where((l) => l == 'ak_test_123').length, 2);
     });
 
     test('numeric selection works before any list (full-vault pool)', () async {
