@@ -508,6 +508,11 @@ Future<List<Entry>> cmdList(
       '${palette.dim('$number.')} ${palette.bold(padded)}',
       if (e.username.isNotEmpty) e.username,
       if (e.url.isNotEmpty) palette.dim(e.url),
+      // Passkey badge, same criterion as the app's list (credential ID +
+      // private key). A partial passkey is marked as such: it is stored, but
+      // not usable as-is — silent about it would be worse than noisy.
+      if (e.hasPasskey || e.hasAnyPasskey)
+        palette.dim(e.hasPasskey ? '[passkey]' : '[passkey?]'),
     ];
     out(parts.where((p) => p.isNotEmpty).join(' · '));
   }
@@ -538,6 +543,20 @@ Future<int> cmdShow(
   out('${palette.bold('2FA:')}      ${hasOtp ? palette.green('yes') : 'no'}');
   final hasApiKey = entry.apiKey.isNotEmpty;
   out('${palette.bold('API key:')}  ${hasApiKey ? palette.green('set') : 'none'}');
+  // Passkey: reported by site, never by material. The private key PEM is
+  // never printed (the app doesn't show it either); a *partial* passkey —
+  // some attributes but no credential ID + private key pair — is called out
+  // as such rather than reported as absent.
+  if (entry.hasAnyPasskey) {
+    final site = entry.passkeyRelyingParty.isNotEmpty
+        ? entry.passkeyRelyingParty
+        : entry.passkeyUsername;
+    final state = entry.hasPasskey ? 'yes' : 'partial';
+    final suffix = site.isEmpty ? '' : ' ($site)';
+    out('${palette.bold('Passkey:')}  ${palette.green(state)}$suffix');
+  } else {
+    out('${palette.bold('Passkey:')}  none');
+  }
   if (entry.notes.isNotEmpty) {
     out('${palette.bold('Notes:')}');
     for (final line in const LineSplitter().convert(entry.notes)) {

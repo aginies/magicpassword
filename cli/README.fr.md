@@ -116,6 +116,8 @@ Username: alice
 URL:      https://github.com
 Password: set
 2FA:      yes
+API key:  none
+Passkey:  none
 mpvault> quit
 Vault locked. Bye.
 ```
@@ -136,6 +138,17 @@ ligne gère aussi les flèches, Début/Fin, `Ctrl`+`Gauche` /
 `Haut` / `Bas` dans l'historique. Les titres ne sont complétés que si le coffre
 est déjà déverrouillé : le shell ne demande jamais le mot de passe maître en
 pleine ligne.
+
+`show` signale aussi une **passkey**, par relying party uniquement :
+`Passkey: yes (example.com)` si l'entrée en porte une complète (identifiant de
+credential + clé privée), `Passkey: partial (example.com)` si elle porte des
+attributs sans cette paire. La clé privée au format PEM n'est **jamais**
+imprimée — ni l'identifiant de credential, ni le user handle. `list` marque la
+même distinction avec un suffixe `[passkey]` / `[passkey?]`.
+
+Rappel : une passkey y est *conservée*, pas *utilisée* — MagicPassword n'effectue
+aucune cérémonie WebAuthn/FIDO2, il stocke les attributs (convention
+`KPEX_PASSKEY_*` de KeePassXC) pour qu'un autre outil puisse les employer.
 
 Sur un terminal, la sortie est légèrement stylée (titres en gras, URLs en
 gris, code TOTP en vert, erreurs en rouge) ; le style est désactivé quand

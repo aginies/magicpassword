@@ -31,11 +31,22 @@ void main() {
       ..password = 'pw';
     vault.rootGroup.createEntry()
       ..title = 'NoPass'
-      ..url = 'https://nopass.example';
+      ..url = 'https://nopass.example'
+      // Complete passkey (credential ID + private key): the badge criterion.
+      // No password — a passkey-only entry is the realistic case here.
+      ..passkeyRelyingParty = 'pass.example'
+      ..passkeyUsername = 'pk@example'
+      ..passkeyCredentialId = 'Y3JlZGVudGlhbA=='
+      ..passkeyUserHandle = 'dXNlcg=='
+      ..passkeyPrivateKeyPem = '-----BEGIN PRIVATE KEY-----\nZWt\n-----END PRIVATE KEY-----';
     vault.rootGroup.createEntry()
       ..title = 'API'
       ..username = 'svc'
-      ..apiKey = 'ak_test_123';
+      ..apiKey = 'ak_test_123'
+      // PARTIAL passkey: attributes but no private key. Must stay visible
+      // and be reported as partial, not as absent.
+      ..passkeyRelyingParty = 'api.example'
+      ..passkeyCredentialId = 'cGFydGlhbA==';
     final file = File(p.join(tempDir.path, 'magicpassword.mpvault'));
     await file.writeAsBytes(await vault.save(), flush: true);
     vault.lock();
@@ -74,6 +85,28 @@ void main() {
       expect(r.out.join('\n'), contains('1. GitHub · alice · https://github.com'));
       expect(r.out.join('\n'), contains('2. Fresh  · carol · https://fresh.io'));
       expect(r.out.join('\n'), contains('3. NoPass'));
+    });
+
+    test('passkey badge: complete and partial are distinguished', () async {
+      final r = await run(vaultArgs('list'));
+      expect(r.code, 0);
+      final text = r.out.join('\n');
+      // NoPass carries credential ID + private key; API only attributes.
+      expect(text, contains('3. NoPass')); // sanity: numbering unchanged
+      final noPass = text.split('\n').firstWhere((l) => l.contains('NoPass'));
+      final api = text.split('\n').firstWhere((l) => l.contains('API'));
+      expect(noPass, contains('[passkey]'));
+      expect(api, contains('[passkey?]'));
+      // An entry without a passkey stays unmarked.
+      final github = text.split('\n').firstWhere((l) => l.contains('GitHub'));
+      expect(github, isNot(contains('[passkey')));
+    });
+
+    test('the badge never leaks passkey material', () async {
+      final r = await run(vaultArgs('list'));
+      final text = r.out.join('\n');
+      expect(text, isNot(contains('BEGIN PRIVATE KEY')));
+      expect(text, isNot(contains('Y3JlZGVudGlhbA==')));
     });
 
     test('numeric selection: get / code / show <number>', () async {
@@ -343,6 +376,11 @@ void main() {
     });
   });
 
+  /// The `Passkey:` line of a `show` output (whitespace-insensitive on the
+  /// label padding, which varies with the other labels).
+  String passkeyLine(({int code, List<String> out, List<String> err}) r) =>
+      r.out.firstWhere((l) => l.trimLeft().startsWith('Passkey:'));
+
   group('show', () {
     test('prints details without revealing the password', () async {
       final r = await run(vaultArgs('show') + ['GitHub']);
@@ -386,6 +424,47 @@ void main() {
       final r = await run(vaultArgs('show') + ['NoPass']);
       expect(r.code, 0);
       expect(r.out.join('\n'), contains('Password: none'));
+    });
+
+    test('complete passkey → reported with its relying party', () async {
+      final r = await run(vaultArgs('show') + ['NoPass']);
+      expect(r.code, 0);
+      final text = r.out.join('\n');
+      expect(text, contains('Passkey:'));
+      expect(text, contains('yes'));
+      expect(text, contains('pass.example'));
+    });
+
+    test('partial passkey → reported as partial, not as absent', () async {
+      // Attributes without the credential ID + private key pair: the vault
+      // keeps them and the user must be able to see and fix them.
+      final r = await run(vaultArgs('show') + ['API']);
+      expect(r.code, 0);
+      // Assert on the Passkey line only: this entry has `API key: none`, so
+      // a whole-output `isNot(contains('none'))` would pass for the wrong
+      // reason.
+      expect(passkeyLine(r), contains('partial'));
+      expect(passkeyLine(r), isNot(contains('none')));
+      expect(passkeyLine(r), contains('api.example'));
+    });
+
+    test('no passkey → Passkey: none', () async {
+      final r = await run(vaultArgs('show') + ['GitHub']);
+      expect(r.code, 0);
+      expect(passkeyLine(r), contains('none'));
+    });
+
+    test('the passkey private key is NEVER printed', () async {
+      // The app doesn't render the PEM either; a terminal transcript ends up
+      // in scrollback and shell history, so `show` must not either.
+      final r = await run(vaultArgs('show') + ['NoPass']);
+      expect(r.code, 0);
+      final text = r.out.join('\n');
+      expect(text, isNot(contains('BEGIN PRIVATE KEY')));
+      expect(text, isNot(contains('ZWt')));
+      // The non-secret attributes remain: reporting the passkey without
+      // leaking its material is the whole point.
+      expect(text, contains('pass.example'));
     });
 
     test('unknown entry → exit 4', () async {

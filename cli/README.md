@@ -113,6 +113,8 @@ Username: alice
 URL:      https://github.com
 Password: set
 2FA:      yes
+API key:  none
+Passkey:  none
 mpvault> quit
 Vault locked. Bye.
 ```
@@ -135,6 +137,17 @@ already unlocked — the shell never prompts for the master password mid-line.
 
 For use *outside* the shell — typing `mpvault <TAB>` in your own terminal —
 `mpvault completion <shell>` prints a completion script for **bash**, **zsh**
+
+`show` also reports a **passkey**, by relying party only:
+`Passkey: yes (example.com)` when the entry carries a complete one (credential
+ID + private key), `Passkey: partial (example.com)` when it carries some
+attributes but not that pair. The private key PEM is **never** printed — nor is
+the credential ID or the user handle. `list` marks the same distinction with a
+`[passkey]` / `[passkey?]` suffix.
+
+Note that a passkey here is *stored*, not *used*: MagicPassword performs no
+WebAuthn/FIDO2 ceremony, it keeps the attributes (KeePassXC's `KPEX_PASSKEY_*`
+convention) so another tool can use them.
 
 On a terminal, output is lightly styled (bold titles, dim URLs, green TOTP
 code, red errors); styling is disabled when stdout is not a tty or when
