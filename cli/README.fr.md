@@ -62,7 +62,9 @@ Le **mot de passe maître est lu sur l'entrée standard** (jamais en argument de
 ligne de commande — il finirait dans l'historique du shell). Sur un terminal,
 l'invite « Master password: » s'affiche sur stderr et la saisie est **masquée**
 (pas d'écho, comme `sudo` / `gpg` : rien ne s'affiche, pas même des `*` — la
-longueur ne fuit pas). Sur un tube, la ligne est lue telle quelle :
+longueur ne fuit pas). Dans le shell, l'avis de licence GPL s'affiche juste
+au-dessus, sur le même flux : les deux ne peuvent pas s'entrelacer. Sur un
+tube, la ligne est lue telle quelle :
 
 ```bash
 ./mpvault get GitHub                          # invite + saisie masquée
@@ -96,10 +98,10 @@ Déverrouille le coffre **une seule fois**, puis exécute les commandes jusqu'à
 
 ```
 $ ./mpvault --vault vault.mpvault         # aucune commande, sur un terminal :
-Master password: ********                 #   le shell démarre directement
-Copyright (C) 2025-2026  Antoine Ginies
+Copyright (C) 2025-2026  Antoine Ginies   #   avis de licence d'abord,
 This program comes with ABSOLUTELY NO WARRANTY; for details type 'about'.
 ...
+Master password: ********                 #   puis le coffre est déverrouillé
 Vault unlocked — 42 entries. Type help for commands, about for license, quit to exit.
 mpvault> list
 1. GitHub   · alice · https://github.com

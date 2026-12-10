@@ -708,6 +708,11 @@ Future<int> runCli(
       out(_about);
       return 0;
     case 'shell':
+      // The notice is printed *before* unlocking, on `err` — the same sink as
+      // the « Master password: » prompt — so the two cannot interleave and the
+      // license always shows above the prompt. It stays off `out` so it never
+      // lands in a piped stdout.
+      err(_notice);
       return withVault(
         vaultPath,
         readPassword,
@@ -751,7 +756,8 @@ Future<int> runShell(
   // numeric selection outside the shell, so `get 3` works right away.
   var listed = vault.entries;
   final count = vault.entries.length;
-  out(_notice);
+  // The license notice was already printed by `runCli`, before the master
+  // password was asked for.
   out('${palette.green('Vault unlocked')} — '
       '${palette.bold('$count')} ${count == 1 ? 'entry' : 'entries'}. '
       'Type ${palette.bold('help')} for commands, '

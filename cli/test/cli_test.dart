@@ -539,7 +539,32 @@ void main() {
       final r = await runShellWith(['quit']);
       // 4 entries in the test vault.
       expect(r.out.join('\n'), contains('4 entries'));
-      expect(r.out.join('\n'), contains('Copyright (C) 2025-2026  Antoine Ginies'));
+      expect(r.err.join('\n'), contains('Copyright (C) 2025-2026  Antoine Ginies'));
+    });
+
+    test('the license notice precedes the master password prompt', () async {
+      // The notice is on `err` (same sink as the prompt) and emitted before
+      // the password is read: order, not just presence, is the point.
+      final events = <String>[];
+      await runCli(
+        vaultArgs('shell'),
+        readPassword: () async {
+          events.add('password');
+          return password;
+        },
+        readLine: () async => 'quit',
+        out: events.add,
+        err: events.add,
+        prompt: (_) => events.add('prompt'),
+      );
+      final notice = events.indexWhere((e) => e.contains('Antoine Ginies'));
+      final ask = events.indexWhere((e) => e == 'password');
+      expect(notice, isNonNegative);
+      expect(ask, isNonNegative);
+      expect(notice, lessThan(ask), reason: 'notice came after the prompt');
+      // And it must not pollute a piped stdout.
+      expect(events.where((e) => e.startsWith('out:') && e.contains('WARRANTY')),
+          isEmpty);
     });
 
     test('show works in the shell', () async {

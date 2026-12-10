@@ -59,8 +59,9 @@ and the others are named on stderr rather than hidden.
 The **master password is read from stdin** (never as an argument — it would
 end up in the shell history). On a terminal, the "Master password:" prompt is
 shown on stderr and the input is **masked** (no echo, like `sudo` / `gpg`:
-nothing is displayed, not even `*` — the length does not leak). On a pipe,
-the line is read as-is:
+nothing is displayed, not even `*` — the length does not leak). In the shell
+the GPL notice is printed just above it, on the same stream so the two cannot
+interleave. On a pipe, the line is read as-is:
 
 ```bash
 ./mpvault get GitHub                          # prompt + masked input
@@ -94,10 +95,10 @@ the vault is locked on exit:
 
 ```
 $ ./mpvault --vault vault.mpvault         # no command, on a terminal:
-Master password: ********                 #   the shell starts directly
-Copyright (C) 2025-2026  Antoine Ginies
+Copyright (C) 2025-2026  Antoine Ginies   #   license notice first,
 This program comes with ABSOLUTELY NO WARRANTY; for details type 'about'.
 ...
+Master password: ********                 #   then the vault is unlocked
 Vault unlocked — 42 entries. Type help for commands, about for license, quit to exit.
 mpvault> list
 1. GitHub   · alice · https://github.com
