@@ -1236,9 +1236,11 @@ class VaultController extends ChangeNotifier {
       // antérieures au champ) : l'export le reporte dans la note.
       entryType:
           entry.entryType.isEmpty ? entry.resolvedType.name : entry.entryType,
-      // Aucun champ passkey : la retenue est décidée ici, pas dans `core`,
-      // exactement comme la politique GnuPG (`hasGnupg`) est appliquée dans
-      // l'app et non dans l'exporteur.
+      // Aucun champ passkey ne part : la retenue est **déjà** garantie par
+      // `core` (`exportPasswordCsv` ignore `passkeyPrivateKeyPem`, quel que
+      // soit l'appelant). Le filtre d'ici n'est que de la défense en
+      // profondeur — il garde l'export de l'app cohérent même si la politique
+      // de `core` changeait — et pas le seul rempart.
       customFields: entry.customFields,
     );
   }
