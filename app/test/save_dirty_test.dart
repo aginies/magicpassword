@@ -47,6 +47,25 @@ void main() {
     return (ctrl, () => writes);
   }
 
+  /// Sondage : attend que [condition] devienne vraie, au plus [timeout].
+  ///
+  /// Remplace un `Future.delayed` à durée figée. L'écriture déclenchée par
+  /// [VaultController.scheduleSave] (ou par `lock`) est **asynchrone** : le
+  /// minuteur parte, puis `save()` sérialise le KDBX4, chiffre et écrit le
+  /// fichier — et `onSaved` n'est appelé qu'après. Une marge de 200 ou 300 ms
+  /// passe sur une machine de développement et expire sur un runner CI chargé :
+  /// le test devenait alors un tirage au sort. L'attente est ici liée à un
+  /// événement observable, plus à une horloge.
+  Future<void> waitUntil(
+    bool Function() condition, {
+    Duration timeout = const Duration(seconds: 10),
+  }) async {
+    final deadline = DateTime.now().add(timeout);
+    while (!condition() && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+  }
+
   test('save() sans modification n\'écrit pas', () async {
     await writeVault();
     final (ctrl, writes) = await openController();
@@ -81,9 +100,9 @@ void main() {
     expect(writes(), 0, reason: 'la sauvegarde est différée');
     expect(entry.isFavorite, isTrue, reason: 'l\'UI est notifiée tout de suite');
 
-    await Future<void>.delayed(
-      VaultController.saveDebounce + const Duration(milliseconds: 200),
-    );
+    // On sonde jusqu'à ce que l'écriture déclenchée par le minuteur soit
+    // comptabilisée, plutôt que de dormir une marge fixe (voir [waitUntil]).
+    await waitUntil(() => writes() > 0);
     expect(writes(), 1, reason: 'trois clics = une écriture');
     ctrl.dispose();
   });
@@ -112,9 +131,9 @@ void main() {
     expect(ctrl.isUnlocked, isFalse);
 
     // L'écriture est asynchrone (le verrouillage, lui, est synchrone) : on
-    // laisse la chaîne se terminer, puis on relit le fichier avec le mot de
-    // passe — la modification doit y être.
-    await Future<void>.delayed(const Duration(milliseconds: 300));
+    // sonde jusqu'à ce qu'elle soit terminée, puis on relit le fichier avec le
+    // mot de passe — la modification doit y être.
+    await waitUntil(() => writes() > 0);
     expect(writes(), 1);
 
     final bytes = await File(vaultPath).readAsBytes();
