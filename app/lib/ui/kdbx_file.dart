@@ -38,11 +38,11 @@ Future<KdbxFileBytes?> pickKdbxFile() async {
   return KdbxFileBytes(name: file.name, bytes: bytes);
 }
 
-/// Écrit un fichier binaire (export KDBX chiffré) et retourne son chemin.
+/// Écrit une sauvegarde chiffrée du coffre et retourne son chemin.
 ///
-/// Même plomberie que `writeCsvFile` (dialogue « Enregistrer sous… », repli
-/// mobile) mais en octets — le contenu est **chiffré**, aucune mise en garde
-/// « fichier en clair » n'est nécessaire.
+/// Le contenu est l'enveloppe **MPQ1** du coffre (chiffrée, rouvrable avec
+/// le mot de passe maître) — pas un KDBX standard : l'extension `.mpvault`
+/// évite de promettre une ouverture par KeePassXC/KeePass.
 ///
 /// Retourne `null` si l'utilisateur annule le dialogue.
 Future<String?> writeKdbxFile(
@@ -54,7 +54,7 @@ Future<String?> writeKdbxFile(
   final stamp = (now ?? DateTime.now()).toIso8601String().substring(0, 10);
   return writeBytesFile(
     bytes,
-    suggestedName: suggestedName ?? 'magicpassword-$stamp.kdbx',
+    suggestedName: suggestedName ?? 'magicpassword-$stamp.mpvault',
     saveLocation: saveLocation,
   );
 }
@@ -83,13 +83,27 @@ Future<String?> writeBytesFile(
     // l'utilisateur (sauf sur mobile, où le dialogue n'existe pas).
     if (!_isMobile || saveLocation != null) return null;
     final dir = await getApplicationDocumentsDirectory();
-    path = p.join(dir.path, name);
+    path = await _uniquePath(p.join(dir.path, name));
   }
 
   final file = File(path);
   await file.parent.create(recursive: true);
   await file.writeAsBytes(bytes, flush: true);
   return file.path;
+}
+
+/// Suffixe numérique si [path] existe déjà : le repli mobile écrit sans
+/// dialogue, un nom à date seule écraserait silencieusement un export du
+/// même jour.
+Future<String> _uniquePath(String path) async {
+  if (!await File(path).exists()) return path;
+  final dir = p.dirname(path);
+  final base = p.basenameWithoutExtension(path);
+  final ext = p.extension(path);
+  for (var i = 2;; i++) {
+    final candidate = p.join(dir, '$base-$i$ext');
+    if (!await File(candidate).exists()) return candidate;
+  }
 }
 
 bool get _isMobile =>

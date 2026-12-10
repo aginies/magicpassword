@@ -531,11 +531,11 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
-  String get exportKdbx => 'Exporter le coffre (KDBX, chiffré)';
+  String get exportKdbx => 'Exporter le coffre (sauvegarde chiffrée, .mpvault)';
 
   @override
   String get exportKdbxHint =>
-      'Sauvegarde complète et chiffrée : se rouvre avec votre mot de passe maître.';
+      'Sauvegarde complète et chiffrée (format MagicPassword, pas un KDBX standard) : se rouvre avec votre mot de passe maître.';
 
   @override
   String exportKdbxDone(String path) {

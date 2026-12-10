@@ -850,13 +850,13 @@ abstract class AppLocalizations {
   /// No description provided for @exportKdbx.
   ///
   /// In fr, this message translates to:
-  /// **'Exporter le coffre (KDBX, chiffré)'**
+  /// **'Exporter le coffre (sauvegarde chiffrée, .mpvault)'**
   String get exportKdbx;
 
   /// No description provided for @exportKdbxHint.
   ///
   /// In fr, this message translates to:
-  /// **'Sauvegarde complète et chiffrée : se rouvre avec votre mot de passe maître.'**
+  /// **'Sauvegarde complète et chiffrée (format MagicPassword, pas un KDBX standard) : se rouvre avec votre mot de passe maître.'**
   String get exportKdbxHint;
 
   /// No description provided for @exportKdbxDone.

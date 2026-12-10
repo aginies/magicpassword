@@ -58,7 +58,9 @@ void main() {
           return p.join(tempDir.path, name);
         },
       );
-      expect(suggested, 'magicpassword-2026-12-01.kdbx');
+      // .mpvault (et non .kdbx) : le contenu est l'enveloppe MPQ1 du
+      // coffre, pas un KDBX standard que KeePassXC saurait ouvrir.
+      expect(suggested, 'magicpassword-2026-12-01.mpvault');
     });
   });
 
@@ -266,6 +268,101 @@ void main() {
       expect(vault.allEntries.where((e) => e.title == 'Fresh'), hasLength(1));
       final fresh = vault.allEntries.singleWhere((e) => e.title == 'Fresh');
       expect(fresh.password, 'pw');
+    });
+
+    testWidgets('regression: same matchKey and empty matchKey entries all '
+        'import distinctly', (tester) async {
+      // Création du coffre source + I/O réelles : hors zone FakeAsync
+      // (runAsync), comme le setUp des autres tests — sinon le test attend
+      // une I/O que le faux horloge ne complétera jamais.
+      late Uint8List bytes;
+      final targetFile = File(p.join(tempDir.path, 'target2.mpvault'));
+      final targetVault = VaultController(vaultPath: targetFile.path);
+      await tester.runAsync(() async {
+        // Source : deux entrées de MÊME clé hôte+utilisateur (GitHub/alice
+        // avec des mots de passe différents) et deux entrées SANS URL ni
+        // utilisateur (clé de match vide : GnuPG, clé API…) — collision
+        // possible si la sélection repassait par matchKey.
+        final source = await VaultFile.create('master', config: fastConfig);
+        final g = source.rootGroup.createGroup('Web');
+        g.createEntry()
+          ..title = 'GitHub work'
+          ..url = 'https://github.com'
+          ..username = 'alice'
+          ..password = 'pw-work';
+        g.createEntry()
+          ..title = 'GitHub perso'
+          ..url = 'https://github.com'
+          ..username = 'alice'
+          ..password = 'pw-perso';
+        source.rootGroup.createEntry()
+          ..title = 'GnuPG key'
+          ..notes = 'cle de signature';
+        source.rootGroup.createEntry()
+          ..title = 'API key'
+          ..apiKey = 'ak-123';
+        final sourceFile = File(p.join(tempDir.path, 'collide.mpvault'));
+        await sourceFile.writeAsBytes(await source.save(), flush: true);
+        bytes = await sourceFile.readAsBytes();
+
+        // Coffre cible vide : tout est « ajout » et coché par défaut.
+        final target = await VaultFile.create('master', config: fastConfig);
+        await targetFile.writeAsBytes(await target.save(), flush: true);
+        // Déverrouillage (I/O + KDF réelles) : dans runAsync également.
+        await targetVault.unlock('master');
+      });
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider<VaultController>.value(
+          value: targetVault,
+          child: testApp(
+            KdbxImportScreen(
+              picker: () async =>
+                  KdbxFileBytes(name: 'collide.mpvault', bytes: bytes),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Choisir un fichier KDBX…'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.enterText(find.byType(TextField).first, 'master');
+      await tester.pump();
+      await tester.tap(find.text('Lire le fichier'));
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 500)),
+      );
+      await tester.pump();
+
+      // 4 ajouts, tous cochés par défaut.
+      await tester.tap(find.text('Importer 4'));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 500)),
+      );
+      await tester.pump();
+
+      // Les 4 entrées sont écrites, chacune avec SA valeur : ni doublon de
+      // la mauvaise entrée, ni entrée perdue (ancienne collision matchKey).
+      expect(targetVault.allEntries, hasLength(4));
+      expect(
+        targetVault.allEntries.singleWhere((e) => e.title == 'GitHub work')
+            .password,
+        'pw-work',
+      );
+      expect(
+        targetVault.allEntries.singleWhere((e) => e.title == 'GitHub perso')
+            .password,
+        'pw-perso',
+      );
+      expect(targetVault.allEntries.singleWhere((e) => e.title == 'GnuPG key')
+          .notes, 'cle de signature');
+      expect(
+        targetVault.allEntries.singleWhere((e) => e.title == 'API key')
+            .apiKey,
+        'ak-123',
+      );
+      targetVault.lock();
     });
   });
 }

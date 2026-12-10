@@ -100,6 +100,10 @@ class _KdbxImportScreenState extends State<KdbxImportScreen> {
         incoming: imported.entries.map((e) => e.toImportedEntry()),
       );
       if (!mounted) return;
+      // Le fichier est lu : le mot de passe du fichier source ne doit pas
+      // traîner dans le champ (arbre de widgets / mémoire). En cas
+      // d'échec on le laisse pour faciliter la nouvelle saisie.
+      _passwordCtrl.clear();
       setState(() {
         _imported = imported;
         _plan = plan;
@@ -137,15 +141,16 @@ class _KdbxImportScreenState extends State<KdbxImportScreen> {
     if (plan == null || _selected.isEmpty) return;
     final l10n = AppLocalizations.of(context);
     final vault = context.read<VaultController>();
-    // Les indices cochés pointent vers les items du plan ; on repasse par
-    // l'entrée photographiée d'origine (écriture sans perte).
-    final byMatchKey = <String, KdbxImportEntry>{
-      for (final e in _imported!.entries) e.toImportedEntry().matchKey: e,
-    };
+    // Les indices cochés pointent vers les items du plan ; [planImport]
+    // émet exactement un item par entrée entrante, dans l'ordre : l'item i
+    // correspond à _imported!.entries[i]. Le passage par matchKey était
+    // faux : deux entrées sans URL ni utilisateur (clé vide : GnuPG, clé
+    // API, identité…) ou de même hôte+utilisateur entraient en collision
+    // et la mauvaise entrée était importée (ou des entrées perdues).
+    final imported = _imported!.entries;
     final selected = <KdbxImportEntry>[
       for (final index in _selected.toList()..sort())
-        if (byMatchKey[plan.items[index].entry.matchKey] != null)
-          byMatchKey[plan.items[index].entry.matchKey]!,
+        if (index < imported.length) imported[index],
     ];
     final groupName = _groupCtrl.text.trim();
     setState(() => _busy = true);

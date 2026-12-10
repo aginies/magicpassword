@@ -517,11 +517,12 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
-  String get exportKdbx => 'Coffer exportieren (KDBX, verschlüsselt)';
+  String get exportKdbx =>
+      'Coffer exportieren (verschlüsseltes Backup, .mpvault)';
 
   @override
   String get exportKdbxHint =>
-      'Vollständiges verschlüsseltes Backup: öffnet sich mit Ihrem Hauptschlüssel wieder.';
+      'Vollständiges verschlüsseltes Backup (MagicPassword-Format, kein standard-KDBX): öffnet sich mit Ihrem Hauptschlüssel wieder.';
 
   @override
   String exportKdbxDone(String path) {

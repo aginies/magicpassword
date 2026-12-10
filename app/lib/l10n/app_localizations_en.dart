@@ -513,11 +513,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get exportKdbx => 'Export vault (KDBX, encrypted)';
+  String get exportKdbx => 'Export vault (encrypted backup, .mpvault)';
 
   @override
   String get exportKdbxHint =>
-      'Full lossless encrypted backup: reopens with your master password.';
+      'Full lossless encrypted backup (MagicPassword format, not standard KDBX): reopens with your master password.';
 
   @override
   String exportKdbxDone(String path) {
