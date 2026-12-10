@@ -42,6 +42,7 @@ class GroupController extends ChangeNotifier {
     this._vaultKey,
     SecretStore? store,
     this._config = groupVaultConfig,
+    this._onGroupsSynced,
   }) : _store = store ?? const KeystoreSecretStore();
 
   /// Paramètres KDF des coffres de groupe.
@@ -67,6 +68,12 @@ class GroupController extends ChangeNotifier {
   /// `null` quand il est verrouillé : c'est elle qui scelle/descelle `K_g`
   /// pour les autres appareils du compte.
   final Uint8List? Function()? _vaultKey;
+
+  /// Rappel après chaque rechargement réussi de la liste des groupes, avec
+  /// les noms des groupes actuellement connus. Le coffre personnel s'en sert
+  /// pour purger les tags `partagé:<groupe>` devenus orphelins (groupe supprimé
+  /// ou quitté) — voir `VaultController.pruneSharedTags`.
+  final Future<void> Function(Set<String> groupNames)? _onGroupsSynced;
 
   /// Sceaux déjà déposés pendant la session (`'<groupId>:v<version>'`) : une
   /// ouverture de groupe ne repousse pas le même blob à chaque fois.
@@ -155,9 +162,18 @@ class GroupController extends ChangeNotifier {
   Future<void> refresh() async {
     final client = _requireClient();
     await _run(() async {
-      _groups = await client.list();
+      await _syncGroups(client);
       await _resealKnown(client);
     });
+  }
+
+  /// Recharge [_groups] depuis le serveur puis prévient [_onGroupsSynced]
+  /// (purge des tags `partagé:` orphelins côté coffre personnel).
+  Future<void> _syncGroups(GroupClient client) async {
+    _groups = await client.list();
+    await _onGroupsSynced?.call(
+      _groups.map((g) => g.name).toSet(),
+    );
   }
 
   /// Redépose le sceau de chaque groupe dont cet appareil possède une clé à
@@ -215,7 +231,7 @@ class GroupController extends ChangeNotifier {
       } on SyncException {
         // Push initial manqué : le blob partira au prochain saveGroup.
       }
-      _groups = await client.list();
+      await _syncGroups(client);
     });
     return groupId;
   }
@@ -252,7 +268,7 @@ class GroupController extends ChangeNotifier {
       _sessionKeys[code.groupId] = code;
       await _publishSeal(client, code);
       groupId = code.groupId;
-      _groups = await client.list();
+      await _syncGroups(client);
     });
     return groupId;
   }
@@ -460,7 +476,7 @@ class GroupController extends ChangeNotifier {
       await _store.delete(_storageKey(groupId));
       _sessionKeys.remove(groupId);
       if (_active?.id == groupId) closeGroup();
-      _groups = await client.list();
+      await _syncGroups(client);
     });
   }
 

@@ -7,6 +7,12 @@ import 'package:magicpassword_core/magicpassword_core.dart';
 import '../storage/vault_storage.dart';
 import 'failure.dart';
 
+/// Préfixe du tag ajouté à l'entrée **personnelle** quand elle est copiée dans
+/// un groupe (`partagé:<nom>`). Sert de repère visuel dans la liste du coffre ;
+/// aucun stockage supplémentaire n'est créé. Les tags orphelins (groupe qui
+/// n'existe plus) sont nettoyés par [VaultController.pruneSharedTags].
+const String sharedTagPrefix = 'partagé:';
+
 /// Filtre de la liste du coffre.
 enum EntryFilter { all, favorites, weak, reused, breached }
 
@@ -867,6 +873,39 @@ class VaultController extends ChangeNotifier {
     if (current.contains(tag)) return;
     _invalidateCaches();
     entry.tags = [...current, tag].join(', ');
+    scheduleSave();
+    notifyListeners();
+  }
+
+  /// Retire les tags `partagé:<groupe>` dont le groupe n'existe plus
+  /// ([currentGroupNames] = noms des groupes actuellement connus) et sauvegarde
+  /// si quelque chose a changé.
+  ///
+  /// Le marquage [sharedTagPrefix] est purement visuel : sans ce nettoyage, un
+  /// tag « partagé : XX » survivrait éternellement à la suppression ou au
+  /// départ du groupe, et l'entrée afficherait un partage fantôme. Appelé après
+  /// chaque rechargement réussi de la liste des groupes ([GroupController]).
+  /// Ne fait rien si le coffre est verrouillé.
+  Future<void> pruneSharedTags(Set<String> currentGroupNames) async {
+    if (!isUnlocked) return;
+    var changed = false;
+    for (final e in _vault!.entries) {
+      if (!e.tags.contains(sharedTagPrefix)) continue;
+      final tags = e.tags
+          .split(RegExp(r'[,.]\s*|\s+'))
+          .where((t) => t.isNotEmpty)
+          .toList();
+      final kept = tags
+          .where((t) =>
+              !t.startsWith(sharedTagPrefix) ||
+              currentGroupNames.contains(t.substring(sharedTagPrefix.length)))
+          .toList();
+      if (kept.length == tags.length) continue;
+      e.tags = kept.join(', ');
+      changed = true;
+    }
+    if (!changed) return;
+    _invalidateCaches();
     scheduleSave();
     notifyListeners();
   }

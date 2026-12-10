@@ -41,6 +41,10 @@ Future<void> main() async {
     clientFactory: sync.openGroupClient,
     selfEmail: () => sync.email,
     vaultKey: () => vault.keyMaterial,
+    // Chaque rechargement de la liste des groupes purge les tags
+    // `partagé:<groupe>` orphelins du coffre personnel (groupe supprimé ou
+    // quitté) : sinon l'entrée continuerait d'afficher un partage fantôme.
+    onGroupsSynced: (names) => vault.pruneSharedTags(names),
   );
 
   vault.onSaved = sync.pushAfterSave;
