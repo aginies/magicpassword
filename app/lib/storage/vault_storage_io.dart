@@ -14,6 +14,31 @@ const _appDirName = 'magicpassword';
 
 VaultStorage createVaultStorage() => _IoVaultStorage();
 
+/// Restreint le coffre à son propriétaire (`chmod 0600`), **au mieux**.
+///
+/// Sans cela le fichier naît sous l'umask du processus (souvent `0022`, donc
+/// `0644`) : un autre utilisateur de la machine pourrait lire le blob. Il est
+/// chiffré, donc ce n'est pas une fuite — c'est de la défense en
+/// profondeur, et un coffre qui n'attire pas l'attention.
+///
+/// `dart:io` n'expose aucun moyen de créer un fichier avec un mode donné ni
+/// de le changer, d'où l'appel à `chmod`. « Au mieux » = jamais bloquant : un
+/// échec (chmod absent, système de fichiers sans bits Unix) ne doit pas
+/// empêcher d'enregistrer le coffre.
+///
+/// N'a d'effet que sur Linux/macOS. Ailleurs :
+/// - Windows n'a pas de bits de permission POSIX ; les ACL sont héritées du
+///   répertoire, et le Documents de l'application est déjà scopé utilisateur ;
+/// - Android/iOS sandboxent l'app : personne d'autre ne lit son stockage.
+void restrictVaultFilePermissions(String path) {
+  if (!Platform.isLinux && !Platform.isMacOS) return;
+  try {
+    Process.runSync('chmod', ['0600', path]);
+  } catch (_) {
+    // chmod introuvable ou refusé : le coffre reste chiffré.
+  }
+}
+
 /// Dossier de données de l'app sous Linux, selon la XDG Base Directory
 /// Specification : `$XDG_DATA_HOME/magicpassword` (défaut
 /// `~/.local/share/magicpassword`).
@@ -86,14 +111,21 @@ bool moveVaultFile(String from, String to) {
     return false;
   }
   try {
-    // Même volume : simple renommage (atomique, conserve les droits).
+    // Même volume : simple renommage (atomique, conserve les droits). Le
+    // renommage préserve le mode de la source — y compris un `0644` hérité
+    // d'une version antérieure — donc on resserre après coup.
     source.renameSync(to);
+    restrictVaultFilePermissions(to);
     return true;
   } on FileSystemException {
     // Volumes différents (EXDEV) : copie puis suppression de la source.
   }
   try {
     target.writeAsBytesSync(source.readAsBytesSync(), flush: true);
+    // La copie repart de l'umask du processus et **oublie les droits de la
+    // source** : sans cette ligne, déplacer le coffre entre deux volumes le
+    // rendait lisible par les autres utilisateurs.
+    restrictVaultFilePermissions(to);
   } catch (_) {
     return false;
   }
@@ -195,7 +227,13 @@ class _IoVaultStorage implements VaultStorage {
 
   @override
   Future<void> writeBytes(String path, Uint8List bytes) async {
-    await File(path).writeAsBytes(bytes, flush: true);
+    final file = File(path);
+    // Le mode ne se change qu'à la création : les écritures suivantes
+    // conservent celui déjà en place — et inutile de relancer un processus
+    // à chaque enregistrement.
+    final isNew = !file.existsSync();
+    await file.writeAsBytes(bytes, flush: true);
+    if (isNew) restrictVaultFilePermissions(path);
   }
 
   @override
