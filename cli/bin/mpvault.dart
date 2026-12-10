@@ -3,11 +3,10 @@ import 'dart:io';
 import 'package:mpvault_cli/mpvault_cli.dart';
 
 Future<void> main(List<String> args) async {
-  // Sur un terminal, sans commande explicite : mode interactif
-  // (déverrouiller une fois, puis enchaîner list / get / code).
-  // Sur un pipe, on garde l'usage. `--vault X` seul compte comme « sans
-  // commande » : le shell hérite des options.
-  const known = {'list', 'ls', 'get', 'code', 'shell', 'help'};
+  // On a terminal, without an explicit command: interactive mode (unlock
+  // once, then list / get / code / show). On a pipe, keep the usage.
+  // `--vault X` alone counts as "no command": the shell inherits options.
+  const known = {'list', 'ls', 'find', 'search', 'get', 'code', 'show', 'shell', 'help'};
   final hasCommand =
       args.any((a) => !a.startsWith('-') && known.contains(a));
   var argv = args;
@@ -15,22 +14,23 @@ Future<void> main(List<String> args) async {
     argv = ['shell', ...args];
   }
 
-  // UNE seule subscription stdin, partagée entre le mot de passe maître et
-  // les commandes du shell (stdin est mono-souscription). La subscription
-  // est annulée avant la sortie : sinon elle maintient la boucle d'événements
-  // vivante et le process ne se termine pas.
+  // ONE single stdin subscription, shared between the master password and
+  // the shell commands (stdin is single-subscription). The subscription is
+  // cancelled before exit: otherwise it keeps the event loop alive and the
+  // process would not terminate.
   final lines = stdinLineStream();
 
   final code = await runCli(
     argv,
     readPassword: () => readPasswordFromReader(lines.read),
     readLine: lines.read,
-    // Un appel = une ligne : le retour à la ligne est ajouté ici (les tests
-    // collectent les lignes brutes, sans \n).
+    // One call = one line: the newline is added here (tests collect the
+    // raw lines, without \n).
     out: (line) => stdout.writeln(line),
     err: (line) => stderr.writeln(line),
-    // Invite du shell : write brut (pas de \n ajouté).
+    // Shell prompt: raw write (no \n appended).
     prompt: stderr.write,
+    palette: Palette.fromEnvironment(Platform.environment),
   );
   await lines.cancel();
   exitCode = code;

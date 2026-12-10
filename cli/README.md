@@ -1,83 +1,97 @@
-# mpvault — CLI MagicPassword
+# mpvault — MagicPassword CLI
 
-CLI **Dart pur** (zéro Flutter) au-dessus de `magicpassword_core` : liste les
-entrées du coffre, affiche un mot de passe ou le code TOTP courant.
+Pure **Dart** CLI (zero Flutter) on top of `magicpassword_core`: lists vault
+entries, prints a password or the current TOTP code.
 
 ```bash
 cd cli
 dart pub get
-dart compile exe bin/mpvault.dart -o mpvault   # binaire autonome
+dart compile exe bin/mpvault.dart -o mpvault   # standalone binary
 ```
 
 ## Usage
 
 ```
-mpvault list [requête]        # titre · utilisateur · URL (une ligne par entrée)
-mpvault get <requête>         # mot de passe en clair sur stdout
-mpvault code <requête>        # code TOTP courant (entrée sans 2FA : erreur)
-mpvault shell                 # mode interactif (voir ci-dessous)
+mpvault list [query]          # title · username · URL (one line per entry)
+mpvault get <query>           # plaintext password on stdout
+mpvault code <query>          # current TOTP code (error if no 2FA)
+mpvault show <query>          # entry details (never reveals secrets)
+mpvault shell                 # interactive mode (see below)
 
-Options :
--v, --vault <chemin>          # fichier de coffre (défaut : emplacement XDG
-                              # de l'app, ~/.local/share/magicpassword/)
+Options:
+-v, --vault <path>            # vault file (default: the app's XDG location,
+                              # ~/.local/share/magicpassword/)
 -h, --help
 ```
 
-Le **mot de passe maître est lu sur stdin** (jamais en argument — il resterait
-dans l'historique du shell). Sur un terminal, l'invite « Mot de passe : » est
-affichée sur stderr et la saisie est **masquée** (pas d'écho, comme `sudo` /
-`gpg` : rien ne s'affiche, même des `*` — le nombre de caractères ne fuit
-pas). Sur un pipe, la ligne est lue telle quelle :
+The **master password is read from stdin** (never as an argument — it would
+end up in the shell history). On a terminal, the "Master password:" prompt is
+shown on stderr and the input is **masked** (no echo, like `sudo` / `gpg`:
+nothing is displayed, not even `*` — the length does not leak). On a pipe,
+the line is read as-is:
 
 ```bash
-./mpvault get GitHub                    # invite + saisie masquée
-read -rs PW && echo "$PW" | ./mpvault get GitHub   # ou via un pipe
+./mpvault get GitHub                          # prompt + masked input
+read -rs PW && echo "$PW" | ./mpvault get GitHub   # or via a pipe
 ```
 
-La requête est d'abord comparée **exactement au titre**, puis à la recherche
-multi-champs du coffre ; une requête ambiguë liste les candidats (code 3).
+The query is first matched **exactly against titles**, then against the
+vault's multi-field search; an ambiguous query lists the candidates (exit
+code 3).
 
-## Mode interactif (`shell`)
+## Interactive mode (`shell`)
 
-Déverrouille le coffre **une seule fois**, puis enchaîne les commandes
-jusqu'à `quit` (ou Ctrl-D) — le coffre est verrouillé à la sortie :
+Unlocks the vault **once**, then runs commands until `quit` (or Ctrl-D) —
+the vault is locked on exit:
 
 ```
-$ ./mpvault --vault coffre.mpvault          # sans commande, sur un terminal :
-Mot de passe : ********                      #   le shell démarre directement
-Coffre déverrouillé — commandes : list [filtre] · get <titre> · code <titre> · help · quit
+$ ./mpvault --vault vault.mpvault         # no command, on a terminal:
+Master password: ********                 #   the shell starts directly
+Vault unlocked — 42 entries. Type help for commands, quit to exit.
 mpvault> list
-GitHub · alice · https://github.com
+GitHub   · alice · https://github.com
 mpvault> get GitHub
 S3cr3t!
 mpvault> code GitHub
 123456
+mpvault> show GitHub
+Title:    GitHub
+Username: alice
+URL:      https://github.com
+Password: set
+2FA:      yes
 mpvault> quit
+Vault locked. Bye.
 ```
 
-Commandes du shell : `list` / `ls` [filtre], `get <titre>`, `code <titre>`,
-`help`, `quit` / `exit` / `q`. Lances `./mpvault shell` explicitement, ou
-simplement `./mpvault` (ou `./mpvault --vault …`) sur un terminal : le mode
-interactif s'enclenche sans commande.
+Shell commands: `list` / `ls` / `find` / `search` [filter], `get <title>`,
+`code <title>`, `show <title>`, `help`, `quit` / `exit` / `q`. Run
+`./mpvault shell` explicitly, or just `./mpvault` (or `./mpvault --vault …`)
+on a terminal: interactive mode kicks in without a command.
 
-## Codes de retour
+On a terminal, output is lightly styled (bold titles, dim URLs, green TOTP
+code, red errors); styling is disabled when stdout is not a tty or when
+`NO_COLOR` is set. Passwords printed by `get` are **never** styled (safe to
+copy-paste).
 
-| code | signification |
-|------|---------------|
-| 0 | succès |
-| 1 | erreur du coffre (mot de passe incorrect, fichier illisible) |
-| 2 | usage (commande/requête manquante, coffre introuvable) |
-| 3 | requête ambiguë (candidats sur stderr) |
-| 4 | entrée introuvable |
-| 5 | secret absent (pas de mot de passe / pas de 2FA) |
+## Exit codes
 
-## Sécurité
+| code | meaning |
+|------|---------|
+| 0 | success |
+| 1 | vault error (wrong password, unreadable file) |
+| 2 | usage (missing command/query, vault not found) |
+| 3 | ambiguous query (candidates on stderr) |
+| 4 | entry not found |
+| 5 | secret absent (no password / no 2FA) |
 
-- process **éphémère** : la clé dérivée est verrouillée (mise à zéro) à la
-  sortie, même en cas d'erreur ;
-- aucun mot de passe jamais écrit sur disque ni envoyé sur le réseau ;
-- `get` imprime le mot de passe sur stdout : à rediriger avec discernement
-  (pas de tty → pas d'historique shell, mais un pipe reste lisible).
+## Security
+
+- **ephemeral** process: the derived key is locked (zeroed) on exit, even on
+  error;
+- no password is ever written to disk or sent over the network;
+- `get` prints the password on stdout: redirect with care (no tty → no shell
+  history, but a pipe remains readable).
 
 ## Tests
 
