@@ -71,11 +71,17 @@ String? defaultVaultPath(Map<String, String> env) {
 }
 
 // ── Windows ────────────────────────────────────────────────────────────────
+//
+// Les helpers `_…DirFrom` ci-dessous sont **privés** : ils ne servent qu'à
+// [defaultVaultPaths], qui expose déjà la liste prête. Un appelant n'a rien à
+// composer lui-même — et garder ces noms hors de l'API publique évite qu'ils
+// deviennent un contrat (ils dépendent de variables d'environnement, pas du
+// dossier Known Folder réel).
 
 /// Dossier « Documents » de l'utilisateur sous Windows, deviné à partir de
 /// `%USERPROFILE%` — **pas** le dossier connu réel (voir le doc de la
 /// bibliothèque). `null` si `%USERPROFILE%` est absent.
-String? windowsDocumentsDirFrom(Map<String, String> env) {
+String? _windowsDocumentsDirFrom(Map<String, String> env) {
   final profile = _nonEmpty(env['USERPROFILE']);
   if (profile == null) return null;
   return _joinWindows(profile, 'Documents');
@@ -86,7 +92,7 @@ String? windowsDocumentsDirFrom(Map<String, String> env) {
 /// La redirection OneDrive est le cas de redirection le plus courant sous
 /// Windows : sans ce candidat, un coffre ouvert par l'app (qui interroge le
 /// dossier Known Folder et obtient donc le chemin redirigé) serait introuvable.
-String? windowsOneDriveDocumentsDirFrom(Map<String, String> env) {
+String? _windowsOneDriveDocumentsDirFrom(Map<String, String> env) {
   // Les deux noms coexistent selon les versions de OneDrive.
   for (final key in const ['ONEDRIVE', 'ONEDRIVECONSUMER']) {
     final root = _nonEmpty(env[key]);
@@ -102,7 +108,7 @@ String? windowsOneDriveDocumentsDirFrom(Map<String, String> env) {
 /// utilisateur — cloud, sauve backups, partage — où un blob chiffré n'a rien à
 /// faire ; l'app Linux a déjà quitté Documents pour cette raison). Proposé en
 /// candidat pour que le CLI retrouve le coffre si l'app migre un jour.
-String? windowsAppDataDirFrom(Map<String, String> env) {
+String? _windowsAppDataDirFrom(Map<String, String> env) {
   final base = _nonEmpty(env['LOCALAPPDATA']);
   if (base == null) return null;
   return _joinWindows(base, 'magicpassword');
@@ -111,7 +117,7 @@ String? windowsAppDataDirFrom(Map<String, String> env) {
 // ── macOS ──────────────────────────────────────────────────────────────────
 
 /// Dossier « Documents » de l'utilisateur sous macOS (`~/Documents`).
-String? macOSDocumentsDirFrom(Map<String, String> env) {
+String? _macOSDocumentsDirFrom(Map<String, String> env) {
   final home = _absoluteHome(env);
   if (home == null) return null;
   return _joinPosix(home, 'Documents');
@@ -119,7 +125,7 @@ String? macOSDocumentsDirFrom(Map<String, String> env) {
 
 /// Emplacement « propre » d'une application macOS :
 /// `~/Library/Application Support/magicpassword`.
-String? macOSAppSupportDirFrom(Map<String, String> env) {
+String? _macOSAppSupportDirFrom(Map<String, String> env) {
   final home = _absoluteHome(env);
   if (home == null) return null;
   return _joinPosix(
@@ -178,13 +184,13 @@ List<String> defaultVaultPaths(
       add(defaultVaultPath(env));
 
     case VaultPlatform.windows:
-      add(file(windowsDocumentsDirFrom(env))); // où l'app est aujourd'hui
-      add(file(windowsOneDriveDocumentsDirFrom(env))); // Documents redirigé
-      add(file(windowsAppDataDirFrom(env))); // emplacement « propre »
+      add(file(_windowsDocumentsDirFrom(env))); // où l'app est aujourd'hui
+      add(file(_windowsOneDriveDocumentsDirFrom(env))); // Documents redirigé
+      add(file(_windowsAppDataDirFrom(env))); // emplacement « propre »
 
     case VaultPlatform.macOS:
-      add(file(macOSDocumentsDirFrom(env))); // où l'app est aujourd'hui
-      add(file(macOSAppSupportDirFrom(env))); // emplacement « propre »
+      add(file(_macOSDocumentsDirFrom(env))); // où l'app est aujourd'hui
+      add(file(_macOSAppSupportDirFrom(env))); // emplacement « propre »
 
     case VaultPlatform.other:
       break;

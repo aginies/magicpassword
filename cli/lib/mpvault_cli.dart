@@ -29,9 +29,6 @@ typedef PasswordReader = Future<String> Function();
 /// Line reader for interactive mode: `null` = end of input (EOF).
 typedef LineReader = Future<String?> Function();
 
-/// Result of [runCli]: the process exit code.
-typedef RunCli = Future<int> Function(List<String> args);
-
 /// Builds the argument parser shared by all commands.
 ArgParser buildParser() {
   return ArgParser()
@@ -341,22 +338,6 @@ Future<int> withVault(
     // Automatic locking: the derived key is zeroed no matter what happens
     // (error, exception, success).
     if (!vault.isLocked) vault.lock();
-  }
-}
-
-/// Reads the password from stdin: prompt on stderr, input **masked** (no
-/// echo) when stdin is a tty.
-///
-/// On a pipe (`echo … | mpvault …`) there is no echo to disable: the prompt
-/// is still shown (stderr) to signal that stdin is awaited, then the line is
-/// read as-is. The password never goes through stdout (reserved for results)
-/// nor stderr (prompt only).
-Future<String> readPasswordFromStdin() async {
-  final lines = stdinLineStream();
-  try {
-    return await readPasswordFromReader(lines.read);
-  } finally {
-    await lines.cancel();
   }
 }
 

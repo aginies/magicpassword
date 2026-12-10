@@ -25,6 +25,10 @@ class X25519 {
   /// Toute voie réseau (sync, phase 4) doit vérifier ce drapeau et refuser
   /// [scalarMult] tant qu'il est `false` — remplacer d'abord par une
   /// implémentation validée et constante en temps.
+  ///
+  /// Volontairement non référencé dans ce dépôt : c'est une **invariante**
+  /// lue par les appelants réseau, pas un vestige. Les analyses « unused »
+  /// ne doivent pas le supprimer. — intentional: never read in this repo.
   static const bool isConstantTime = false;
 
   /// p = 2^255 - 19.

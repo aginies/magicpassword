@@ -846,7 +846,10 @@ Set<String> _noteKeys(List<String> lines) {
 
 /// En-tête du CSV produit : format Chrome, importable par Chrome, Edge, Brave,
 /// Firefox et Safari.
-const List<String> exportCsvHeader = <String>[
+///
+/// Privé : l'en-tête est une detail du format émis par [exportPasswordCsv], pas
+/// un contrat que les appelants composent eux-mêmes.
+const List<String> _exportCsvHeader = <String>[
   'name',
   'url',
   'username',
@@ -883,7 +886,7 @@ const List<String> exportCsvHeader = <String>[
 /// libre à l'import et ne redevient jamais du matériel de clé.
 String exportPasswordCsv(Iterable<ImportedEntry> entries) {
   final out = StringBuffer();
-  out.writeln(exportCsvHeader.map(_csvEscape).join(','));
+  out.writeln(_exportCsvHeader.map(_csvEscape).join(','));
   for (final entry in entries) {
     final note = StringBuffer(entry.notes);
     void addLine(String line) {

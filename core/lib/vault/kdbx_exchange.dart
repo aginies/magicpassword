@@ -173,7 +173,7 @@ Future<KdbxImportFile> _importEnvelope(Uint8List bytes, String password) async {
     // `vault.entries` exclut déjà la corbeille.
     return KdbxImportFile(
       name: vault.name,
-      entries: vault.entries.map(snapshotEntry).toList(growable: false),
+      entries: vault.entries.map(_snapshotEntry).toList(growable: false),
     );
   } finally {
     vault.lock();
@@ -245,7 +245,7 @@ Future<KdbxImportFile> _importStandardKdbx(
     for (final group in file.body.rootGroup.getAllGroups()) {
       if (trashGroups.contains(group)) continue;
       for (final kdbxEntry in group.entries) {
-        entries.add(snapshotKdbxEntry(kdbxEntry));
+        entries.add(_snapshotKdbxEntry(kdbxEntry));
       }
     }
     return KdbxImportFile(name: name, entries: entries);
@@ -257,12 +257,15 @@ Future<KdbxImportFile> _importStandardKdbx(
 }
 
 /// Photographie une entrée typée du coffre courant (coffre MPQ1).
-KdbxImportEntry snapshotEntry(Entry entry) => snapshotKdbxEntry(entry.kdbxEntry);
+///
+/// Privé : seule la lecture d'un fichier KDBX a besoin de photographier une
+/// entrée, et rien hors de ce fichier n'a à construire un [KdbxImportEntry].
+KdbxImportEntry _snapshotEntry(Entry entry) => _snapshotKdbxEntry(entry.kdbxEntry);
 
 /// Photographie une entrée KDBX brute : tous les champs typés ([EntryField]
 /// couvre carte, identité, GnuPG, passkey…), les champs personnalisés et le
 /// favori. Les [ProtectedValue] sont déjà déchiffrées à la lecture.
-KdbxImportEntry snapshotKdbxEntry(KdbxEntry source) {
+KdbxImportEntry _snapshotKdbxEntry(KdbxEntry source) {
   final fields = <EntryField, String>{};
   for (final field in EntryField.values) {
     final value = source.getString(field.key)?.getText();
