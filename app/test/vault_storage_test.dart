@@ -218,22 +218,24 @@ void main() {
     );
   });
 
-  group('droits du fichier de coffre', () {
-    // Les bits de permission n'existent que sur Linux/macOS ; ailleurs le
-    // durcissement est un no-op documenté (ACL héritées, sandbox).
-    final posix = Platform.isLinux || Platform.isMacOS;
+  // Les bits de permission n'existent pas sous Windows : `dart:io` y renvoie
+  // une valeur synthétique dérivée de l'attribut « lecture seule », et
+  // `restrictVaultFilePermissions()` y est un no-op assumé (les ACL NTFS sont
+  // héritées du dossier parent). Le groupe est donc **ignoré** hors
+  // Linux/macOS au lieu d'être simulé : un test qui « passe » en n'affirmant
+  // rien ne protège rien, et il doit rester visible en CI.
+  final posix = Platform.isLinux || Platform.isMacOS;
 
+  group('droits du fichier de coffre', () {
     // Mode en octal ('600', '644'…) : lisible et sans risque de confusion
-    // hex/octal. `null` hors Linux/macOS (pas de bits de permission).
-    String? modeOf(String path) => posix
-        ? (File(path).statSync().mode & 0x1ff).toRadixString(8).padLeft(3, '0')
-        : null;
+    // hex/octal.
+    String modeOf(String path) =>
+        (File(path).statSync().mode & 0x1ff).toRadixString(8).padLeft(3, '0');
 
     // `dart:io` n'expose aucun chmod : le test passe par le binaire, comme
     // l'implémentation.
-    void chmod(String path, String mode) {
-      if (posix) Process.runSync('chmod', [mode, path]);
-    }
+    void chmod(String path, String mode) =>
+        Process.runSync('chmod', [mode, path]);
 
     test('un coffre créé est en 0600 (propriétaire seul)', () async {
       final path = '${tmp.path}/coffre.mpvault';
@@ -241,7 +243,7 @@ void main() {
 
       expect(modeOf(path), '600');
       // Ni groupe, ni autres : ni lecture, ni écriture.
-      expect(int.parse(modeOf(path)!, radix: 8) & 0x3f, 0);
+      expect(int.parse(modeOf(path), radix: 8) & 0x3f, 0);
     });
 
     test('réécrire ne relâche pas les droits', () async {
@@ -279,5 +281,5 @@ void main() {
 
       expect(modeOf(path), '600');
     });
-  });
+  }, skip: posix ? null : 'bits de permission : Linux/macOS uniquement');
 }
