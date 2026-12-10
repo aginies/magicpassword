@@ -204,6 +204,7 @@
   "passkeyUserHandle": "User handle",
   "passkeyPrivateKey": "Clé privée",
   "passkeyPrivateKeyStored": "stockée dans le coffre (chiffrée)",
+  "passkeyAdd": "Ajouter une passkey",
   "gnupgSection": "Clé GnuPG",
   "gnupgPublicKey": "Clé publique",
   "gnupgPrivateKey": "Clé privée",

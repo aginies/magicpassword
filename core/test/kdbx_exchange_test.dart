@@ -24,7 +24,7 @@ void main() {
         ..setCustomField('branch', 'main');
       entry.isFavorite = true;
       // Carte bancaire : champ typé non couvert par ImportedEntry.
-      final card = vault.rootGroup.createEntry()
+      vault.rootGroup.createEntry()
         ..title = 'Card'
         ..entryType = EntryType.card.toStorage()
         ..cardNumber = '4111111111111111'

@@ -1147,6 +1147,12 @@ abstract class AppLocalizations {
   /// **'stockée dans le coffre (chiffrée)'**
   String get passkeyPrivateKeyStored;
 
+  /// No description provided for @passkeyAdd.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ajouter une passkey'**
+  String get passkeyAdd;
+
   /// No description provided for @gnupgSection.
   ///
   /// In fr, this message translates to:

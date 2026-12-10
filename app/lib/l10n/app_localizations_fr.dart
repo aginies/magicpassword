@@ -687,6 +687,9 @@ class AppLocalizationsFr extends AppLocalizations {
   String get passkeyPrivateKeyStored => 'stockée dans le coffre (chiffrée)';
 
   @override
+  String get passkeyAdd => 'Ajouter une passkey';
+
+  @override
   String get gnupgSection => 'Clé GnuPG';
 
   @override

@@ -190,6 +190,7 @@
   "passkeyUserHandle": "User-Handle",
   "passkeyPrivateKey": "Privater Schlüssel",
   "passkeyPrivateKeyStored": "im Tresor gespeichert (verschlüsselt)",
+  "passkeyAdd": "Passkey hinzufügen",
   "gnupgSection": "GnuPG-Schlüssel",
   "gnupgPublicKey": "Öffentlicher Schlüssel",
   "gnupgPrivateKey": "Privater Schlüssel",

@@ -190,6 +190,7 @@
   "passkeyUserHandle": "User handle",
   "passkeyPrivateKey": "Private key",
   "passkeyPrivateKeyStored": "stored in the vault (encrypted)",
+  "passkeyAdd": "Add a passkey",
   "gnupgSection": "GnuPG key",
   "gnupgPublicKey": "Public key",
   "gnupgPrivateKey": "Private key",

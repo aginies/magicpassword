@@ -669,6 +669,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get passkeyPrivateKeyStored => 'stored in the vault (encrypted)';
 
   @override
+  String get passkeyAdd => 'Add a passkey';
+
+  @override
   String get gnupgSection => 'GnuPG key';
 
   @override

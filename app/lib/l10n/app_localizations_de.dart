@@ -674,6 +674,9 @@ class AppLocalizationsDe extends AppLocalizations {
   String get passkeyPrivateKeyStored => 'im Tresor gespeichert (verschlüsselt)';
 
   @override
+  String get passkeyAdd => 'Passkey hinzufügen';
+
+  @override
   String get gnupgSection => 'GnuPG-Schlüssel';
 
   @override
