@@ -4,7 +4,7 @@ description: >-
   vault entries, print passwords and TOTP codes; unlocked by a master
   password read from stdin, locked automatically on exit. Includes an
   interactive shell mode.
-version: 0.9.28
+version: 1.0.0
 publish_to: none
 
 environment:
