@@ -38,6 +38,9 @@ cli/pubspec.lock
 # Binaire compilé du serveur de sync (build.sh server / all)
 /server/bin/magicpassword-sync-server
 
+# Binaire compilé du CLI mpvault (build.sh cli / all)
+/cli/bin/mpvault
+
 # Extension Chrome + Firefox (Node)
 extension/node_modules/
 extension/dist/
