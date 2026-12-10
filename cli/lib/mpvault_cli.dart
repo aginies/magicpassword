@@ -108,12 +108,44 @@ Future<int> withVault(
   }
 }
 
-/// Lit UNE ligne sur stdin (le retour à la ligne est retiré, les espaces
-/// internes conservés).
+/// Demande le mot de passe sur stdin : invite affichée sur stderr, saisie
+/// **masquée** (`*****`, écho terminal désactivé) quand stdin est un tty.
+///
+/// Sur un pipe (`echo … | mpvault …`), il n'y a pas d'écho à désactiver :
+/// l'invite s'affiche quand même (stderr) pour indiquer que stdin attend
+/// une saisie, puis la ligne est lue telle quelle. Le mot de passe ne passe
+/// jamais par stdout (réservé aux résultats) ni par stderr (invite seule).
 Future<String> readPasswordFromStdin() async {
-  return stdin.transform(const SystemEncoding().decoder).transform(
-    const LineSplitter(),
-  ).first;
+  // Masquage : désactive l'écho du tty si possible. `echoMode` lève sur une
+  // entrée non-terminal (pipe) ou non supportée — auquel cas on lit normalement.
+  var hidden = false;
+  try {
+    if (stdin.echoMode) {
+      stdin.echoMode = false;
+      hidden = true;
+    }
+  } catch (_) {
+    hidden = false;
+  }
+
+  stderr.write('Mot de passe : ');
+  try {
+    return await stdin
+        .transform(const SystemEncoding().decoder)
+        .transform(const LineSplitter())
+        .first;
+  } finally {
+    if (hidden) {
+      // L'utilisateur a tapé Entrée sans écho : le terminal n'a pas rendu
+      // la nouvelle ligne — on la réaffiche avant de rendre la main au shell.
+      stderr.write('\n');
+      try {
+        stdin.echoMode = true;
+      } catch (_) {
+        // Mieux que rien : le process est éphémère, le tty sera restauré.
+      }
+    }
+  }
 }
 
 /// Résout une requête en UNE entrée : correspondance exacte sur le titre

@@ -23,10 +23,14 @@ Options :
 ```
 
 Le **mot de passe maître est lu sur stdin** (jamais en argument — il resterait
-dans l'historique du shell) :
+dans l'historique du shell). Sur un terminal, l'invite « Mot de passe : » est
+affichée sur stderr et la saisie est **masquée** (pas d'écho, comme `sudo` /
+`gpg` : rien ne s'affiche, même des `*` — le nombre de caractères ne fuit
+pas). Sur un pipe, la ligne est lue telle quelle :
 
 ```bash
-read -rs PW && echo "$PW" | ./mpvault get GitHub
+./mpvault get GitHub                    # invite + saisie masquée
+read -rs PW && echo "$PW" | ./mpvault get GitHub   # ou via un pipe
 ```
 
 La requête est d'abord comparée **exactement au titre**, puis à la recherche
