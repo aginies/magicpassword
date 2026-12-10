@@ -5,7 +5,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 /// Petit magasin clé/valeur « secret » : le keystore de la plateforme
 /// (Keystore Android, Keychain iOS/macOS, libsecret/DPAPI ailleurs).
 ///
-/// Abstract pour les tests : [SyncCredentials] s'en sert sans toucher au
+/// Abstract pour les tests : [_BoundSecretStore] s'en sert sans toucher au
 /// plugin natif.
 abstract class SecretStore {
   Future<String?> read(String key);
@@ -34,58 +34,64 @@ class KeystoreSecretStore implements SecretStore {
   Future<void> delete(String key) => _storage.delete(key: key);
 }
 
-/// Mot de passe du **compte de sync** (serveur), mémorisé pour se reconnecter
-/// par biométrie.
+/// Un secret du compte de sync, **lié au serveur et à l'e-mail**, dans le
+/// trousseau de la plateforme.
 ///
-/// À ne pas confondre avec le mot de passe maître du coffre (`master_password`,
-/// géré par l'écran de déverrouillage) : le compte de sync est un compte
-/// serveur distinct, et son mot de passe ne déchiffre rien — il ne sert qu'à
-/// obtenir un jeton de session.
+/// C'est toute la logique commune à [SyncCredentials] et [SyncTokenStore] :
+/// une entrée JSON `{serverUrl, email, <field>}`, écrite sous [key], relue
+/// seulement si le compte correspond. Ces deux classes ne diffèrent que par
+/// leur clé de trousseau et le nom du champ — d'où cette implémentation
+/// unique, et deux façades fines.
 ///
-/// Le secret est lié au **serveur et à l'e-mail** enregistrés : changer de
-/// compte ne réutilise donc jamais silencieusement l'ancien mot de passe
-/// (l'appelant obtient `null` et redemande la saisie).
-class SyncCredentials {
-  /// [timeout] borne chaque appel au keystore : `flutter_secure_storage`
-  /// (libsecret/Keychain) peut rester **bloqué** quand le trousseau est
-  /// verrouillé sans agent de déverrouillage, et un appel qui ne rend jamais
-  /// la main gelait le dialogue de reconnexion (voile/écran noir figé).
-  SyncCredentials({SecretStore? store, this.timeout = const Duration(seconds: 5)})
-    : _store = store ?? const KeystoreSecretStore();
-
-  static const _key = 'sync_password';
+/// Politique commune (les deux secrets la partagent) :
+/// - une valeur **vide** n'est jamais écrite ;
+/// - un trousseau **indisponible ou bloqué** ne fait jamais échouer `read`
+///   (`null`) ni `clear`, mais `save` laisse remonter l'erreur — l'UI doit
+///   savoir que la mémorisation n'a pas abouti ;
+/// - chaque appel est borné par [timeout] (voir le commentaire de `timeout`).
+class _BoundSecretStore {
+  // Positional: a named parameter may not start with an underscore.
+  const _BoundSecretStore(
+    this._store,
+    this._key,
+    this._field,
+    this.timeout,
+  );
 
   final SecretStore _store;
 
-  /// Durée maximale d'un aller-retour avec le keystore.
+  /// Clé de l'entrée dans le trousseau (une par type de secret).
+  final String _key;
+
+  /// Nom du champ portant la valeur dans l'entrée JSON.
+  final String _field;
+  /// Durée maximale d'un aller-retour avec le keystore :
+  /// `flutter_secure_storage` (libsecret/Keychain) peut rester **bloqué**
+  /// quand le trousseau est verrouillé sans agent de déverrouillage, et un
+  /// appel qui ne rend jamais la main gelait le dialogue de reconnexion
+  /// (voile/écran noir figé) ou le démarrage.
   final Duration timeout;
 
-  /// Enregistre [password] pour le compte ([serverUrl], [email]).
+  /// Mémorise [value] pour le compte ([serverUrl], [email]).
   ///
-  /// Un mot de passe vide n'est pas enregistré (efface l'entrée existante :
-  /// c'est ce que fait déjà [clear] côté appelant). Laisse remonter les
-  /// erreurs du keystore : l'UI doit savoir que la biométrie ne pourra pas
-  /// servir.
+  /// Une valeur vide n'est pas enregistrée : effacer un secret est l'affaire
+  /// de [clear], pas d'une écriture.
   Future<void> save({
     required String serverUrl,
     required String email,
-    required String password,
+    required String value,
   }) async {
-    if (password.isEmpty) return;
+    if (value.isEmpty) return;
     await _store
         .write(
           _key,
-          jsonEncode({
-            'serverUrl': serverUrl,
-            'email': email,
-            'password': password,
-          }),
+          jsonEncode({'serverUrl': serverUrl, 'email': email, _field: value}),
         )
         .timeout(timeout);
   }
 
-  /// Mot de passe enregistré pour ce compte, ou `null` s'il n'y en a pas
-  /// (jamais enregistré, autre serveur/e-mail, entrée illisible ou keystore
+  /// Valeur mémorisée pour ce compte, ou `null` s'il n'y en a pas (jamais
+  /// mémorisé, autre serveur/e-mail, entrée illisible ou keystore
   /// indisponible).
   Future<String?> read({
     required String serverUrl,
@@ -96,9 +102,9 @@ class SyncCredentials {
       raw = await _store.read(_key).timeout(timeout);
     } catch (_) {
       // Keystore cassé / verrouillé / plugin absent (tests, plateforme non
-      // couverte) : traité comme « pas de mot de passe » plutôt que de faire
-      // échouer le dialogue de reconnexion. On attrape large (`Object`) : le
-      // keystore natif remonte aussi des `Error` (binding non initialisé).
+      // couverte) : traité comme « pas de secret » plutôt que de faire
+      // échouer l'appelant. On attrape large (`Object`) : le keystore natif
+      // remonte aussi des `Error` (binding non initialisé).
       return null;
     }
     if (raw == null || raw.isEmpty) return null;
@@ -111,15 +117,13 @@ class SyncCredentials {
       // Entrée corrompue (format changé, écriture partielle) : ignorée.
       return null;
     }
-    final url = json['serverUrl'];
-    final mail = json['email'];
-    final password = json['password'];
-    if (url != serverUrl || mail != email) return null;
-    return password is String && password.isNotEmpty ? password : null;
+    if (json['serverUrl'] != serverUrl || json['email'] != email) return null;
+    final value = json[_field];
+    return value is String && value.isNotEmpty ? value : null;
   }
 
-  /// Oublie le mot de passe enregistré (déconnexion, changement de mot de
-  /// passe, compte supprimé, biométrie désactivée).
+  /// Oublie le secret (déconnexion, changement de secret, compte supprimé,
+  /// biométrie désactivée).
   ///
   /// N'échoue pas : l'effacement est une précaution, il ne doit pas faire
   /// échouer la déconnexion.
@@ -131,6 +135,56 @@ class SyncCredentials {
       // sera écrasé au prochain enregistrement.
     }
   }
+}
+
+/// Mot de passe du **compte de sync** (serveur), mémorisé pour se reconnecter
+/// par biométrie.
+///
+/// À ne pas confondre avec le mot de passe maître du coffre (`master_password`,
+/// géré par l'écran de déverrouillage) : le compte de sync est un compte
+/// serveur distinct, et son mot de passe ne déchiffre rien — il ne sert qu'à
+/// obtenir un jeton de session.
+///
+/// Le secret est lié au **serveur et à l'e-mail** enregistrés : changer de
+/// compte ne réutilise donc jamais silencieusement l'ancien mot de passe
+/// (l'appelant obtient `null` et redemande la saisie).
+class SyncCredentials {
+  /// [timeout] borne chaque appel au keystore (voir [_BoundSecretStore]).
+  SyncCredentials({SecretStore? store, this.timeout = const Duration(seconds: 5)})
+    : _store = _BoundSecretStore(
+        store ?? const KeystoreSecretStore(),
+        'sync_password',
+        'password',
+        timeout,
+      );
+
+  final _BoundSecretStore _store;
+
+  /// Durée maximale d'un aller-retour avec le keystore.
+  final Duration timeout;
+
+  /// Enregistre [password] pour le compte ([serverUrl], [email]).
+  ///
+  /// Un mot de passe vide n'est pas enregistré (effacer est le rôle de
+  /// [clear], appelé par l'UI). Laisse remonter les erreurs du keystore :
+  /// l'UI doit savoir que la biométrie ne pourra pas servir.
+  Future<void> save({
+    required String serverUrl,
+    required String email,
+    required String password,
+  }) => _store.save(serverUrl: serverUrl, email: email, value: password);
+
+  /// Mot de passe enregistré pour ce compte, ou `null` s'il n'y en a pas
+  /// (jamais enregistré, autre serveur/e-mail, entrée illisible ou keystore
+  /// indisponible).
+  Future<String?> read({
+    required String serverUrl,
+    required String email,
+  }) => _store.read(serverUrl: serverUrl, email: email);
+
+  /// Oublie le mot de passe enregistré (déconnexion, changement de mot de
+  /// passe, compte supprimé, biométrie désactivée).
+  Future<void> clear() => _store.clear();
 }
 
 /// Jeton de session (Bearer) du compte de sync, mémorisé pour restaurer la
@@ -148,11 +202,14 @@ class SyncTokenStore {
   /// (un trousseau verrouillé sans agent de déverrouillage peut ne jamais
   /// répondre — une session ne doit pas pouvoir figer le démarrage pour ça).
   SyncTokenStore({SecretStore? store, this.timeout = const Duration(seconds: 5)})
-    : _store = store ?? const KeystoreSecretStore();
+    : _store = _BoundSecretStore(
+        store ?? const KeystoreSecretStore(),
+        'sync_token',
+        'token',
+        timeout,
+      );
 
-  static const _key = 'sync_token';
-
-  final SecretStore _store;
+  final _BoundSecretStore _store;
 
   /// Durée maximale d'un aller-retour avec le keystore.
   final Duration timeout;
@@ -162,17 +219,7 @@ class SyncTokenStore {
     required String serverUrl,
     required String email,
     required String token,
-  }) =>
-      _store
-          .write(
-            _key,
-            jsonEncode({
-              'serverUrl': serverUrl,
-              'email': email,
-              'token': token,
-            }),
-          )
-          .timeout(timeout);
+  }) => _store.save(serverUrl: serverUrl, email: email, value: token);
 
   /// Jeton mémorisé pour ce compte, ou `null` s'il n'y en a pas (jamais
   /// mémorisé, autre serveur/e-mail, entrée illisible ou keystore indisponible
@@ -180,44 +227,8 @@ class SyncTokenStore {
   Future<String?> read({
     required String serverUrl,
     required String email,
-  }) async {
-    final String? raw;
-    try {
-      raw = await _store.read(_key).timeout(timeout);
-    } catch (_) {
-      // Keystore cassé / verrouillé / plugin absent (tests, plateforme non
-      // couverte) : traité comme « pas de jeton » plutôt que de faire échouer
-      // le démarrage. On attrape large (`Object`) : le keystore natif remonte
-      // aussi des `Error` (binding non initialisé).
-      return null;
-    }
-    if (raw == null || raw.isEmpty) return null;
-    final Map<String, dynamic> json;
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is! Map<String, dynamic>) return null;
-      json = decoded;
-    } on FormatException {
-      // Entrée corrompue (format changé, écriture partielle) : ignorée.
-      return null;
-    }
-    final url = json['serverUrl'];
-    final mail = json['email'];
-    final token = json['token'];
-    if (url != serverUrl || mail != email) return null;
-    return token is String && token.isNotEmpty ? token : null;
-  }
+  }) => _store.read(serverUrl: serverUrl, email: email);
 
   /// Oublie le jeton (déconnexion, session expirée/révoquée, compte supprimé).
-  ///
-  /// N'échoue pas : l'effacement est une précaution, il ne doit pas faire
-  /// échouer la déconnexion.
-  Future<void> clear() async {
-    try {
-      await _store.delete(_key).timeout(timeout);
-    } catch (_) {
-      // Rien à faire : le jeton restera illisible pour un autre compte, et
-      // sera écrasé à la prochaine connexion.
-    }
-  }
+  Future<void> clear() => _store.clear();
 }

@@ -504,6 +504,45 @@ class SyncServer {
     return decoded;
   }
 
+  /// Valide et décode l'enveloppe `{blob, version, checksum}` d'un push de
+  /// blob (coffre personnel et coffre de groupe partagent ce contrat).
+  ///
+  /// [maxBlobBytes] et [label] sont paramétrés parce que les deux coffres
+  /// n'ont ni la même limite (16 Mio personnel contre 8 Mio par groupe : un
+  /// membre ne doit pas imposer aux autres une base entière) ni le même
+  /// libellé d'erreur — le `label` termine le message 413 (« vault blob too
+  /// large » / « group blob too large »), que les clients et les tests
+  /// lisent pour distinguer les deux routes.
+  ///
+  /// L'ordre des vérifications compte : les champs manquants et une empreinte
+  /// trop longue sont refusés **avant** le décodage base64, pour ne pas
+  /// dépenser de CPU sur une requête déjà condamnée.
+  ({Uint8List blob, int version, String checksum}) _decodeBlobEnvelope(
+    Map<String, dynamic> body, {
+    required int maxBlobBytes,
+    required String label,
+  }) {
+    final blobB64 = body['blob'] as String?;
+    final version = body['version'] as int?;
+    final checksum = body['checksum'] as String?;
+    if (blobB64 == null || version == null || checksum == null) {
+      throw _ApiError('blob, version, checksum required', 400);
+    }
+    if (checksum.length > _maxChecksumLength) {
+      throw _ApiError('checksum too long', 400);
+    }
+    final Uint8List blob;
+    try {
+      blob = base64.decode(blobB64);
+    } on FormatException {
+      throw _ApiError('invalid base64 blob', 400);
+    }
+    if (blob.lengthInBytes > maxBlobBytes) {
+      throw _ApiError('$label blob too large', 413);
+    }
+    return (blob: blob, version: version, checksum: checksum);
+  }
+
   /// Jeton du header `Authorization: Bearer <token>`, `null` s'il est absent.
   String? _bearerToken(Request request) {
     final header = request.headers['authorization'];
@@ -773,24 +812,14 @@ class SyncServer {
       }, 423);
     }
     final body = await _body(request, maxBytes: _maxVaultBodyBytes);
-    final blobB64 = body['blob'] as String?;
-    final version = body['version'] as int?;
-    final checksum = body['checksum'] as String?;
-    if (blobB64 == null || version == null || checksum == null) {
-      throw _ApiError('blob, version, checksum required', 400);
-    }
-    if (checksum.length > _maxChecksumLength) {
-      throw _ApiError('checksum too long', 400);
-    }
-    final Uint8List blob;
-    try {
-      blob = base64.decode(blobB64);
-    } on FormatException {
-      throw _ApiError('invalid base64 blob', 400);
-    }
-    if (blob.lengthInBytes > _maxVaultBlobBytes) {
-      throw _ApiError('vault blob too large', 413);
-    }
+    final envelope = _decodeBlobEnvelope(
+      body,
+      maxBlobBytes: _maxVaultBlobBytes,
+      label: 'vault',
+    );
+    final blob = envelope.blob;
+    final version = envelope.version;
+    final checksum = envelope.checksum;
     // Re-vérification du verrou après la lecture du body (voir le doc) :
     // la lecture peut avoir duré plus que le TTL du verrou du porteur.
     final nowTs = DateTime.now().millisecondsSinceEpoch;
@@ -1314,24 +1343,14 @@ class SyncServer {
   Future<Response> _putGroupVault(Request request, int groupId) async {
     final (userId, _) = _requireMember(request, groupId);
     final body = await _body(request, maxBytes: _maxGroupBodyBytes);
-    final blobB64 = body['blob'] as String?;
-    final version = body['version'] as int?;
-    final checksum = body['checksum'] as String?;
-    if (blobB64 == null || version == null || checksum == null) {
-      throw _ApiError('blob, version, checksum required', 400);
-    }
-    if (checksum.length > _maxChecksumLength) {
-      throw _ApiError('checksum too long', 400);
-    }
-    final Uint8List blob;
-    try {
-      blob = base64.decode(blobB64);
-    } on FormatException {
-      throw _ApiError('invalid base64 blob', 400);
-    }
-    if (blob.lengthInBytes > _maxGroupBlobBytes) {
-      throw _ApiError('group blob too large', 413);
-    }
+    final envelope = _decodeBlobEnvelope(
+      body,
+      maxBlobBytes: _maxGroupBlobBytes,
+      label: 'group',
+    );
+    final blob = envelope.blob;
+    final version = envelope.version;
+    final checksum = envelope.checksum;
     // Timestamp assigné par le serveur (même règle que _putVault) : l'horloge
     // des membres n'est pas fiable.
     final now = DateTime.now().millisecondsSinceEpoch;
