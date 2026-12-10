@@ -1,5 +1,7 @@
 # mpvault — MagicPassword CLI
 
+**English** · [Français](README.fr.md)
+
 Pure **Dart** CLI (zero Flutter) on top of `magicpassword_core`: lists vault
 entries, prints a password or the current TOTP code.
 
@@ -18,17 +20,41 @@ mpvault apikey <query>        # entry's API key on stdout (alias: key)
 mpvault code <query>          # current TOTP code (error if no 2FA)
 mpvault show <query>          # entry details (password/2FA masked; notes shown verbatim)
 mpvault shell                 # interactive mode (see below)
+mpvault completion <shell>    # print a completion script (bash, zsh, fish)
 mpvault about                 # license and copyright details
 
 Options:
--v, --vault <path>            # vault file (default: the app's XDG location,
-                              # ~/.local/share/magicpassword/ — Linux only)
+-v, --vault <path>            # vault file (default: MAGICPASSWORD_VAULT,
+                              # then the platform default — see below)
 -h, --help
 ```
 
-> **Default vault path is Linux-only** (XDG Base Directory: `$XDG_DATA_HOME/magicpassword`).
-> On Windows/macOS the CLI cannot locate the app's vault automatically — pass
-> `--vault <path>` explicitly (the app itself stores the vault elsewhere there).
+### Where the vault is looked up
+
+In this order — the first hit wins:
+
+1. `--vault <path>` (a leading `~` is expanded with `$HOME`);
+2. `MAGICPASSWORD_VAULT` — the same variable the app honours, so one setting
+   covers both;
+3. the platform default, below.
+
+| Platform | Default location |
+|---|---|
+| Linux | `$XDG_DATA_HOME/magicpassword/`, else `~/.local/share/magicpassword/` |
+| Windows | `%USERPROFILE%\Documents\`, then a OneDrive-redirected `Documents\`, then `%LOCALAPPDATA%\magicpassword\` |
+| macOS | `~/Documents/`, then `~/Library/Application Support/magicpassword/` |
+
+All of them hold `magicpassword.mpvault`. When several exist, the first is used
+and the others are named on stderr rather than hidden.
+
+> **The Windows/macOS entries are a guess, and a disclosed one.** The app
+> resolves its folder through `path_provider`, which on Windows asks the OS for
+> the real *Documents* known folder. A pure-Dart CLI has no access to that API,
+> so it approximates with `%USERPROFILE%\Documents` — which misses when
+> Documents is redirected in a way the `ONEDRIVE` variable does not describe.
+> If `mpvault` reports *vault not found* while the app clearly opens one, set
+> `MAGICPASSWORD_VAULT` (or pass `--vault`). A missing vault exits **2** and
+> prints every path it tried.
 
 The **master password is read from stdin** (never as an argument — it would
 end up in the shell history). On a terminal, the "Master password:" prompt is
@@ -96,10 +122,36 @@ title, or search term), `help`, `about`, `quit` / `exit` / `q`. Run
 `./mpvault shell` explicitly, or just `./mpvault` (or `./mpvault --vault …`)
 on a terminal: interactive mode kicks in without a command.
 
+On a terminal, **TAB** completes in the shell: shell command names, and the
+titles of entries already in the vault (once unlocked). With several matches,
+TAB fills in what they all share and lists them; pressing TAB again cycles to
+the next one. The line editor also handles arrow keys, Home/End,
+word-wise `Ctrl`+`Left`/`Ctrl`+`Right`, `Ctrl`+`U`/`Ctrl`+`K`/`Ctrl`+`W`, and
+`Up`/`Down` through history. Entry titles are only completed when the vault is
+already unlocked — the shell never prompts for the master password mid-line.
+
+## Shell completion (command line)
+
+For use *outside* the shell — typing `mpvault <TAB>` in your own terminal —
+`mpvault completion <shell>` prints a completion script for **bash**, **zsh**
+
 On a terminal, output is lightly styled (bold titles, dim URLs, green TOTP
 code, red errors); styling is disabled when stdout is not a tty or when
 `NO_COLOR` is set. Passwords printed by `get` are **never** styled (safe to
 copy-paste).
+
+## Shell completion
+
+`mpvault completion <shell>` prints a completion script for **bash**, **zsh**
+or **fish**: commands, options, and file paths for `--vault`. Entry titles are
+not completed there — that would require unlocking the vault (master password)
+on every TAB press. Inside the shell they *are* completed (see above):
+
+```bash
+mpvault completion bash > ~/.local/share/bash-completion/completions/mpvault
+mpvault completion zsh  > "${fpath[1]}/_mpvault"   # a directory in $fpath
+mpvault completion fish > ~/.config/fish/completions/mpvault.fish
+```
 
 ## Exit codes
 

@@ -238,6 +238,75 @@ void main() {
       expect(text, contains('about             License and copyright details.'));
     });
 
+    test('help command shows the usage (exit 0)', () async {
+      final r = await run(['help']);
+      expect(r.code, 0);
+      expect(r.out.join('\n'), contains('Usage: mpvault <command> [options]'));
+    });
+
+  });
+
+  group('completion', () {
+    test('bash script printed without unlocking the vault', () async {
+      var asked = false;
+      final out = <String>[];
+      final code = await runCli(
+        ['completion', 'bash'],
+        readPassword: () async {
+          asked = true;
+          return password;
+        },
+        out: out.add,
+        err: (_) {},
+      );
+      expect(code, 0);
+      expect(asked, isFalse);
+      final text = out.join('\n');
+      expect(text, contains('complete -F _mpvault mpvault'));
+      expect(text, contains('list ls find search get apikey key code show'));
+    });
+
+    test('zsh and fish scripts', () async {
+      final zsh = await run(['completion', 'zsh']);
+      expect(zsh.code, 0);
+      expect(zsh.out.join('\n'), contains('#compdef mpvault'));
+      final fish = await run(['completion', 'fish']);
+      expect(fish.code, 0);
+      expect(fish.out.join('\n'), contains('complete -c mpvault'));
+    });
+
+    test('shell name is case-insensitive', () async {
+      final r = await run(['completion', 'Bash']);
+      expect(r.code, 0);
+      expect(r.out.join('\n'), contains('complete -F _mpvault mpvault'));
+    });
+
+    test('missing shell → exit 2', () async {
+      final r = await run(['completion']);
+      expect(r.code, 2);
+      expect(r.err.join('\n'), contains('missing shell'));
+    });
+
+    test('unknown shell → exit 2', () async {
+      final r = await run(['completion', 'tcsh']);
+      expect(r.code, 2);
+      expect(r.err.join('\n'), contains('unsupported shell'));
+    });
+
+    test('completion scripts: balanced single quotes on every line', () async {
+      for (final shell in ['bash', 'zsh', 'fish']) {
+        final r = await run(['completion', shell]);
+        expect(r.code, 0, reason: shell);
+        for (final line in r.out.join('\n').split('\n')) {
+          // An odd split length means an even number of quotes. A raw Dart
+          // string whose last line ends with a quote silently loses it to
+          // the closing ''' — which broke the fish script once already.
+          // (`isOdd` is the core `int` getter; package:matcher has no such
+          // matcher.)
+          expect(line.split("'").length.isOdd, isTrue, reason: '$shell: $line');
+        }
+      }
+    });
   });
 
   group('palette', () {
@@ -412,6 +481,7 @@ void main() {
       List<String?> lines, {
       String pw = password,
       DateTime? now,
+      LineEditor? editor,
     }) async {
       final out = <String>[];
       final err = <String>[];
@@ -420,6 +490,7 @@ void main() {
         vaultArgs('shell'),
         readPassword: () async => pw,
         readLine: () async => queue.isEmpty ? null : queue.removeAt(0),
+        editor: editor,
         out: out.add,
         err: err.add,
         prompt: err.add,
@@ -526,6 +597,15 @@ void main() {
       expect(r.out.join('\n'), contains('Commands:'));
     });
 
+    test('about works in the shell (license, session continues)', () async {
+      final r = await runShellWith(['about', 'list', 'quit']);
+      expect(r.code, 0);
+      final text = r.out.join('\n');
+      expect(text, contains('GNU General Public License'));
+      expect(text, contains('GitHub'));
+      expect(r.err.join('\n'), isNot(contains('unknown command')));
+    });
+
     test('blank lines ignored', () async {
       final r = await runShellWith(['', '  ', 'list', 'quit']);
       expect(r.code, 0);
@@ -548,6 +628,138 @@ void main() {
       final r = await runShellWith(['quit']);
       // initial prompt + at least one command prompt
       expect('mpvault> '.allMatches(r.err.join('')).length, greaterThanOrEqualTo(1));
+    });
+
+    test('the shell hands its completion source to the editor', () async {
+      // The point of the interactive editor: the vault is already unlocked
+      // here, so entry titles can be offered on TAB. The source is probed
+      // during the run — afterwards the vault has re-locked.
+      late List<String> forGet;
+      late List<String> forArgument;
+      final editor = _ScriptedEditor(
+        ['quit'],
+        onRead: (complete) {
+          forGet = complete('get Gi');
+          forArgument = complete('get ');
+        },
+      );
+      await runCli(
+        vaultArgs('shell'),
+        readPassword: () async => password,
+        readLine: () async => null,
+        editor: editor,
+        out: (_) {},
+        err: (_) {},
+        prompt: (_) {},
+      );
+      expect(editor.source, isNotNull, reason: 'the editor was used at all');
+      expect(forGet, <String>['GitHub']);
+      expect(
+        forArgument,
+        containsAll(<String>['GitHub', 'Fresh', 'API', 'NoPass']),
+      );
+    });
+
+    test('a raw-mode editor is used when one is injected', () async {
+      // The editor supplies the lines; the queued `readLine` is not consulted.
+      final editor = _ScriptedEditor(['list', 'quit']);
+      final r = await runShellWith(['ignored'], editor: editor);
+      expect(r.code, 0, reason: r.err.join('\n'));
+      expect(editor.reads, 2, reason: 'one read per line');
+      expect(r.out.join('\n'), contains('GitHub'), reason: 'list really ran');
+    });
+
+    test('with an editor the shell does not print the prompt itself', () async {
+      // The editor redraws the prompt as part of the line.
+      final editor = _ScriptedEditor(['quit']);
+      final r = await runShellWith(['quit'], editor: editor);
+      expect(r.err.join(''), isNot(contains('mpvault> ')));
+    });
+  });
+
+  group('shellCompletions', () {
+    // One real vault, so the titles under test are genuine Entry objects.
+    late List<Entry> entries;
+
+    setUp(() async {
+      final vault = await VaultFile.create(password, config: config);
+      for (final title in [
+        'Alpha',
+        'GitHub',
+        'GitLab',
+        'Atlas',
+        'zeta',
+        'dup',
+        'dup',
+      ]) {
+        vault.rootGroup.createEntry()..title = title;
+      }
+      entries = vault.entries;
+    });
+
+    test('first word completes command names and aliases', () {
+      const none = <Entry>[];
+      expect(shellCompletions('', entries: none),
+          containsAll(<String>['list', 'get', 'quit']));
+      expect(shellCompletions('lis', entries: none), <String>['list']);
+      expect(shellCompletions('li', entries: none),
+          containsAll(<String>['list', 'license']));
+      expect(shellCompletions('q', entries: none),
+          containsAll(<String>['quit', 'q']));
+      expect(shellCompletions('zz', entries: none), isEmpty);
+    });
+
+    test('an argument completes entry titles, not commands', () {
+      expect(shellCompletions('get G', entries: entries),
+          <String>['GitHub', 'GitLab']);
+      expect(shellCompletions('code Git', entries: entries),
+          <String>['GitHub', 'GitLab']);
+    });
+
+    test('completion is case-insensitive', () {
+      expect(shellCompletions('get git', entries: entries),
+          <String>['GitHub', 'GitLab']);
+      expect(shellCompletions('GET GITHUB', entries: entries),
+          <String>['GitHub']);
+    });
+
+    test('falls back to a substring match when nothing prefixes', () {
+      // "las" is inside "Atlas" but prefixes none of the titles.
+      expect(shellCompletions('get las', entries: entries), <String>['Atlas']);
+    });
+
+    test('an unknown command offers nothing', () {
+      expect(shellCompletions('frobnicate A', entries: entries), isEmpty);
+    });
+
+    test('an empty vault offers nothing', () {
+      expect(shellCompletions('get A', entries: const <Entry>[]), isEmpty);
+    });
+
+    test('duplicate titles are offered once, sorted for a stable cycle', () {
+      expect(shellCompletions('get d', entries: entries), <String>['dup']);
+      // Sorted case-insensitively, "dup" between "Atlas" and "GitHub".
+      expect(shellCompletions('get ', entries: entries), <String>[
+        'Alpha',
+        'Atlas',
+        'dup',
+        'GitHub',
+        'GitLab',
+        'zeta',
+      ]);
+    });
+
+    test('a query that is a number from the last listing completes nothing',
+        () {
+      // `get 3` is valid, so "3" must not be read as a title prefix.
+      expect(shellCompletions('get 3', entries: entries), isEmpty);
+    });
+
+    test('every advertised command name is completable', () {
+      const none = <Entry>[];
+      for (final c in kShellCommands) {
+        expect(shellCompletions(c, entries: none), contains(c), reason: c);
+      }
     });
   });
 
@@ -609,4 +821,32 @@ void main() {
       expect(defaultVaultPath({}), isNull);
     });
   });
+}
+
+/// A [LineEditor] that replays scripted lines and exposes the completion
+/// source the shell handed it.
+class _ScriptedEditor implements LineEditor {
+  _ScriptedEditor(this.lines, {this.onRead});
+
+  final List<String?> lines;
+
+  /// Called with the completion source on every read, so a test can probe
+  /// candidates while the vault is still unlocked.
+  final void Function(Completions complete)? onRead;
+
+  int _index = 0;
+
+  Completions? source;
+  int _reads = 0;
+
+  /// Number of `read` calls, i.e. prompts drawn.
+  int get reads => _reads;
+
+  @override
+  Future<String?> read(Completions complete) async {
+    source = complete;
+    _reads++;
+    onRead?.call(complete);
+    return _index < lines.length ? lines[_index++] : null;
+  }
 }

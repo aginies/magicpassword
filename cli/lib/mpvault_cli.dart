@@ -14,6 +14,12 @@ import 'dart:io';
 import 'package:args/args.dart';
 import 'package:magicpassword_core/magicpassword_core.dart';
 
+import 'palette.dart';
+import 'terminal_editor.dart';
+
+export 'palette.dart';
+export 'terminal_editor.dart';
+
 /// Minimal output sink (stdout/stderr injectable in tests).
 typedef Sink = void Function(String line);
 
@@ -26,47 +32,14 @@ typedef LineReader = Future<String?> Function();
 /// Result of [runCli]: the process exit code.
 typedef RunCli = Future<int> Function(List<String> args);
 
-/// ANSI styling, enabled only on a real terminal without `NO_COLOR`.
-/// Secrets printed on stdout (passwords) are NEVER styled: copy-paste
-/// safety first.
-class Palette {
-  const Palette({this.enabled = false});
-
-  /// Enabled when stdout is a TTY and `NO_COLOR` is unset/empty.
-  ///
-  /// Uses [stdioType] rather than `stdout.hasTerminal`: the latter is
-  /// unreliable on some Dart SDK builds (reports false on a real pty).
-  factory Palette.fromEnvironment(Map<String, String> environment) {
-    var isTty = false;
-    try {
-      isTty = stdioType(stdout) == StdioType.terminal;
-    } on FileSystemException {
-      isTty = false;
-    }
-    return Palette(
-      enabled: isTty && environment['NO_COLOR']?.isNotEmpty != true,
-    );
-  }
-
-  final bool enabled;
-
-  String _wrap(String code, String text) =>
-      enabled && text.isNotEmpty ? '\x1B[${code}m$text\x1B[0m' : text;
-
-  String bold(String text) => _wrap('1', text);
-  String dim(String text) => _wrap('2', text);
-  String green(String text) => _wrap('32', text);
-  String red(String text) => _wrap('31', text);
-  String cyan(String text) => _wrap('36', text);
-}
-
 /// Builds the argument parser shared by all commands.
 ArgParser buildParser() {
   return ArgParser()
     ..addOption(
       'vault',
       abbr: 'v',
-      help: 'Vault file path (default: the app XDG location).',
+      help: 'Vault file path (default: MAGICPASSWORD_VAULT, then the '
+            'platform default location).',
     )
     ..addFlag(
       'help',
@@ -75,6 +48,109 @@ ArgParser buildParser() {
       help: 'Show help.',
     );
 }
+
+/// Completion scripts for `mpvault completion <shell>`.
+///
+/// Completion is **static**: commands, options and file paths for `--vault`.
+/// Entry titles are never completed — that would require unlocking the vault
+/// (master password) on every TAB press, which is neither possible nor
+/// wanted. [shell] is matched case-insensitively; `null` when unsupported.
+String? completionScript(String shell) {
+  switch (shell.trim().toLowerCase()) {
+    case 'bash':
+      return _bashCompletion;
+    case 'zsh':
+      return _zshCompletion;
+    case 'fish':
+      return _fishCompletion;
+    default:
+      return null;
+  }
+}
+
+const String _bashCompletion = r'''# mpvault bash completion — source this file, or install it:
+#   mpvault completion bash > ~/.local/share/bash-completion/completions/mpvault
+_mpvault() {
+  local cur prev
+  cur="${COMP_WORDS[COMP_CWORD]}"
+  prev="${COMP_WORDS[COMP_CWORD-1]}"
+  local commands="list ls find search get apikey key code show shell about license completion"
+
+  # --vault / -v take a file path.
+  case "$prev" in
+    -v|--vault)
+      COMPREPLY=( $(compgen -f -- "$cur") )
+      return 0
+      ;;
+  esac
+
+  if [[ "$cur" == -* ]]; then
+    COMPREPLY=( $(compgen -W "-v --vault -h --help" -- "$cur") )
+  elif [ "$COMP_CWORD" -eq 1 ]; then
+    COMPREPLY=( $(compgen -W "$commands" -- "$cur") )
+  else
+    # <query> is free text (number, exact title or search term): no completion.
+    COMPREPLY=()
+  fi
+  return 0
+}
+complete -F _mpvault mpvault''';
+
+const String _zshCompletion = r'''#compdef mpvault
+# mpvault zsh completion — install it in your fpath:
+#   mpvault completion zsh > "${fpath[1]}/_mpvault"
+# (then open a new shell), or source this file directly.
+_mpvault() {
+  local -a commands
+  commands=(
+    'list:list entries numbered'
+    'ls:alias for list'
+    'find:alias for list'
+    'search:alias for list'
+    'get:print the password of an entry'
+    'apikey:print the API key of an entry'
+    'key:alias for apikey'
+    'code:print the current TOTP code'
+    'show:show entry details, secrets masked'
+    'shell:interactive mode, unlock once then run commands'
+    'about:license and copyright details'
+    'license:alias for about'
+    'completion:print a shell completion script'
+  )
+  if (( CURRENT == 2 )); then
+    _describe -t commands 'mpvault command' commands
+    return
+  fi
+  case "${words[CURRENT-1]}" in
+    -v|--vault) _files; return ;;
+  esac
+  if [[ "${words[CURRENT]}" == -* ]]; then
+    compadd -- -v --vault -h --help
+    return
+  fi
+  # <query> is free text (number, exact title or search term): no completion.
+}
+# Register when sourced directly; fpath autoload uses the #compdef header.
+compdef _mpvault mpvault 2>/dev/null || true''';
+
+const String _fishCompletion = r'''# mpvault fish completion — install it:
+#   mpvault completion fish > ~/.config/fish/completions/mpvault.fish
+complete -c mpvault -f -n '__fish_use_subcommand' -a list -d 'list entries, numbered'
+complete -c mpvault -f -n '__fish_use_subcommand' -a ls -d 'alias for list'
+complete -c mpvault -f -n '__fish_use_subcommand' -a find -d 'alias for list'
+complete -c mpvault -f -n '__fish_use_subcommand' -a search -d 'alias for list'
+complete -c mpvault -f -n '__fish_use_subcommand' -a get -d 'print the password of an entry'
+complete -c mpvault -f -n '__fish_use_subcommand' -a apikey -d 'print the API key of an entry'
+complete -c mpvault -f -n '__fish_use_subcommand' -a key -d 'alias for apikey'
+complete -c mpvault -f -n '__fish_use_subcommand' -a code -d 'print the current TOTP code'
+complete -c mpvault -f -n '__fish_use_subcommand' -a show -d 'show entry details, secrets masked'
+complete -c mpvault -f -n '__fish_use_subcommand' -a shell -d 'interactive mode, unlock once then run commands'
+complete -c mpvault -f -n '__fish_use_subcommand' -a about -d 'license and copyright details'
+complete -c mpvault -f -n '__fish_use_subcommand' -a license -d 'alias for about'
+complete -c mpvault -f -n '__fish_use_subcommand' -a completion -d 'print a shell completion script'
+complete -c mpvault -l vault -s v -d 'vault file path' -r -F
+complete -c mpvault -l help -s h -d 'show help'
+''';
 
 /// Classic GPL notice, shown at the top of the usage and of the shell.
 const String _notice = '''
@@ -117,6 +193,8 @@ Commands:
   shell             Interactive mode: unlock ONCE, then run commands
                     (list / get / apikey / code / show) until `quit`.
                     Bare `mpvault` on a terminal starts the shell.
+  completion <shell>
+                    Print a shell completion script (bash, zsh, fish).
   about             License and copyright details.
 
 <query> is a number from `list`, an exact title, or a search term
@@ -130,6 +208,70 @@ it would end up in the shell history). The key is locked when the process
 exits.
 ''';
 
+/// Platform of the running process, mapped to [VaultPlatform] for core.
+VaultPlatform currentPlatform() {
+  if (Platform.isLinux) return VaultPlatform.linux;
+  if (Platform.isWindows) return VaultPlatform.windows;
+  if (Platform.isMacOS) return VaultPlatform.macOS;
+  return VaultPlatform.other;
+}
+
+/// Result of locating the vault: either a path to open, or the list of places
+/// that were tried and missed (for an actionable error message).
+class VaultLocation {
+  const VaultLocation({
+    this.path,
+    this.tried = const <String>[],
+    this.ambiguous = const <String>[],
+  });
+
+  /// Path that will be opened, or `null` when nothing was found.
+  final String? path;
+
+  /// Every default candidate, in priority order (empty when an explicit path or
+  /// `MAGICPASSWORD_VAULT` was given).
+  final List<String> tried;
+
+  /// Candidates that exist while another one was chosen — worth warning about.
+  final List<String> ambiguous;
+}
+
+/// Locates the vault to open, in this order:
+///
+///  1. [explicit] — the `--vault` option;
+///  2. `MAGICPASSWORD_VAULT` — the same variable the app honours;
+///  3. the first existing [defaultVaultPaths] candidate for the platform.
+///
+/// A leading `~` is expanded with `$HOME` in cases 1 and 2 (a shell does not do
+/// it for an environment variable). When several candidates exist, the first
+/// wins and the others are reported in [VaultLocation.ambiguous] rather than
+/// silently ignored.
+VaultLocation locateVault({
+  String? explicit,
+  required Map<String, String> env,
+  required VaultPlatform platform,
+}) {
+  String? fromEnv(String? value) {
+    final v = value?.trim();
+    if (v == null || v.isEmpty) return null;
+    return expandTilde(v, env);
+  }
+
+  final given = fromEnv(explicit) ?? fromEnv(env['MAGICPASSWORD_VAULT']);
+  if (given != null) return VaultLocation(path: given);
+
+  final candidates = defaultVaultPaths(env, platform: platform);
+  if (candidates.isEmpty) return VaultLocation();
+
+  final existing = candidates.where((c) => File(c).existsSync()).toList();
+  if (existing.isEmpty) return VaultLocation(tried: candidates);
+  return VaultLocation(
+    path: existing.first,
+    tried: candidates,
+    ambiguous: existing.skip(1).toList(),
+  );
+}
+
 /// Opens the vault [path] with the password read via [readPassword], runs
 /// [action], locks the vault (even on error) and returns the exit code of
 /// [action].
@@ -139,11 +281,29 @@ Future<int> withVault(
   Sink err,
   Future<int> Function(UnlockedVault vault) action,
 ) async {
-  final vaultPath = path ?? defaultVaultPath(Platform.environment);
+  final location = locateVault(
+    explicit: path,
+    env: Platform.environment,
+    platform: currentPlatform(),
+  );
+  final vaultPath = location.path;
   if (vaultPath == null) {
-    err('mpvault: cannot determine the default vault '
-        '(HOME/XDG_DATA_HOME missing) — use --vault.');
+    if (location.tried.isEmpty) {
+      err('mpvault: cannot determine a default vault location on this '
+          'platform — pass --vault <path> or set MAGICPASSWORD_VAULT.');
+    } else {
+      err('mpvault: vault not found. Looked in, in order:');
+      for (final candidate in location.tried) {
+        err('  $candidate');
+      }
+      err('Pass --vault <path>, or set MAGICPASSWORD_VAULT.');
+    }
     return 2;
+  }
+  if (location.ambiguous.isNotEmpty) {
+    // Deux coffres plausibles : on ouvre le premier, mais on le dit.
+    err('mpvault: several vaults found, using $vaultPath (also present: '
+        '${location.ambiguous.join(', ')}).');
   }
   final file = File(vaultPath);
   if (!file.existsSync()) {
@@ -337,13 +497,13 @@ Future<List<Entry>> cmdList(
   // Display width (not `length`): CJK/emoji titles occupy two terminal
   // columns, so `length`-based padding would misalign the column.
   final titleWidth =
-      titles.map(_displayWidth).reduce((a, b) => a > b ? a : b);
+      titles.map(displayWidth).reduce((a, b) => a > b ? a : b);
   final numberWidth = '${entries.length}'.length;
   for (var i = 0; i < entries.length; i++) {
     final e = entries[i];
     final number = '${i + 1}'.padLeft(numberWidth);
     final padded =
-        titles[i] + ' ' * (titleWidth - _displayWidth(titles[i]));
+        titles[i] + ' ' * (titleWidth - displayWidth(titles[i]));
     final parts = <String>[
       '${palette.dim('$number.')} ${palette.bold(padded)}',
       if (e.username.isNotEmpty) e.username,
@@ -467,6 +627,7 @@ Future<int> runCli(
   required Sink err,
   DateTime? Function()? now,
   LineReader? readLine,
+  LineEditor? editor,
   void Function(String prompt)? prompt,
   Palette palette = const Palette(),
 }) async {
@@ -525,6 +686,23 @@ Future<int> runCli(
         return 2;
       }
       return withVault(vaultPath, readPassword, err, (v) => cmdShow(v, query, out, err, palette: palette));
+    case 'completion':
+      if (query.trim().isEmpty) {
+        err('mpvault completion: missing shell (bash, zsh, fish).');
+        return 2;
+      }
+      final script = completionScript(query);
+      if (script == null) {
+        err(palette.red(
+            'mpvault completion: unsupported shell "${query.trim()}" '
+            '(bash, zsh, fish).'));
+        return 2;
+      }
+      out(script);
+      return 0;
+    case 'help':
+      out(_usage);
+      return 0;
     case 'about':
     case 'license':
       out(_about);
@@ -537,6 +715,7 @@ Future<int> runCli(
         (v) => runShell(
           v,
           readLine: readLine ?? stdinLineReader(),
+          editor: editor,
           out: out,
           err: err,
           now: now,
@@ -557,6 +736,7 @@ Future<int> runCli(
 Future<int> runShell(
   UnlockedVault vault, {
   required LineReader readLine,
+  LineEditor? editor,
   required Sink out,
   required Sink err,
   DateTime? Function()? now,
@@ -577,12 +757,23 @@ Future<int> runShell(
       'Type ${palette.bold('help')} for commands, '
       '${palette.bold('about')} for license, '
       '${palette.bold('quit')} to exit.');
+  // TAB completion. The vault is unlocked *here*, which is exactly what the
+  // `mpvault completion <shell>` scripts cannot do: entry titles are
+  // completable inside the shell, not from an outer shell.
+  // The vault stays unlocked for the whole shell, so this cannot normally
+  // throw; the guard keeps a stray call from taking the editor down with it.
+  List<String> complete(String input) => vault.isLocked
+      ? const <String>[]
+      : shellCompletions(input, entries: vault.entries);
   while (true) {
-    writePrompt(palette.cyan('mpvault> '));
-    final line = await readLine();
+    // With a raw-mode editor the editor owns the prompt: it redraws the
+    // whole line (prompt included) on every keystroke.
+    if (editor == null) writePrompt(shellPrompt(palette));
+    final line =
+        editor == null ? await readLine() : await editor.read(complete);
     if (line == null) {
       // EOF: hand control back (the vault is locked by withVault).
-      writePrompt('\n');
+      if (editor == null) writePrompt('\n');
       return 0;
     }
     final trimmed = line.trim();
@@ -624,6 +815,9 @@ Future<int> runShell(
       case 'help':
       case '?':
         out(_shellHelp(palette));
+      case 'about':
+      case 'license':
+        out(_about);
       case 'quit':
       case 'exit':
       case 'q':
@@ -633,6 +827,84 @@ Future<int> runShell(
         err(palette.red('mpvault: unknown command "$cmd" — type "help".'));
     }
   }
+}
+
+/// The interactive-shell prompt. Shared so the raw-mode editor (which owns
+/// the prompt when it redraws the line) and the cooked reader print the
+/// exact same thing, styled by the same [Palette].
+String shellPrompt(Palette palette) => palette.cyan('mpvault> ');
+
+/// Commands accepted by the interactive shell, aliases included.
+const List<String> kShellCommands = <String>[
+  'list',
+  'ls',
+  'find',
+  'search',
+  'get',
+  'apikey',
+  'key',
+  'code',
+  'show',
+  'help',
+  '?',
+  'about',
+  'license',
+  'quit',
+  'exit',
+  'q',
+];
+
+/// Commands taking a `<query>` argument, so their argument completes against
+/// the vault's entry titles.
+const Set<String> kQueryCommands = <String>{
+  'list',
+  'ls',
+  'find',
+  'search',
+  'get',
+  'apikey',
+  'key',
+  'code',
+  'show',
+};
+
+/// Candidates for TAB completion inside the shell, given the text typed so
+/// far (everything before the cursor).
+///
+/// Two kinds of candidate, and the split matters:
+///
+/// * **first word** → command names (and aliases);
+/// * **argument of a query command** → entry **titles**.
+///
+/// Titles are only available because the vault is already unlocked here —
+/// an outer shell script (`mpvault completion bash`) can never offer them.
+///
+/// Matching is a case-insensitive prefix first, then a case-insensitive
+/// substring fallback, mirroring how `list`/`get` already treat a query.
+List<String> shellCompletions(String input, {required List<Entry> entries}) {
+  final space = input.lastIndexOf(' ');
+  if (space < 0) {
+    // Completing the command word.
+    final prefix = input.toLowerCase();
+    return kShellCommands.where((c) => c.startsWith(prefix)).toList();
+  }
+
+  final command = input.substring(0, space).trim().toLowerCase();
+  if (!kQueryCommands.contains(command)) return const <String>[];
+
+  final word = input.substring(space + 1).toLowerCase();
+  final titles = entries.map((e) => e.title).toSet();
+  // Sorted case-insensitively: a plain sort would order "GitHub" before
+  // "dup", which reads badly when cycling through the candidates.
+  List<String> match(bool Function(String title) test) => (titles
+      .where((t) => test(t.toLowerCase()))
+      .toList()
+    ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase())));
+
+  final prefixHits = match((t) => t.startsWith(word));
+  if (prefixHits.isNotEmpty) return prefixHits;
+  // No prefix match: fall back to a substring search ("git" → GitLab).
+  return match((t) => t.contains(word));
 }
 
 String _shellHelp(Palette palette) => '''
@@ -647,31 +919,7 @@ Commands:
   ${palette.bold('quit')}              lock the vault and exit (aliases: exit, q)
 
 <query> is a number from the last `list`, an exact title, or a search
-term — e.g. `list git` then `code 2`.''';
+term — e.g. `list git` then `code 2`.
 
-/// Approximate display width of [s] in terminal columns: East-Asian wide
-/// characters and emoji count as 2 (most terminals render them double-width).
-/// Enough to align the `list` title column with CJK/emoji titles.
-int _displayWidth(String s) {
-  var width = 0;
-  for (final r in s.runes) {
-    width += _isWideRune(r) ? 2 : 1;
-  }
-  return width;
-}
-
-bool _isWideRune(int r) =>
-    (r >= 0x1100 && r <= 0x115F) || // Hangul Jamo
-    (r >= 0x2E80 && r <= 0x303E) || // CJK Radicals … CJK Symbols
-    (r >= 0x3041 && r <= 0x33FF) || // Hiragana … CJK Compatibility
-    (r >= 0x3400 && r <= 0x4DBF) || // CJK Unified Ideographs Ext-A
-    (r >= 0x4E00 && r <= 0x9FFF) || // CJK Unified Ideographs
-    (r >= 0xA000 && r <= 0xA4CF) || // Yi
-    (r >= 0xAC00 && r <= 0xD7A3) || // Hangul Syllables
-    (r >= 0xF900 && r <= 0xFAFF) || // CJK Compatibility Ideographs
-    (r >= 0xFE30 && r <= 0xFE4F) || // CJK Compatibility Forms
-    (r >= 0xFF00 && r <= 0xFF60) || // Fullwidth Forms
-    (r >= 0xFFE0 && r <= 0xFFE6) ||
-    (r >= 0x1F300 && r <= 0x1F64F) || // Emoji (symbols, pictographs…)
-    (r >= 0x1F900 && r <= 0x1F9FF) || // Emoji Supplemental
-    (r >= 0x20000 && r <= 0x3FFFD); // CJK Ext-B and beyond
+${palette.bold('TAB')} completes a command or an entry title, and cycles
+through the candidates. Up/Down recall the session history.''';
