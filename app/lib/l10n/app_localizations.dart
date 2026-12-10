@@ -601,6 +601,12 @@ abstract class AppLocalizations {
   /// **'{count, plural, =1{1 entrée GnuPG ne sera pas exportée} other{{count} entrées GnuPG ne seront pas exportées}} (les clés ne quittent jamais le coffre en clair).'**
   String exportSkippedGnupg(int count);
 
+  /// No description provided for @exportWithheldPasskey.
+  ///
+  /// In fr, this message translates to:
+  /// **'{count, plural, =1{1 passkey ne sera pas exporté} other{{count} passkeys ne seront pas exportés}} (la clé privée d\'un passkey *est* l\'identifiant de connexion : les entrées sont exportées, sans leur passkey).'**
+  String exportWithheldPasskey(int count);
+
   /// No description provided for @importData.
   ///
   /// In fr, this message translates to:
@@ -732,6 +738,138 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Fichier illisible : {detail}'**
   String importError(Object detail);
+
+  /// No description provided for @kdbxImportTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Importer un fichier KDBX'**
+  String get kdbxImportTitle;
+
+  /// No description provided for @kdbxImportHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Lit un export KeePassXC / KeePass (.kdbx) ou un coffre MagicPassword (.kdbx) sur cet appareil, puis le fusionne sans perte dans le coffre : champs typés (carte, identité, GnuPG, passkey), champs personnalisés et favoris sont conservés. Rien ne passe par le réseau.'**
+  String get kdbxImportHint;
+
+  /// No description provided for @kdbxImportPick.
+  ///
+  /// In fr, this message translates to:
+  /// **'Choisir un fichier KDBX…'**
+  String get kdbxImportPick;
+
+  /// No description provided for @kdbxImportChangeFile.
+  ///
+  /// In fr, this message translates to:
+  /// **'Changer de fichier'**
+  String get kdbxImportChangeFile;
+
+  /// No description provided for @kdbxImportPassword.
+  ///
+  /// In fr, this message translates to:
+  /// **'Mot de passe du fichier'**
+  String get kdbxImportPassword;
+
+  /// No description provided for @kdbxImportParse.
+  ///
+  /// In fr, this message translates to:
+  /// **'Lire le fichier'**
+  String get kdbxImportParse;
+
+  /// No description provided for @kdbxImportWrongPassword.
+  ///
+  /// In fr, this message translates to:
+  /// **'Mot de passe incorrect (ou enveloppe illisible).'**
+  String get kdbxImportWrongPassword;
+
+  /// No description provided for @kdbxImportError.
+  ///
+  /// In fr, this message translates to:
+  /// **'Échec de l\'import : {detail}'**
+  String kdbxImportError(String detail);
+
+  /// No description provided for @kdbxImportSummary.
+  ///
+  /// In fr, this message translates to:
+  /// **'{name} · {adds, plural, =0{0 nouvelle entrée} =1{1 nouvelle entrée} other{{adds} nouvelles entrées}} · {dups, plural, =0{0 doublon} =1{1 doublon} other{{dups} doublons}} · {conf, plural, =0{0 conflit} =1{1 conflit} other{{conf} conflits}}'**
+  String kdbxImportSummary(String name, int adds, int dups, int conf);
+
+  /// No description provided for @attachmentsSection.
+  ///
+  /// In fr, this message translates to:
+  /// **'Pièces jointes'**
+  String get attachmentsSection;
+
+  /// No description provided for @attachmentAdd.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ajouter un fichier'**
+  String get attachmentAdd;
+
+  /// No description provided for @attachmentAddError.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ajout du fichier impossible : {detail}'**
+  String attachmentAddError(String detail);
+
+  /// No description provided for @attachmentSave.
+  ///
+  /// In fr, this message translates to:
+  /// **'Enregistrer sur le disque'**
+  String get attachmentSave;
+
+  /// No description provided for @attachmentSaved.
+  ///
+  /// In fr, this message translates to:
+  /// **'Pièce jointe enregistrée : {path}'**
+  String attachmentSaved(String path);
+
+  /// No description provided for @attachmentSaveCancelled.
+  ///
+  /// In fr, this message translates to:
+  /// **'Enregistrement annulé'**
+  String get attachmentSaveCancelled;
+
+  /// No description provided for @attachmentSaveError.
+  ///
+  /// In fr, this message translates to:
+  /// **'Enregistrement de la pièce jointe impossible : {detail}'**
+  String attachmentSaveError(String detail);
+
+  /// No description provided for @attachmentRemove.
+  ///
+  /// In fr, this message translates to:
+  /// **'Retirer'**
+  String get attachmentRemove;
+
+  /// No description provided for @attachmentRemoveTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Retirer la pièce jointe'**
+  String get attachmentRemoveTitle;
+
+  /// No description provided for @attachmentRemoveConfirm.
+  ///
+  /// In fr, this message translates to:
+  /// **'Retirer « {name} » de cette entrée ? Le fichier n\'est supprimé d\'aucun disque — seulement du coffre.'**
+  String attachmentRemoveConfirm(String name);
+
+  /// No description provided for @exportKdbx.
+  ///
+  /// In fr, this message translates to:
+  /// **'Exporter le coffre (sauvegarde chiffrée, .mpvault)'**
+  String get exportKdbx;
+
+  /// No description provided for @exportKdbxHint.
+  ///
+  /// In fr, this message translates to:
+  /// **'Sauvegarde complète et chiffrée (format MagicPassword, pas un KDBX standard) : se rouvre avec votre mot de passe maître.'**
+  String get exportKdbxHint;
+
+  /// No description provided for @exportKdbxDone.
+  ///
+  /// In fr, this message translates to:
+  /// **'Coffre exporté vers {path}'**
+  String exportKdbxDone(String path);
 
   /// No description provided for @author.
   ///
@@ -1014,6 +1152,18 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'stockée dans le coffre (chiffrée)'**
   String get passkeyPrivateKeyStored;
+
+  /// No description provided for @passkeyAdd.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ajouter une passkey'**
+  String get passkeyAdd;
+
+  /// No description provided for @passkeyRemove.
+  ///
+  /// In fr, this message translates to:
+  /// **'Retirer la passkey'**
+  String get passkeyRemove;
 
   /// No description provided for @gnupgSection.
   ///

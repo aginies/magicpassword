@@ -12,6 +12,7 @@ coverage/
 app/build/
 core/build/
 core/kdbx/build/
+cli/build/
 # Intermédiaires Gradle (./build.sh android*) et Dart (dart test côté serveur) :
 # mêmes sorties, sous un autre répertoire.
 app/android/build/
@@ -21,6 +22,7 @@ server/build/
 # (app/pubspec.lock) est commité : builds applicatifs reproductibles.
 core/pubspec.lock
 core/kdbx/pubspec.lock
+cli/pubspec.lock
 
 # IDE
 .idea/
@@ -35,6 +37,9 @@ core/kdbx/pubspec.lock
 
 # Binaire compilé du serveur de sync (build.sh server / all)
 /server/bin/magicpassword-sync-server
+
+# Binaire compilé du CLI mpvault (build.sh cli / all)
+/cli/bin/mpvault
 
 # Extension Chrome + Firefox (Node)
 extension/node_modules/

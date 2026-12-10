@@ -342,6 +342,27 @@ void main() {
     await tester.pump();
   });
 
+  test('pruneSharedTags removes only orphaned partagé tags', () async {
+    // Marquage de partage + tag normal mélangés : seul le `partagé:` dont le
+    // groupe n'existe plus doit partir (sinon l'entrée afficherait un
+    // partage fantôme après suppression/départ du groupe).
+    entry.tags = 'boss, partagé:Family, partagé:OldGroup';
+
+    await vault.pruneSharedTags({'Family'});
+    expect(entry.tags.split(RegExp(r'[,.]\s*|\s+')),
+        containsAll(<String>['boss', 'partagé:Family']));
+    expect(entry.tags, isNot(contains('OldGroup')));
+
+    // Plus aucun groupe connu : tous les tags de partage partent, les autres
+    // restent.
+    await vault.pruneSharedTags({});
+    expect(entry.tags, isNot(contains('partagé:')));
+    expect(entry.tags, contains('boss'));
+
+    // Sauvegarde différée : on la vide pour ne pas laisser de timer en vol.
+    await vault.save();
+  });
+
   testWidgets('GroupsScreen — rejoindre avec un code', (tester) async {
     // Le compte est membre du groupe (côté serveur) mais n'a pas la clé : elle
     // arrive par le code de partage.

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:kdbx/kdbx.dart';
 
 import 'group.dart';
@@ -299,11 +301,21 @@ class Entry {
   // -----------------------------------------------------------------
 
   /// `true` si l'entrée porte un passkey complet : identifiant de credential
-  /// **et** clé privée. C'est le critère affiché (badge dans la liste et
-  /// section du détail) ; des attributs partiels restent conservés dans le
-  /// coffre mais ne sont pas signalés.
+  /// **et** clé privée. C'est le critère du badge dans la liste ; un passkey
+  /// partiel reste affiché dans le détail (voir [hasAnyPasskey]) et conservé.
   bool get hasPasskey =>
       passkeyCredentialId.isNotEmpty && passkeyPrivateKeyPem.isNotEmpty;
+
+  /// `true` si l'entrée porte AU MOINS un attribut de passkey (relying party,
+  /// utilisateur, credential ID, user handle ou clé privée). Critère d'affichage
+  /// de la section du détail et d'ouverture du formulaire d'édition : un
+  /// passkey partiel doit rester visible et corrigeable, pas invisible.
+  bool get hasAnyPasskey =>
+      passkeyRelyingParty.isNotEmpty ||
+      passkeyUsername.isNotEmpty ||
+      passkeyCredentialId.isNotEmpty ||
+      passkeyUserHandle.isNotEmpty ||
+      passkeyPrivateKeyPem.isNotEmpty;
 
   /// Identifiant du site (relying party), ex. `example.com`.
   String get passkeyRelyingParty => _string(_passkeyRelyingPartyKey) ?? '';
@@ -330,6 +342,67 @@ class Entry {
   String get passkeyUserHandle => _string(_passkeyUserHandleKey) ?? '';
   set passkeyUserHandle(String value) =>
       _setString(_passkeyUserHandleKey, value, protect: true);
+
+  // -----------------------------------------------------------------
+  // Pièces jointes (binaires KDBX)
+  // -----------------------------------------------------------------
+
+  /// Pièces jointes de l'entrée (fichiers KDBX `Binary`), triées par nom.
+  ///
+  /// Les binaires importés de KeePassXC vivaient dans le fichier sans être
+  /// exposés par le wrapper [Entry] : ils restaient pourtant **préservés**
+  /// (le fichier les sérialise tels quels). Cette API les rend lisibles et
+  /// modifiables ; leur contenu ne nourrit jamais [searchText].
+  List<EntryAttachment> get attachments {
+    final result = <EntryAttachment>[];
+    for (final entry in _entry.binaryEntries) {
+      result.add(
+        EntryAttachment(name: entry.key.key, bytes: entry.value.value),
+      );
+    }
+    result.sort((a, b) =>
+        a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return result;
+  }
+
+  /// `true` si l'entrée porte au moins une pièce jointe.
+  bool get hasAttachments => _entry.binaryEntries.isNotEmpty;
+
+  /// Ajoute ou remplace la pièce jointe [name] (octets [bytes]).
+  ///
+  /// Remplacement par **nom** : une pièce du même nom est remplacée (les
+  /// doublons sont conservés par les imports KeePassXC — `fichier (2).ext`
+  /// — mais l'API d'édition vise la pièce nommée). Les octets sont stockés
+  /// tels quels — chiffrés au repos par l'enveloppe du coffre.
+  void setAttachment(String name, Uint8List bytes) {
+    final clean = name.trim().isEmpty ? 'pièce-jointe' : name.trim();
+    // Déjà présente sous ce nom ? On remplace (même octets = no-op).
+    for (final entry in _entry.binaryEntries.toList()) {
+      if (entry.key.key != clean) continue;
+      final current = entry.value.value;
+      if (_bytesEqual(current, bytes)) return;
+      removeAttachment(clean);
+      break;
+    }
+    _entry.createBinary(isProtected: false, name: clean, bytes: bytes);
+  }
+
+  /// Supprime la pièce jointe [name] (no-op si absente).
+  void removeAttachment(String name) {
+    for (final entry in _entry.binaryEntries.toList()) {
+      if (entry.key.key == name) {
+        _entry.removeBinary(entry.key);
+      }
+    }
+  }
+
+  static bool _bytesEqual(Uint8List a, Uint8List b) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return false;
+    }
+    return true;
+  }
 
   // -----------------------------------------------------------------
   // Champs personnalisés + favori
@@ -452,7 +525,37 @@ class Entry {
   int get hashCode => kdbxEntry.hashCode;
 
   @override
-  String toString() => 'Entry{title=$title, url=$url, group=${group?.name}}';
+  String toString() =>
+      'Entry{title=$title, url=$url, group=${group?.name}}';
+}
+
+/// Pièce jointe d'une entrée : nom de fichier + octets.
+///
+/// Value object jetable (comme [Entry]) : [bytes] est la copie interne du
+/// binaire KDBX — ne pas le modifier sur place.
+class EntryAttachment {
+  const EntryAttachment({required this.name, required this.bytes});
+
+  final String name;
+  final Uint8List bytes;
+
+  /// Taille lisible (o, Ko, Mo…).
+  String get humanSize {
+    const units = <String>['o', 'Ko', 'Mo', 'Go'];
+    var size = bytes.length.toDouble();
+    var unit = 0;
+    while (size >= 1024 && unit < units.length - 1) {
+      size /= 1024;
+      unit++;
+    }
+    final value = size >= 10 || unit == 0
+        ? size.toStringAsFixed(0)
+        : size.toStringAsFixed(1);
+    return '$value ${units[unit]}';
+  }
+
+  @override
+  String toString() => 'EntryAttachment{$name, $humanSize}';
 }
 
 // -------------------------------------------------------------------

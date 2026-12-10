@@ -58,6 +58,11 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
   final _gnupgUserCtrl = TextEditingController();
   bool _showGnupgPass = false;
 
+  // Passkey : la section n'apparaît que si l'entrée en porte déjà une (au
+  // moins un attribut) ou si l'utilisateur demande l'ajout — un passkey
+  // n'est pas un « type », c'est un attribut qui accompagne l'entrée.
+  bool _showPasskey = false;
+
   bool get _isEditing => widget.entry != null;
 
   @override
@@ -73,6 +78,7 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
       // Type persisté prioritaire, sinon détection par champs (voir
       // `Entry.resolvedType` dans le cœur : même règle que le filtre de la liste).
       _type = widget.entry!.resolvedType;
+      _showPasskey = _hasAnyPasskeyField();
       for (final e in _draft.customFields.entries) {
         _custom.add(_CustomField(key: e.key, value: e.value));
       }
@@ -87,8 +93,18 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
       _gnupgUserCtrl.text = _draft[EntryField.username];
       _type =
           EntryType.tryParse(_draft[EntryField.entryType]) ?? EntryType.web;
+      _showPasskey = _hasAnyPasskeyField();
     }
   }
+
+  /// `true` si le brouillon porte au moins un attribut de passkey (section
+  /// d'édition ouverte d'office pour une entrée qui en a une).
+  bool _hasAnyPasskeyField() =>
+      _draft[EntryField.passkeyRelyingParty].isNotEmpty ||
+      _draft[EntryField.passkeyUsername].isNotEmpty ||
+      _draft[EntryField.passkeyCredentialId].isNotEmpty ||
+      _draft[EntryField.passkeyUserHandle].isNotEmpty ||
+      _draft[EntryField.passkeyPrivateKeyPem].isNotEmpty;
 
   @override
   void dispose() {
@@ -534,6 +550,78 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
                   UserActivity.ping();
                   _draft[EntryField.otpAuth] = v;
                 },
+              ),
+            ],
+
+            // Passkey (attributs KPEX_PASSKEY_*, convention KeePassXC) :
+            // stockée, copiée (détail) et exportée (KDBX/CSV) — l'app ne
+            // l'utilise pas encore comme authentificateur (v1).
+            if (_showPasskey) ...[
+              const SizedBox(height: 16),
+              SectionTitle(l10n.passkeySection),
+              _fieldColumn([
+                _field(l10n.passkeyRelyingParty, EntryField.passkeyRelyingParty),
+                _field(l10n.passkeyUsername, EntryField.passkeyUsername),
+                _SecretField(
+                  label: l10n.passkeyCredentialId,
+                  value: _draft[EntryField.passkeyCredentialId],
+                  icon: Icons.badge_outlined,
+                  onChanged: (v) =>
+                      _draft[EntryField.passkeyCredentialId] = v,
+                ),
+                _SecretField(
+                  label: l10n.passkeyUserHandle,
+                  value: _draft[EntryField.passkeyUserHandle],
+                  icon: Icons.fingerprint,
+                  onChanged: (v) => _draft[EntryField.passkeyUserHandle] = v,
+                ),
+                // Clé privée PEM : multiligne, masquée par défaut à l'écran
+                // de détail. Flutter interdit `obscureText` + multiligne —
+                // même arbitrage que la clé privée GnuPG ci-dessus.
+                TextFormField(
+                  initialValue: _draft[EntryField.passkeyPrivateKeyPem],
+                  minLines: 2,
+                  maxLines: 6,
+                  style: MonoFont.style(fontSize: 12),
+                  decoration: InputDecoration(
+                    labelText: l10n.passkeyPrivateKey,
+                    prefixIcon: const Icon(Icons.lock),
+                    helperText: l10n.passkeyPrivateKeyStored,
+                  ),
+                  onChanged: (v) {
+                    UserActivity.ping();
+                    _draft[EntryField.passkeyPrivateKeyPem] = v;
+                  },
+                ),
+              ]),
+              // Retirer la passkey : vide les cinq champs et referme la
+              // section (convention « vide == absent » : à l'enregistrement,
+              // les attributs passkey sont supprimés du coffre). Rien n'est
+              // écrit avant « Créer/Enregistrer » — pas de confirmation.
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => setState(() {
+                    _draft[EntryField.passkeyRelyingParty] = '';
+                    _draft[EntryField.passkeyUsername] = '';
+                    _draft[EntryField.passkeyCredentialId] = '';
+                    _draft[EntryField.passkeyUserHandle] = '';
+                    _draft[EntryField.passkeyPrivateKeyPem] = '';
+                    _showPasskey = false;
+                  }),
+                  icon: const Icon(Icons.delete_outline),
+                  label: Text(l10n.passkeyRemove),
+                ),
+              ),
+            ] else ...[
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => setState(() => _showPasskey = true),
+                  icon: const Icon(Icons.add),
+                  label: Text(l10n.passkeyAdd),
+                ),
               ),
             ],
 

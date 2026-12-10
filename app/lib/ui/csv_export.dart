@@ -2,13 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart' show MissingPluginException;
-import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
-/// Choix de l'emplacement d'enregistrement (surchargeable dans les tests).
-typedef SaveLocationPicker = Future<String?> Function(String suggestedName);
+import 'save_location.dart';
 
 /// Écrit un CSV sur le disque et retourne son chemin.
 ///
@@ -25,24 +20,14 @@ Future<String?> writeCsvFile(
 }) async {
   final stamp = (now ?? DateTime.now()).toIso8601String().substring(0, 10);
   final name = suggestedName ?? 'magicpassword-$stamp.csv';
-  final picker = saveLocation ?? _pickSaveLocation;
-
-  String? path;
-  try {
-    path = await picker(name);
-  } on UnimplementedError {
-    path = null;
-  } on MissingPluginException {
-    path = null;
-  }
-
-  if (path == null) {
-    // Annulation explicite : on ne devine pas d'emplacement à la place de
-    // l'utilisateur (sauf sur mobile, où le dialogue n'existe pas).
-    if (!_isMobile || saveLocation != null) return null;
-    final dir = await getApplicationDocumentsDirectory();
-    path = p.join(dir.path, name);
-  }
+  final path = await resolveSaveLocation(
+    name,
+    acceptedTypeGroups: const <XTypeGroup>[
+      XTypeGroup(label: 'CSV', extensions: <String>['csv']),
+    ],
+    saveLocation: saveLocation,
+  );
+  if (path == null) return null;
 
   final file = File(path);
   await file.parent.create(recursive: true);
@@ -50,15 +35,3 @@ Future<String?> writeCsvFile(
   return file.path;
 }
 
-bool get _isMobile =>
-    defaultTargetPlatform == TargetPlatform.android ||
-    defaultTargetPlatform == TargetPlatform.iOS;
-
-Future<String?> _pickSaveLocation(String suggestedName) async {
-  const typeGroup = XTypeGroup(label: 'CSV', extensions: <String>['csv']);
-  final location = await getSaveLocation(
-    suggestedName: suggestedName,
-    acceptedTypeGroups: const <XTypeGroup>[typeGroup],
-  );
-  return location?.path;
-}

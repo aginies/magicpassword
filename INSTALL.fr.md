@@ -238,21 +238,59 @@ Dans l'app (*Réglages → compte de sync*), saisir l'URL du serveur
 ### Où est le fichier du coffre ?
 
 Le coffre est un fichier unique, **`magicpassword.mpvault`**, dans le
-répertoire de données de l'app — pas dans `~/Documents` :
+répertoire de données de l'app :
 
 | Plateforme | Emplacement |
 |---|---|
 | Linux | `~/.local/share/magicpassword/magicpassword.mpvault` (`$XDG_DATA_HOME`) |
 | Android | `/storage/emulated/0/Android/data/com.magicpassword.magicpassword/files/magicpassword.mpvault` |
+| Windows | `%USERPROFILE%\Documents\magicpassword.mpvault` |
+| macOS | `~/Documents/magicpassword.mpvault` |
 
 Un coffre resté dans `~/Documents` (0.9.5 et antérieurs) y est déplacé
 automatiquement au démarrage suivant (l'ancien fichier disparaît, le nouveau
 apparaît ; un fichier déjà présent au nouvel emplacement n'est jamais écrasé).
 
-Sauvegarde : copier ce fichier. Restauration : le remettre en place.
-L'extension navigateur ouvre le même fichier (section 3).
+> **Windows et macOS utilisent encore `Documents`.** C'est le comportement
+> historique de l'app là-bas (`path_provider` → le dossier *Documents*),
+> conservé par compatibilité. Linux ne l'a plus : `Documents` est un dossier
+> *utilisateur* — synchronisé vers un cloud, sauvegardé, partagé — où un blob
+> chiffré n'a rien à faire. Pointer `MAGICPASSWORD_VAULT` vers un emplacement
+> que vous contrôlez si cela vous dérange ; l'app et le CLI l'honorent tous
+> deux.
 
-## 3. Extension navigateur
+Sauvegarde : copier ce fichier. Restauration : le remettre en place.
+L'extension navigateur ouvre le même fichier (section 4).
+
+## 3. CLI (`mpvault`)
+
+Une interface en ligne de commande en Dart pur sur le même coffre : lister les
+entrées, afficher un mot de passe ou le code TOTP courant.
+
+| Plateforme | Téléchargement | Le compiler soi-même |
+|---|---|---|
+| Linux | `magicpassword-mpvault-<tag>-linux-x64.tar.gz` | `dart compile exe bin/mpvault.dart -o mpvault` dans `cli/` |
+| Windows | `magicpassword-mpvault-<tag>-windows-x64.zip` | la même commande, sur une machine Windows (job CI `cli-windows`) |
+
+Les deux sont autonomes : ni SDK Dart, ni Flutter, ni runtime à installer.
+
+```sh
+./mpvault list              # liste numérotée
+./mpvault get GitHub        # mot de passe sur stdout, invite masquée sur stderr
+```
+
+Le mot de passe maître est lu sur l'entrée **standard**, jamais en argument de
+ligne de commande (un argument finirait dans l'historique du shell). Les codes
+de sortie sont adaptés aux scripts : `0` succès, `1` erreur du coffre (mot de
+passe faux, fichier illisible), `2` erreur d'usage (entrée absente, coffre
+introuvable).
+
+Il cherche le coffre dans `--vault`, puis `MAGICPASSWORD_VAULT`, puis aux
+mêmes emplacements que le tableau ci-dessus — voir
+[`cli/README.md`](cli/README.md) pour le comportement complet et les scripts
+d'auto-complétion.
+
+## 4. Extension navigateur
 
 ```sh
 cd extension

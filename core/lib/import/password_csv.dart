@@ -17,6 +17,12 @@
 ///   passe est significatif) ; seuls titre, URL et utilisateur le sont.
 /// - Rien n'est écrit dans un coffre ici : la fusion est calculée par
 ///   `planImport` (`import_plan.dart`), l'app se charge de l'écriture.
+/// - Une clé privée passkey n'est **jamais** écrite par [exportPasswordCsv],
+///   même si l'entrée en porte une : la retenue est décidée dans `core` pour
+///   qu'aucun appelant ne puisse l'oublier, et signalée par un marqueur
+///   `passkey: withheld` (voir [exportPasswordCsv]). L'import, lui, la lit
+///   toujours : les exports tiers en portent, et les jeter silencieusement
+///   laisserait l'utilisateur sans sa clé.
 library;
 
 import 'dart:convert';
@@ -101,6 +107,14 @@ class ImportedEntry {
   final String passkeyUsername;
   final String passkeyCredentialId;
   final String passkeyUserHandle;
+
+  /// Clé privée au format PEM, **jamais écrite par [exportPasswordCsv]**.
+  ///
+  /// Le champ n'existe que dans le sens de l'import : une source tierce (une
+  /// convention KeePassXC, un export MagicPassword antérieur) peut la porter et
+  /// le coffre la conserve. La politique « une clé privée ne sort jamais en
+  /// clair dans un CSV » est appliquée **ici**, dans `core`, et non chez les
+  /// appelants : aucun appelant ne peut donc la contourner.
   final String passkeyPrivateKeyPem;
 
   /// `true` si la ligne porte au moins un attribut passkey : une telle ligne
@@ -832,7 +846,10 @@ Set<String> _noteKeys(List<String> lines) {
 
 /// En-tête du CSV produit : format Chrome, importable par Chrome, Edge, Brave,
 /// Firefox et Safari.
-const List<String> exportCsvHeader = <String>[
+///
+/// Privé : l'en-tête est une detail du format émis par [exportPasswordCsv], pas
+/// un contrat que les appelants composent eux-mêmes.
+const List<String> _exportCsvHeader = <String>[
   'name',
   'url',
   'username',
@@ -855,9 +872,21 @@ const List<String> exportCsvHeader = <String>[
 /// La chaîne OTP, les attributs passkey et les champs personnalisés sont
 /// reportés dans la note : Chrome n'a pas de colonne dédiée, mais rien ne doit
 /// disparaître.
+///
+/// **Une exception assumée à « tout est écrit » : la clé privée passkey.**
+/// Un CSV de navigateur est un fichier en clair qui traîne (Téléchargements,
+/// synchronisation cloud, sauvegardes) et une clé privée qui en sort n'est plus
+/// révocable. [ImportedEntry.passkeyPrivateKeyPem] est donc ignorée par cet
+/// exporteur, quelle que soit la valeur qu'on lui donne : la contrainte est
+/// portée par `core` pour qu'aucun appelant n'ait à s'en souvenir (l'app
+/// filtre en plus, par défense en profondeur, mais elle n'est pas le seul
+/// consommateur de cette API). Un marqueur `passkey: withheld` signale la
+/// retenue pour tenir l'invariant « rien ne disparaît en silence » ; cette clé
+/// n'est pas reconnue par [extractPasskeyFromNotes], elle reste donc du texte
+/// libre à l'import et ne redevient jamais du matériel de clé.
 String exportPasswordCsv(Iterable<ImportedEntry> entries) {
   final out = StringBuffer();
-  out.writeln(exportCsvHeader.map(_csvEscape).join(','));
+  out.writeln(_exportCsvHeader.map(_csvEscape).join(','));
   for (final entry in entries) {
     final note = StringBuffer(entry.notes);
     void addLine(String line) {
@@ -871,10 +900,9 @@ String exportPasswordCsv(Iterable<ImportedEntry> entries) {
     if (entry.apiKey.isNotEmpty) {
       addLine('apiKey: ${entry.apiKey}');
     }
-    // Attributs passkey (convention KeePassXC) : une ligne par attribut. La
-    // clé privée PEM est multiligne, elle est encodée en base64 pour tenir
-    // sur une ligne (le corps du PEM est déjà du base64, l'encodage est
-    // redondant mais il préserve l'invariant « une ligne = un champ »).
+    // Attributs passkey (convention KeePassXC) : une ligne par attribut.
+    // Ce sont tous des identifiants publics — domaine, utilisateur,
+    // identifiant de credential, handle — sauf la clé privée, voir plus bas.
     if (entry.passkeyRelyingParty.isNotEmpty) {
       addLine('passkeyRelyingParty: ${entry.passkeyRelyingParty}');
     }
@@ -888,10 +916,7 @@ String exportPasswordCsv(Iterable<ImportedEntry> entries) {
       addLine('passkeyUserHandle: ${entry.passkeyUserHandle}');
     }
     if (entry.passkeyPrivateKeyPem.isNotEmpty) {
-      addLine(
-        'passkeyPrivateKeyPem: '
-        '${base64Encode(utf8.encode(entry.passkeyPrivateKeyPem))}',
-      );
+      addLine('passkey: withheld (private keys are never exported in clear)');
     }
     if (entry.customFields.isNotEmpty) {
       for (final field in entry.customFields.entries) {

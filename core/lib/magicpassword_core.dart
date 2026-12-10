@@ -55,6 +55,8 @@ library;
 
 export 'import/import_plan.dart';
 export 'import/password_csv.dart';
+export 'vault/kdbx_exchange.dart';
+export 'vault/vault_path.dart';
 export 'pqc/aes_gcm.dart';
 export 'pqc/hkdf.dart';
 export 'pqc/hybrid_kem.dart';

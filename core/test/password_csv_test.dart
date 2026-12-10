@@ -621,17 +621,56 @@ void main() {
         passkeyUserHandle: 'dXNlci1oYW5kbGU',
         passkeyPrivateKeyPem: pem,
       )]);
-      // The PEM private key (multiline) is base64-encoded on one line.
-      expect(csv, contains('passkeyPrivateKeyPem: '
-          '${base64Encode(utf8.encode(pem))}'));
+      // The public identifiers round-trip; the private key does not (see the
+      // next test — it is withheld by `core`, not by the caller).
+      expect(csv, contains('passkeyRelyingParty: example.com'));
+      expect(csv, contains('passkeyUserHandle: dXNlci1oYW5kbGU'));
       final reparsed = parsePasswordCsv(csv);
       final e = reparsed.entries.single;
       expect(e.passkeyRelyingParty, 'example.com');
       expect(e.passkeyUsername, 'alice@example.com');
       expect(e.passkeyCredentialId, 'Y3JlZC1pZA');
       expect(e.passkeyUserHandle, 'dXNlci1oYW5kbGU');
-      expect(e.passkeyPrivateKeyPem, pem);
-      expect(e.notes, isEmpty);
+      expect(e.passkeyPrivateKeyPem, isEmpty);
+      expect(e.notes, contains('passkey: withheld'));
+    });
+
+    test('the private key is never written, in clear or base64', () {
+      // La politique vit dans `core` : peu importe ce que l'appelant passe,
+      // la clé privée ne sort pas. Le marqueur tient l'invariant « rien ne
+      // disparaît en silence ».
+      final csv = exportPasswordCsv([ImportedEntry(
+        title: 'Example',
+        url: 'https://example.com',
+        username: 'alice',
+        password: '',
+        passkeyRelyingParty: 'example.com',
+        passkeyPrivateKeyPem: pem,
+      )]);
+      expect(csv, isNot(contains('BEGIN PRIVATE KEY')));
+      expect(csv, isNot(contains(base64Encode(utf8.encode(pem)))));
+      expect(csv, isNot(contains('passkeyPrivateKeyPem:')));
+      // Ni en base64 ligne par ligne (le PEM est découpé par \n).
+      for (final line in const LineSplitter().convert(pem)) {
+        expect(csv, isNot(contains(base64Encode(utf8.encode(line)))));
+      }
+      // La retenue est signalée, et l'entrée n'est pas perdue.
+      expect(csv, contains('passkey: withheld'));
+      expect(parsePasswordCsv(csv).entries, hasLength(1));
+    });
+
+    test('a marker is not read back as key material', () {
+      // Le marqueur utilise une clé inconnue du parseur : il survit à
+      // l'aller-retour en texte libre, sans jamais redevenir une clé privée.
+      final csv = exportPasswordCsv([ImportedEntry(
+        title: 'Example',
+        url: 'https://example.com',
+        username: 'alice',
+        password: 'pw',
+        passkeyPrivateKeyPem: pem,
+      )]);
+      final twice = parsePasswordCsv(exportPasswordCsv(parsePasswordCsv(csv).entries));
+      expect(twice.entries.single.passkeyPrivateKeyPem, isEmpty);
     });
 
     test('two passkeys of the same account: no duplicate', () {

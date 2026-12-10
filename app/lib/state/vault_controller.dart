@@ -7,6 +7,12 @@ import 'package:magicpassword_core/magicpassword_core.dart';
 import '../storage/vault_storage.dart';
 import 'failure.dart';
 
+/// Préfixe du tag ajouté à l'entrée **personnelle** quand elle est copiée dans
+/// un groupe (`partagé:<nom>`). Sert de repère visuel dans la liste du coffre ;
+/// aucun stockage supplémentaire n'est créé. Les tags orphelins (groupe qui
+/// n'existe plus) sont nettoyés par [VaultController.pruneSharedTags].
+const String sharedTagPrefix = 'partagé:';
+
 /// Filtre de la liste du coffre.
 enum EntryFilter { all, favorites, weak, reused, breached }
 
@@ -871,11 +877,62 @@ class VaultController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Retire les tags `partagé:<groupe>` dont le groupe n'existe plus
+  /// ([currentGroupNames] = noms des groupes actuellement connus) et sauvegarde
+  /// si quelque chose a changé.
+  ///
+  /// Le marquage [sharedTagPrefix] est purement visuel : sans ce nettoyage, un
+  /// tag « partagé : XX » survivrait éternellement à la suppression ou au
+  /// départ du groupe, et l'entrée afficherait un partage fantôme. Appelé après
+  /// chaque rechargement réussi de la liste des groupes ([GroupController]).
+  /// Ne fait rien si le coffre est verrouillé.
+  Future<void> pruneSharedTags(Set<String> currentGroupNames) async {
+    if (!isUnlocked) return;
+    var changed = false;
+    for (final e in _vault!.entries) {
+      if (!e.tags.contains(sharedTagPrefix)) continue;
+      final tags = e.tags
+          .split(RegExp(r'[,.]\s*|\s+'))
+          .where((t) => t.isNotEmpty)
+          .toList();
+      final kept = tags
+          .where((t) =>
+              !t.startsWith(sharedTagPrefix) ||
+              currentGroupNames.contains(t.substring(sharedTagPrefix.length)))
+          .toList();
+      if (kept.length == tags.length) continue;
+      e.tags = kept.join(', ');
+      changed = true;
+    }
+    if (!changed) return;
+    _invalidateCaches();
+    scheduleSave();
+    notifyListeners();
+  }
+
   /// Bascule le flag favori d'une entrée et sauvegarde.
   Future<void> toggleFavorite(Entry entry) async {
     _invalidateCaches();
     entry.isFavorite = !entry.isFavorite;
     scheduleSave();
+    notifyListeners();
+  }
+
+  /// Ajoute ou remplace la pièce jointe [name] sur [entry] et sauvegarde.
+  Future<void> setAttachment(Entry entry, String name, Uint8List bytes) async {
+    _invalidateCaches();
+    _requireVault();
+    entry.setAttachment(name, bytes);
+    await save();
+    notifyListeners();
+  }
+
+  /// Supprime la pièce jointe [name] de [entry] et sauvegarde.
+  Future<void> removeAttachment(Entry entry, String name) async {
+    _invalidateCaches();
+    _requireVault();
+    entry.removeAttachment(name);
+    await save();
     notifyListeners();
   }
 
@@ -1019,6 +1076,65 @@ class VaultController extends ChangeNotifier {
     return count;
   }
 
+  /// Exporte le coffre **chiffré et sans perte** : les octets du fichier de
+  /// coffre lui-même (enveloppe MPQ1 — KDBX4 interne chiffré, couche PQC).
+  /// Se rouvre avec le mot de passe maître ([VaultFile.open]) ; c'est la
+  /// sortie « passe-partout » du coffre, contrairement au CSV qui est en
+  /// clair et partiell. L'appelant écrit le résultat sur disque.
+  Future<Uint8List> exportKdbx() async {
+    return _requireVault().save();
+  }
+
+  /// Importe des entrées photographiées d'un fichier KDBX ([KdbxImportEntry],
+  /// voir `parseKdbxForImport`) dans [groupName] (racine si vide) et
+  /// sauvegarde. Renvoie le nombre d'entrées écrites.
+  ///
+  /// Écriture **sans perte** : tous les champs typés (carte, identité,
+  /// GnuPG, passkey…), les champs personnalisés et le favori sont posés
+  /// tels quels — contrairement au chemin CSV ([importEntries]) qui ne
+  /// connaît qu'un sous-ensemble de champs.
+  Future<int> importKdbxEntries(
+    Iterable<KdbxImportEntry> entries, {
+    String? groupName,
+  }) async {
+    final vault = _requireVault();
+    if (entries.isEmpty) return 0;
+    _invalidateCaches();
+
+    var group = vault.rootGroup;
+    final name = groupName?.trim() ?? '';
+    if (name.isNotEmpty) {
+      group = _findOrCreateGroup(vault.rootGroup, name);
+    }
+
+    var count = 0;
+    for (final imported in entries) {
+      final entry = group.createEntry();
+      _draftFromKdbx(imported).applyTo(entry);
+      // Pièces jointes : les octets photographiés sont recopiés (sinon les
+      // fichiers d'un KDBX importé seraient perdus à l'import).
+      for (final attachment in imported.attachments) {
+        entry.setAttachment(attachment.name, attachment.bytes);
+      }
+      count++;
+    }
+    await save();
+    notifyListeners();
+    return count;
+  }
+
+  /// Brouillon sans perte depuis une entrée KDBX importée : champs typés,
+  /// champs personnalisés, favori. Les champs absents de la photographie
+  /// restent vides ([EntryDraft] les vide à l'écriture — cible neuve, pas de
+  /// risque).
+  EntryDraft _draftFromKdbx(KdbxImportEntry imported) {
+    return EntryDraft.fromFields({
+      for (final field in EntryField.values) field: imported.fields[field] ?? '',
+    })
+      ..isFavorite = imported.isFavorite
+      ..customFields = Map.of(imported.customFields);
+  }
+
   /// Exporte les entrées au format CSV des navigateurs (Chrome, Edge, Brave,
   /// Firefox, Safari savent l'importer).
   ///
@@ -1027,6 +1143,13 @@ class VaultController extends ChangeNotifier {
   /// trompeur. Les champs que le format à 5 colonnes ne connaît pas (carte,
   /// identité, champs personnalisés, OTP) sont déversés dans la colonne
   /// `note`, une ligne par champ (`clé: valeur`).
+  ///
+  /// **Les attributs passkey, eux, ne sont jamais exportés** (décision
+  /// 2026-12-10) : la clé privée d'un passkey *est* l'identifiant de connexion
+  /// du compte, au même titre qu'une clé secrète GnuPG, et le CSV est un
+  /// fichier texte clair. L'entrée est néanmoins exportée — sauter la ligne
+  /// entière perdrait son mot de passe, ce qui serait pire que la retenue.
+  /// Voir [_toImportedEntry] et [passkeyEntryCount].
   ///
   /// **Clair** : le résultat contient les mots de passe en clair — l'appelant
   /// doit prévenir l'utilisateur.
@@ -1045,6 +1168,12 @@ class VaultController extends ChangeNotifier {
   /// Nombre d'entrées du coffre portant du matériel GnuPG — jamais exportées
   /// en CSV (voir [exportCsv]) ; affiché dans le dialogue d'export.
   int get gnupgEntryCount => allEntries.where((e) => e.hasGnupg).length;
+
+  /// Nombre d'entrées du coffre portant au moins un attribut passkey — dont la
+  /// clé privée n'est **jamais** exportée en CSV (voir [exportCsv]) ; affiché
+  /// dans le dialogue d'export, comme [gnupgEntryCount].
+  int get passkeyEntryCount =>
+      allEntries.where((e) => !e.hasGnupg && e.hasAnyPasskey).length;
 
   /// Traduit une entrée du coffre en ligne de CSV.
   ImportedEntry _toImportedEntry(Entry entry) {
@@ -1083,6 +1212,18 @@ class VaultController extends ChangeNotifier {
     addLine('passportNumber', entry.passportNumber);
     addLine('nationalIdNumber', entry.nationalIdNumber);
 
+    // Attributs passkey : volontairement absents du CSV (voir [exportCsv]).
+    // Le marqueur tient l'invariant « rien ne disparaît en silence » sans
+    // publier le matériel : il n'est pas relu comme un attribut à l'import,
+    // `extractPasskeyFromNotes` ne connaissant que `passkeyRelyingParty`,
+    // `passkeyCredentialId`, `KPEX_PASSKEY_*`, etc. — pas `passkey`.
+    if (entry.hasAnyPasskey) {
+      addLine(
+        'passkey',
+        'withheld (never exported in clear, still in the vault)',
+      );
+    }
+
     return ImportedEntry(
       title: entry.title.isEmpty ? entry.url : entry.title,
       url: entry.url,
@@ -1095,11 +1236,11 @@ class VaultController extends ChangeNotifier {
       // antérieures au champ) : l'export le reporte dans la note.
       entryType:
           entry.entryType.isEmpty ? entry.resolvedType.name : entry.entryType,
-      passkeyRelyingParty: entry.passkeyRelyingParty,
-      passkeyUsername: entry.passkeyUsername,
-      passkeyCredentialId: entry.passkeyCredentialId,
-      passkeyUserHandle: entry.passkeyUserHandle,
-      passkeyPrivateKeyPem: entry.passkeyPrivateKeyPem,
+      // Aucun champ passkey ne part : la retenue est **déjà** garantie par
+      // `core` (`exportPasswordCsv` ignore `passkeyPrivateKeyPem`, quel que
+      // soit l'appelant). Le filtre d'ici n'est que de la défense en
+      // profondeur — il garde l'export de l'app cohérent même si la politique
+      // de `core` changeait — et pas le seul rempart.
       customFields: entry.customFields,
     );
   }
@@ -1168,7 +1309,12 @@ class VaultController extends ChangeNotifier {
   }
 
   /// À appeler dans main() avant de créer le contrôleur.
-  static Future<void> initVaultPath() => vaultStorage.init();
+  ///
+  /// [vaultPath] impose un emplacement précis au coffre (argument `--vault`
+  /// ou variable `MAGICPASSWORD_VAULT`) ; `null` garde l'emplacement par
+  /// défaut (dossier de données de l'app, XDG sous Linux).
+  static Future<void> initVaultPath({String? vaultPath}) =>
+      vaultStorage.init(vaultPath: vaultPath);
 }
 
 /// Données d'une entrée pour la création / modification (formulaire).

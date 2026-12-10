@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 #
-# MagicPassword — multi-platform build (app) + server + extension.
+# MagicPassword — multi-platform build (app) + server + extension + CLI.
 #
 # Builds: Flutter app (linux, android), sync server (standalone binary),
 # browser extension (dist/firefox + dist/chrome, Chrome/Firefox store packages,
-# and a source archive).
+# and a source archive), mpvault CLI (standalone binary).
 # Phone deployment: release APK installed over adb (`deploy`).
 # Runner: sync server (port 8888) and the Flutter app (`run`).
 #
 # Usage:
 #   ./build.sh                  # the app on both platforms
-#   ./build.sh all              # EVERYTHING: app + server + extension
+#   ./build.sh all              # EVERYTHING: app + server + extension + cli
 #   ./build.sh linux            # one target: linux | android | android-debug |
-#                               #   android-aab | server | extension | chrome |
+#                               #   android-aab | server | cli | extension | chrome |
 #                               #   firefox | extension-source | deploy
 #   ./build.sh android-aab      # release AAB (Play Store) only
 #   ./build.sh android-debug    # release APK signed with the debug key —
@@ -28,7 +28,7 @@
 #   ./build.sh needed           # what must be installed (checks, builds nothing)
 #   ./build.sh help             # prints this help
 #
-# Build artefacts land in app/build/<platform>/…, server/bin/… and
+# Build artefacts land in app/build/<platform>/…, server/bin/…, cli/bin/… and
 # extension/dist(-artifacts)/; a summary of the paths is printed at the end.
 #
 # Flutter itself is installed by hand:
@@ -43,6 +43,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="${SCRIPT_DIR}"
 APP_DIR="${ROOT_DIR}/app"
 SERVER_DIR="${ROOT_DIR}/server"
+CLI_DIR="${ROOT_DIR}/cli"
 EXT_DIR="${ROOT_DIR}/extension"
 
 # ---------------------------------------------------------------------------
@@ -164,8 +165,8 @@ if [ "${1:-}" = "needed" ]; then
     n_note "adb not in PATH — only 'deploy' needs it (found in \$ANDROID_HOME/platform-tools)"
   fi
 
-  # --- Sync server ----------------------------------------------------------
-  n_sec "server — standalone binary"
+  # --- Sync server / CLI ------------------------------------------------------
+  n_sec "server + cli — standalone binaries"
   n_note "nothing beyond dart: 'dart compile exe' bundles the runtime"
 
   # --- Browser extension ----------------------------------------------------
@@ -248,18 +249,18 @@ if [ "${#targets[@]}" -eq 0 ]; then
   targets=(linux android)
 fi
 
-# "all" = app (2 platforms) + server + extension.
+# "all" = app (2 platforms) + server + extension + cli.
 if printf '%s\n' "${targets[@]}" | grep -qx 'all'; then
-  targets=(linux android server extension)
+  targets=(linux android server extension cli)
 fi
 
 # Target validation.
 for t in "${targets[@]}"; do
   case "${t}" in
-    linux|android|android-debug|android-aab|server|extension|chrome|firefox|extension-source|deploy)
+    linux|android|android-debug|android-aab|server|cli|extension|chrome|firefox|extension-source|deploy)
       : ;;
     *)
-      echo "error: unknown target \"$t\" (values: linux android android-debug android-aab server extension chrome firefox extension-source deploy all)" >&2
+      echo "error: unknown target \"$t\" (values: linux android android-debug android-aab server cli extension chrome firefox extension-source deploy all)" >&2
       exit 2
       ;;
   esac
@@ -551,6 +552,24 @@ build_server() {
   fi
 }
 
+build_cli() {
+  require dart "dart not found (required for the CLI)"
+  log "CLI build (mpvault, standalone binary)"
+  (
+    cd "${CLI_DIR}"
+    dart pub get >/dev/null
+    dart compile exe bin/mpvault.dart -o bin/mpvault
+  )
+  local out="bin/mpvault"
+  if [ -x "${CLI_DIR}/${out}" ]; then
+    ok "cli → ${CLI_DIR}/${out}"
+    built[cli]="${CLI_DIR}/${out}"
+  else
+    fail "cli build: binary not found"
+    return 1
+  fi
+}
+
 # ---------------------------------------------------------------------------
 # Extension: shared prerequisites + newest artefact lookup
 # ---------------------------------------------------------------------------
@@ -671,6 +690,7 @@ for t in "${targets[@]}"; do
     android-aab)      build_android_aab       || status=1 ;;
     deploy)           build_deploy            || status=1 ;;
     server)           build_server            || status=1 ;;
+    cli)              build_cli               || status=1 ;;
     extension)        build_extension         || status=1 ;;
     chrome)           build_extension_chrome  || status=1 ;;
     firefox)          build_extension_firefox || status=1 ;;

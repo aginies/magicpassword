@@ -9,10 +9,9 @@ import '../state/vault_controller.dart';
 import '../sync/group_client.dart';
 import 'failure_text.dart';
 
-/// Préfixe du tag ajouté à l'entrée **personnelle** quand elle est copiée dans
-/// un groupe (`partagé:<nom>`). Sert de repère visuel dans la liste du coffre ;
-/// aucun stockage supplémentaire n'est créé.
-const String sharedTagPrefix = 'partagé:';
+// Le préfixe du tag `partagé:<nom>` vit côté état (`sharedTagPrefix` dans
+// `vault_controller.dart`) : le purge des tags orphelins
+// (`VaultController.pruneSharedTags`) doit partager la même constante.
 
 /// Menu « Partager dans un groupe… » d'une entrée du coffre personnel.
 ///

@@ -7,8 +7,8 @@ repos**, offline-first, dont le format interne est un **KDBX4 standard** (lisibl
 par KeePassXC, KeeWeb, pykeepass…).
 
 Le cœur est un package **Dart pur, zéro C / zéro FFI** : même surface d'attaque
-réduite, et un seul code pour Android, macOS, Linux et Windows (CLI prévue,
-phase 5).
+réduite, et un seul code pour Android, macOS, Linux et Windows (plus un CLI
+Dart pur, `mpvault`).
 
 ## État du projet
 
@@ -19,7 +19,7 @@ phase 5).
 | 2 (app) | App Flutter, déverrouillage, auto-verrouillage, thème | ✅ fait |
 | 3 | TOTP, partage QR | ✅ fait |
 | 4 | Synchronisation E2E, **groupes de partage** | ✅ fait |
-| 5 | Autofill, CLI, extension navigateur | 🚧 partiel (extension ✅, autofill ✅, CLI à venir) |
+| 5 | Autofill, CLI, extension navigateur | ✅ fait (extension ✅, autofill ✅, CLI ✅) |
 
 ## Fonctionnalités
 
@@ -83,6 +83,38 @@ bundle :
   l'extension ne travaille que sur le coffre personnel (fichier local ou compte
   en ligne).
 
+Les deux stores proposent le même paquet, déjà approuvé :
+
+| Store | Lien |
+|---|---|
+| Chrome Web Store | <https://chromewebstore.google.com/detail/magicpassword/gmnmbmjhfajehgpihnmbfggcclanhkno> |
+| Firefox Add-ons (AMSO) | <https://addons.mozilla.org/en-US/firefox/addon/magicpassword/> |
+
+**Interface en ligne de commande** (`cli/`) — `mpvault`, Dart pur, sans
+Flutter, livrée en binaire autonome (aucun SDK Dart requis pour l'exécuter) :
+
+- **Shell interactif** : `mpvault` déverrouille le coffre **une seule fois**
+  (mot de passe maître masqué, lu sur l'entrée standard — jamais en argument),
+  puis exécute `list` / `get` / `apikey` / `code` / `show` jusqu'à `quit`. Le
+  coffre est reverrouillé à la sortie.
+- **Édition en mode brut** : TAB complète les commandes, les options **et les
+  titres d'entrée** (possible uniquement ici — le coffre est déjà déverrouillé),
+  Haut/Bas parcourent l'historique de la session, et Ctrl-A/E/U/W/D ainsi que
+  les touches curseur habituelles fonctionnent.
+- **Sélection par numéro** : `list` numérote chaque entrée ; `get 3` / `code 2`
+  désignent la dernière liste affichée, bien plus rapide qu'un titre long.
+- **Sortie typée** : les mots de passe (`get`) et clés API (`apikey`) partent
+  bruts sur la sortie standard, donc exploitables par un canal ; les codes TOTP,
+  les détails et les erreurs sont stylés sur un tty et simples sur un canal
+  (`NO_COLOR` respecté, les mots de passe ne sont jamais stylés).
+- **Emplacement du coffre** : `--vault <chemin>`, puis `MAGICPASSWORD_VAULT`
+  (la même variable que l'app honor), puis l'emplacement par défaut de la
+  plateforme.
+- `mpvault completion bash|zsh|fish` affiche un script de complétion pour le
+  shell *externe* ; `mpvault about` affiche la notice GPL.
+
+Référence complète : [cli/README.fr.md](cli/README.fr.md).
+
 ## Arborescence
 
 ```
@@ -103,6 +135,8 @@ magicpassword/
 │   └── test/              #   tests widget / unitaires (flutter test)
 ├── server/                # serveur de sync REST + SQLite (E2E)
 ├── extension/             # extension navigateur (Chrome + Firefox, MV3)
+├── cli/                   # mpvault : CLI Dart pur — shell interactif, complétion
+│                          #   TAB (terminal_editor.dart), list/get/code
 └── scripts/               # version.sh (show/check/bump), check-i18n.sh
 ```
 
@@ -285,8 +319,15 @@ format CSV de Chrome, réimportable par tous les navigateurs ci-dessus.
   champs personnalisés — rien n'est perdu en silence.
 - L'export est **en clair** par nature : l'app avertit avant d'écrire, et les
   champs que le format à 5 colonnes ne connaît pas (carte, identité, OTP,
-  attributs passkey, champs personnalisés) sont reportés dans la colonne
-  `note`.
+  champs personnalisés) sont reportés dans la colonne `note`.
+- **Les attributs passkey ne sont jamais exportés**, contrairement au reste :
+  la clé privée d'un passkey *est* l'identifiant de connexion du compte, dans
+  un fichier texte clair qui relève de la même classe de secret qu'une clé
+  privée GnuPG. L'entrée, elle, est exportée — perdre la ligne perdrait son
+  mot de passe, ce qui serait pire — et une ligne `passkey: withheld` dans la
+  note, plus un décompte dans le dialogue d'export, empêchent que la perte ne
+  soit silencieuse. Pour déplacer des passkeys entre coffres, passer par KDBX,
+  qui transporte intactement les attributs `KPEX_PASSKEY_*`.
 
 ## Le fork `core/kdbx`
 
@@ -311,9 +352,10 @@ sur smartphone (adb) et lancer le serveur et l'application :
 
 ```sh
 ./build.sh                 # build linux + android
-./build.sh all             # tout : app (2 plateformes) + serveur + extension
-./build.sh linux           # une seule cible (linux | android | server |
-                           #   extension | chrome | firefox | extension-source | deploy)
+./build.sh all             # tout : app (2 plateformes) + serveur + extension + cli
+./build.sh linux           # une seule cible (linux | android | android-aab | server |
+                           #   cli | extension | chrome | firefox | extension-source | deploy)
+./build.sh cli             # mpvault → cli/bin/mpvault (autonome, sans SDK Dart à l'exécution)
 ./build.sh extension       # extension : dist/firefox/ + dist/chrome/ + .zip Chrome + .xpi Firefox + sources
 ./build.sh chrome          # paquet Chrome seul  → dist-artifacts/…-chrome.zip
 ./build.sh firefox         # paquet Firefox seul → dist-artifacts/…-firefox.xpi
@@ -340,13 +382,14 @@ cd app       && flutter pub get && flutter test        # tests widget / unitaire
 cd app       && flutter build linux --release          # binaire desktop
 
 cd server    && dart pub get && dart test               # serveur de sync
+cd cli       && dart pub get && dart test               # CLI mpvault (dont l'éditeur en mode brut)
 cd extension && npm install && npm test && npm run build # extension navigateur
 ```
 
 La CI (`.github/workflows/dart.yml`) lance `dart analyze`/`dart test` sur `core`
 et `core/kdbx`, `flutter analyze`/`flutter test`/`flutter build` (linux +
 android sur un runner Linux, windows sur un runner Windows) sur `app`,
-`dart analyze`/`dart test` sur `server`, et `typecheck`/`test`/`build`/
+`dart analyze`/`dart test` sur `server` et sur `cli`, et `typecheck`/`test`/`build`/
 `package` (Chrome + Firefox)/`lint:firefox` sur `extension`, à chaque push.
 
 **Versions.** Le numéro est dupliqué dans l'arbre (un fichier par composant,
@@ -370,19 +413,27 @@ et vérifiées fichier par fichier.
 à condition que tous les jobs soient verts :
 
 ```sh
-git tag v0.8.2 && git push origin v0.8.2
+git tag v1.0.0 && git push origin v1.0.0
 ```
 
-La release porte `magicpassword-v0.8.2-linux-x64.tar.gz`,
-`magicpassword-v0.8.2-windows-x64.zip`
-(décompresser, lancer `magicpassword.exe`), `magicpassword-v0.8.2.apk`,
-`magicpassword-sync-v0.8.2-linux-x64.tar.gz` (binaire serveur autonome + unité
-systemd durcie), `magicpassword-sync-v0.8.2-windows-x64.zip` (exe serveur +
-`sqlite3.dll`), `magicpassword-v0.8.2-chrome.zip`,
-`magicpassword-v0.8.2-firefox.xpi`, `magicpassword-v0.8.2-extension-source.tar.gz`
-(les sources de l'extension, pour la revue des stores — le paquet livré est
-minifié) et `SHA256SUMS` (vérification : `sha256sum -c SHA256SUMS`). Un tag contenant un `-` (`v0.9.0-rc1`) est publié en
-pré-release.
+La release porte, pour le tag `<V>` — par exemple `v1.0.0` :
+
+| Artefact | Contenu |
+|---|---|
+| `magicpassword-<V>-linux-x64.tar.gz` | app de bureau |
+| `magicpassword-<V>-windows-x64.zip` | app de bureau (décompresser, lancer `magicpassword.exe`) |
+| `magicpassword-<V>.apk` | app Android |
+| `magicpassword-sync-<V>-linux-x64.tar.gz` | binaire serveur autonome + unité systemd durcie |
+| `magicpassword-sync-<V>-windows-x64.zip` | exe serveur + `sqlite3.dll` |
+| `magicpassword-mpvault-<V>-linux-x64.tar.gz` | la CLI `mpvault` |
+| `magicpassword-mpvault-<V>-windows-x64.zip` | la CLI `mpvault` |
+| `magicpassword-<V>-chrome.zip` | paquet Chrome Web Store |
+| `magicpassword-<V>-firefox.xpi` | paquet Firefox |
+| `magicpassword-<V>-extension-source.tar.gz` | sources de l'extension, pour la revue des stores (le paquet livré est minifié) |
+| `SHA256SUMS` | sommes de contrôle — vérification : `sha256sum -c SHA256SUMS` |
+
+Les archives de la CLI sont **autonomes** : aucun SDK Dart n'est nécessaire pour
+les exécuter. Un tag contenant un `-` (`v1.0.0-rc1`) est publié en pré-release.
 
 ## Limites connues
 

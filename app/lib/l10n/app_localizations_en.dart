@@ -304,6 +304,17 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String exportWithheldPasskey(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count passkeys will not be exported',
+      one: '1 passkey will not be exported',
+    );
+    return '$_temp0 (a passkey\'s private key *is* the login credential: the entries are exported, without their passkey).';
+  }
+
+  @override
   String get importData => 'Import from a browser';
 
   @override
@@ -421,6 +432,107 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String importError(Object detail) {
     return 'Unreadable file: $detail';
+  }
+
+  @override
+  String get kdbxImportTitle => 'Import a KDBX file';
+
+  @override
+  String get kdbxImportHint =>
+      'Reads a KeePassXC / KeePass export (.kdbx) or a MagicPassword vault (.kdbx) on this device, then merges it losslessly into the vault: typed fields (card, identity, GnuPG, passkey), custom fields and favourites are kept. Nothing goes over the network.';
+
+  @override
+  String get kdbxImportPick => 'Choose a KDBX file…';
+
+  @override
+  String get kdbxImportChangeFile => 'Change file';
+
+  @override
+  String get kdbxImportPassword => 'File password';
+
+  @override
+  String get kdbxImportParse => 'Read file';
+
+  @override
+  String get kdbxImportWrongPassword =>
+      'Wrong password (or unreadable envelope).';
+
+  @override
+  String kdbxImportError(String detail) {
+    return 'Import failed: $detail';
+  }
+
+  @override
+  String kdbxImportSummary(String name, int adds, int dups, int conf) {
+    String _temp0 = intl.Intl.pluralLogic(
+      adds,
+      locale: localeName,
+      other: '$adds new entries',
+      one: '1 new entry',
+    );
+    String _temp1 = intl.Intl.pluralLogic(
+      dups,
+      locale: localeName,
+      other: '$dups duplicates',
+      one: '1 duplicate',
+    );
+    String _temp2 = intl.Intl.pluralLogic(
+      conf,
+      locale: localeName,
+      other: '$conf conflicts',
+      one: '1 conflict',
+    );
+    return '$name · $_temp0 · $_temp1 · $_temp2';
+  }
+
+  @override
+  String get attachmentsSection => 'Attachments';
+
+  @override
+  String get attachmentAdd => 'Add a file';
+
+  @override
+  String attachmentAddError(String detail) {
+    return 'Could not add the file: $detail';
+  }
+
+  @override
+  String get attachmentSave => 'Save to disk';
+
+  @override
+  String attachmentSaved(String path) {
+    return 'Attachment saved to $path';
+  }
+
+  @override
+  String get attachmentSaveCancelled => 'Save cancelled';
+
+  @override
+  String attachmentSaveError(String detail) {
+    return 'Could not save the attachment: $detail';
+  }
+
+  @override
+  String get attachmentRemove => 'Remove';
+
+  @override
+  String get attachmentRemoveTitle => 'Remove attachment';
+
+  @override
+  String attachmentRemoveConfirm(String name) {
+    return 'Remove \"$name\" from this entry? The file itself is not deleted from any disk — only from the vault.';
+  }
+
+  @override
+  String get exportKdbx => 'Export vault (encrypted backup, .mpvault)';
+
+  @override
+  String get exportKdbxHint =>
+      'Full lossless encrypted backup (MagicPassword format, not standard KDBX): reopens with your master password.';
+
+  @override
+  String exportKdbxDone(String path) {
+    return 'Vault exported to $path';
   }
 
   @override
@@ -566,6 +678,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get passkeyPrivateKeyStored => 'stored in the vault (encrypted)';
+
+  @override
+  String get passkeyAdd => 'Add a passkey';
+
+  @override
+  String get passkeyRemove => 'Remove passkey';
 
   @override
   String get gnupgSection => 'GnuPG key';

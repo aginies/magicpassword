@@ -14,6 +14,31 @@ const _appDirName = 'magicpassword';
 
 VaultStorage createVaultStorage() => _IoVaultStorage();
 
+/// Restreint le coffre à son propriétaire (`chmod 0600`), **au mieux**.
+///
+/// Sans cela le fichier naît sous l'umask du processus (souvent `0022`, donc
+/// `0644`) : un autre utilisateur de la machine pourrait lire le blob. Il est
+/// chiffré, donc ce n'est pas une fuite — c'est de la défense en
+/// profondeur, et un coffre qui n'attire pas l'attention.
+///
+/// `dart:io` n'expose aucun moyen de créer un fichier avec un mode donné ni
+/// de le changer, d'où l'appel à `chmod`. « Au mieux » = jamais bloquant : un
+/// échec (chmod absent, système de fichiers sans bits Unix) ne doit pas
+/// empêcher d'enregistrer le coffre.
+///
+/// N'a d'effet que sur Linux/macOS. Ailleurs :
+/// - Windows n'a pas de bits de permission POSIX ; les ACL sont héritées du
+///   répertoire, et le Documents de l'application est déjà scopé utilisateur ;
+/// - Android/iOS sandboxent l'app : personne d'autre ne lit son stockage.
+void restrictVaultFilePermissions(String path) {
+  if (!Platform.isLinux && !Platform.isMacOS) return;
+  try {
+    Process.runSync('chmod', ['0600', path]);
+  } catch (_) {
+    // chmod introuvable ou refusé : le coffre reste chiffré.
+  }
+}
+
 /// Dossier de données de l'app sous Linux, selon la XDG Base Directory
 /// Specification : `$XDG_DATA_HOME/magicpassword` (défaut
 /// `~/.local/share/magicpassword`).
@@ -38,6 +63,38 @@ String? linuxDataDirFrom(Map<String, String> env) {
   return posix.join(home, '.local', 'share', _appDirName);
 }
 
+/// Résout l'emplacement du coffre imposé par l'utilisateur : argument
+/// `--vault <chemin>` / `--vault=<chemin>` (prioritaire), sinon la variable
+/// d'environnement `MAGICPASSWORD_VAULT`. `null` si aucun (→ emplacement par
+/// défaut). Un `~` en tête de chemin est étendu avec `HOME`.
+///
+/// Fonction pure (environnement injecté) pour les tests.
+String? vaultPathFromArgs(List<String> args, Map<String, String> environment) {
+  String? value;
+  for (var i = 0; i < args.length; i++) {
+    final arg = args[i];
+    if (arg == '--vault' || arg == '--vault-path') {
+      if (i + 1 < args.length) value = args[++i];
+    } else if (arg.startsWith('--vault=')) {
+      value = arg.substring('--vault='.length);
+    }
+  }
+  value = value?.trim();
+  if (value == null || value.isEmpty) {
+    value = environment['MAGICPASSWORD_VAULT']?.trim();
+  }
+  if (value == null || value.isEmpty) return null;
+
+  // Expansion de `~` (le shell ne le fait pas pour la variable d'environnement).
+  if (value == '~' || value.startsWith('~/')) {
+    final home = environment['HOME'];
+    if (home != null && home.isNotEmpty) {
+      value = value == '~' ? home : '$home/${value.substring(2)}';
+    }
+  }
+  return value;
+}
+
 /// Déplace le coffre hérité de [from] vers [to].
 ///
 /// No-op (et `false`) si [from] est absent ou si [to] existe déjà : on
@@ -54,14 +111,21 @@ bool moveVaultFile(String from, String to) {
     return false;
   }
   try {
-    // Même volume : simple renommage (atomique, conserve les droits).
+    // Même volume : simple renommage (atomique, conserve les droits). Le
+    // renommage préserve le mode de la source — y compris un `0644` hérité
+    // d'une version antérieure — donc on resserre après coup.
     source.renameSync(to);
+    restrictVaultFilePermissions(to);
     return true;
   } on FileSystemException {
     // Volumes différents (EXDEV) : copie puis suppression de la source.
   }
   try {
     target.writeAsBytesSync(source.readAsBytesSync(), flush: true);
+    // La copie repart de l'umask du processus et **oublie les droits de la
+    // source** : sans cette ligne, déplacer le coffre entre deux volumes le
+    // rendait lisible par les autres utilisateurs.
+    restrictVaultFilePermissions(to);
   } catch (_) {
     return false;
   }
@@ -76,9 +140,24 @@ bool moveVaultFile(String from, String to) {
 /// Implémentation disque (desktop / mobile).
 class _IoVaultStorage implements VaultStorage {
   String? _dir;
+  String? _customPath;
 
   @override
-  Future<void> init() async {
+  Future<void> init({String? vaultPath}) async {
+    // Emplacement imposé (`--vault` / MAGICPASSWORD_VAULT) : on crée le
+    // répertoire parent et c'est tout — pas de résolution XDG ni de migration
+    // héritée, l'utilisateur a choisi où vit son coffre.
+    final custom = vaultPath?.trim();
+    if (custom != null && custom.isNotEmpty) {
+      _customPath = custom;
+      try {
+        Directory(p.dirname(custom)).createSync(recursive: true);
+      } catch (_) {
+        // Répertoire parent non créable : l'erreur remontera à la première
+        // écriture (création du coffre), sans blocage du démarrage.
+      }
+      return;
+    }
     // Sous Linux le coffre vit dans le dossier de données de l'app
     // (`~/.local/share/magicpassword`), pas dans `~/Documents` : Documents est
     // un dossier *utilisateur* (cloud, sauvegardes, partage) où un blob
@@ -137,7 +216,7 @@ class _IoVaultStorage implements VaultStorage {
 
   @override
   String get defaultVaultPath =>
-      p.join(_dir ?? Directory.current.path, vaultFileName);
+      _customPath ?? p.join(_dir ?? Directory.current.path, vaultFileName);
 
   @override
   bool exists(String path) => File(path).existsSync();
@@ -148,7 +227,13 @@ class _IoVaultStorage implements VaultStorage {
 
   @override
   Future<void> writeBytes(String path, Uint8List bytes) async {
-    await File(path).writeAsBytes(bytes, flush: true);
+    final file = File(path);
+    // Le mode ne se change qu'à la création : les écritures suivantes
+    // conservent celui déjà en place — et inutile de relancer un processus
+    // à chaque enregistrement.
+    final isNew = !file.existsSync();
+    await file.writeAsBytes(bytes, flush: true);
+    if (isNew) restrictVaultFilePermissions(path);
   }
 
   @override

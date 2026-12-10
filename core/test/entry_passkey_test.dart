@@ -56,6 +56,21 @@ void main() {
     expect(partial.hasPasskey, isFalse);
   });
 
+  test('hasAnyPasskey: at least one attribute (partial counts)', () async {
+    final vault = await VaultFile.create('master', config: _fastConfig);
+    final entry = vault.rootGroup.createEntry();
+    entry.title = 'Example';
+
+    expect(entry.hasAnyPasskey, isFalse);
+    // Any single attribute is enough for the detail/edit sections.
+    entry.passkeyRelyingParty = 'example.com';
+    expect(entry.hasAnyPasskey, isTrue);
+    expect(entry.hasPasskey, isFalse, reason: 'still not a full passkey');
+    // And clearing everything flips it back (empty == absent).
+    entry.passkeyRelyingParty = '';
+    expect(entry.hasAnyPasskey, isFalse);
+  });
+
   test('"empty == absent" convention: setting "" removes the attribute',
       () async {
     final vault = await VaultFile.create('master', config: _fastConfig);

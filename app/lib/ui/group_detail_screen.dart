@@ -12,6 +12,7 @@ import 'failure_text.dart';
 import 'widgets/confirm_dialog.dart';
 import 'widgets/empty_state.dart';
 import 'widgets/entry_tile.dart';
+import 'widgets/failure_panel.dart';
 import 'widgets/group_code_dialog.dart';
 import 'widgets/search_field.dart';
 import 'widgets/text_input_dialog.dart';
@@ -278,28 +279,11 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
       // Clé périmée / absente : le seul remède est de rescanner le QR.
       final needsKey = error.kind == FailureKind.groupKeyStale ||
           error.kind == FailureKind.groupKeyMissing;
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                needsKey ? Icons.key_off_outlined : Icons.cloud_off_outlined,
-                size: 48,
-                color: Theme.of(context).colorScheme.outline,
-              ),
-              const SizedBox(height: 12),
-              Text(failureText(l10n, error), textAlign: TextAlign.center),
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.refresh),
-                label: Text(l10n.retry),
-                onPressed: _open,
-              ),
-            ],
-          ),
-        ),
+      return FailurePanel(
+        icon: needsKey ? Icons.key_off_outlined : Icons.cloud_off_outlined,
+        message: failureText(l10n, error),
+        retryLabel: l10n.retry,
+        onRetry: _open,
       );
     }
     if (groups.entries.isEmpty) {

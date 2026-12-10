@@ -387,6 +387,31 @@ void main() {
     expect(server.groups, isEmpty, reason: 'last member leaving drops the group');
   });
 
+  test('onGroupsSynced reports the current group names (prune hook)', () async {
+    // Le coffre personnel s'en sert pour purger les tags `partagé:` orphelins
+    // (groupe supprimé ou quitté) : le rappel doit refléter la liste serveur
+    // après création, rechargement ET départ.
+    final synced = <Set<String>>[];
+    final c = GroupController(
+      clientFactory: () => GroupClient('https://sync.example',
+          token: 'tok', httpClient: server.client),
+      selfEmail: () => server.selfEmail,
+      store: store,
+      config: fastConfig,
+      onGroupsSynced: (names) async => synced.add(names),
+    );
+    addTearDown(c.dispose);
+
+    final id = await c.createGroup('Family');
+    expect(synced.last, {'Family'});
+
+    await c.refresh();
+    expect(synced.last, {'Family'});
+
+    await c.leave(id);
+    expect(synced.last, isEmpty, reason: 'leaving must prune the tag');
+  });
+
   test('a 401 drops the cached client and reports notConnected', () async {
     await controller.refresh();
     server.unauthorized = true;

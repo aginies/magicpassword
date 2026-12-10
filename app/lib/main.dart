@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:magicpassword_core/magicpassword_core.dart' show StrengthMeter;
 import 'package:provider/provider.dart';
@@ -7,16 +9,20 @@ import 'app.dart';
 import 'state/group_controller.dart';
 import 'state/settings.dart';
 import 'state/vault_controller.dart';
+import 'storage/vault_storage_io.dart' show vaultPathFromArgs;
 import 'sync/breach_api.dart';
 import 'sync/sync_service.dart';
 
-Future<void> main() async {
+Future<void> main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
 
   // Chemin du coffre : dossier de données de l'app (`~/.local/share/
   // magicpassword` sous Linux), avec migration d'un coffre resté dans
-  // Documents.
-  await VaultController.initVaultPath();
+  // Documents. `--vault <chemin>` (ou la variable d'environnement
+  // `MAGICPASSWORD_VAULT`) permet d'imposer un emplacement précis — utile
+  // pour un coffre portable, un disque chiffré dédié ou les tests.
+  final customVaultPath = vaultPathFromArgs(args, Platform.environment);
+  await VaultController.initVaultPath(vaultPath: customVaultPath);
 
   // Pré-construit les dictionnaires zxcvbn (~30 ms, une fois) pour que le
   // premier mètre de force soit immédiat.
@@ -41,6 +47,10 @@ Future<void> main() async {
     clientFactory: sync.openGroupClient,
     selfEmail: () => sync.email,
     vaultKey: () => vault.keyMaterial,
+    // Chaque rechargement de la liste des groupes purge les tags
+    // `partagé:<groupe>` orphelins du coffre personnel (groupe supprimé ou
+    // quitté) : sinon l'entrée continuerait d'afficher un partage fantôme.
+    onGroupsSynced: (names) => vault.pruneSharedTags(names),
   );
 
   vault.onSaved = sync.pushAfterSave;

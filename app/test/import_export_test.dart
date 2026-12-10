@@ -395,14 +395,14 @@ void main() {
     });
 
     test(
-      'export writes the attributes in the note, the round trip restores them',
+      'export withholds the passkey but keeps the entry (2026-12-10)',
       () async {
         await vault.importEntries([
           ImportedEntry(
             title: 'Example',
             url: 'https://example.com',
             username: 'alice',
-            password: '',
+            password: 's3cr3t!',
             passkeyRelyingParty: 'example.com',
             passkeyUsername: 'alice@example.com',
             passkeyCredentialId: 'Y3JlZC1pZA',
@@ -412,13 +412,28 @@ void main() {
         ]);
 
         final csv = vault.exportCsv();
-        expect(csv, contains('passkeyRelyingParty: example.com'));
-        expect(
-          csv,
-          contains('passkeyPrivateKeyPem: ${base64Encode(utf8.encode(pem))}'),
-        );
 
-        // Re-import into a fresh vault: the attributes survive.
+        // No credential material leaves the vault: neither the PEM, nor its
+        // base64 form (which is an encoding, not protection), nor the
+        // identifiers that go with it.
+        expect(csv, isNot(contains('BEGIN PRIVATE KEY')));
+        expect(csv, isNot(contains(base64Encode(utf8.encode(pem)))));
+        expect(csv, isNot(contains('Y3JlZC1pZA')));
+        expect(csv, isNot(contains('dXNlci1oYW5kbGU')));
+        expect(csv, isNot(contains('passkeyRelyingParty')));
+        expect(csv, isNot(contains('passkeyPrivateKeyPem')));
+
+        // The row itself is kept: dropping the whole entry would lose its
+        // password, which is a worse outcome than withholding the passkey.
+        expect(csv, contains('Example'));
+        expect(csv, contains('s3cr3t!'));
+        // The withholding is announced, so nothing disappears silently.
+        expect(csv, contains('passkey: withheld'));
+        expect(vault.passkeyEntryCount, 1);
+
+        // Re-importing a fresh vault: the row comes back usable, with no
+        // passkey. The marker is an ordinary note line — `passkey` is not one
+        // of the keys `extractPasskeyFromNotes` recognises.
         final file2 = File(p.join(tempDir.path, 'test2.mpvault'));
         final created2 = await VaultFile.create('master', config: fastConfig);
         await file2.writeAsBytes(await created2.save(), flush: true);
@@ -427,13 +442,37 @@ void main() {
         await vault2.importEntries(parsePasswordCsv(csv).entries);
 
         final e = vault2.allEntries.single;
-        expect(e.hasPasskey, isTrue);
-        expect(e.passkeyRelyingParty, 'example.com');
-        expect(e.passkeyCredentialId, 'Y3JlZC1pZA');
-        expect(e.passkeyUserHandle, 'dXNlci1oYW5kbGU');
-        expect(e.passkeyPrivateKeyPem, pem);
+        expect(e.title, 'Example');
+        expect(e.password, 's3cr3t!');
+        expect(e.hasPasskey, isFalse);
+        expect(e.hasAnyPasskey, isFalse);
+        expect(e.notes, contains('passkey: withheld'));
       },
     );
+
+    test('an entry dropped for GnuPG is not counted as a withheld passkey', () async {
+      await vault.importEntries([
+        ImportedEntry(
+          title: 'Both',
+          url: 'https://both.example',
+          username: 'alice',
+          password: 'pw',
+          passkeyRelyingParty: 'both.example',
+          passkeyCredentialId: 'Y3JlZC1pZA',
+          passkeyPrivateKeyPem: pem,
+        ),
+      ]);
+      final e = vault.allEntries.single;
+      expect(vault.passkeyEntryCount, 1);
+      expect(vault.gnupgEntryCount, 0);
+
+      // Adding GnuPG material takes the entry out of the CSV export entirely.
+      // It must then be counted once (as GnuPG), not twice: the dialog would
+      // otherwise announce two losses for a single omitted entry.
+      e.gnupgPrivateKey = 'secret-key-material';
+      expect(vault.gnupgEntryCount, 1);
+      expect(vault.passkeyEntryCount, 0);
+    });
 
     test('editing other fields does not erase the passkey', () async {
       await vault.importEntries([
