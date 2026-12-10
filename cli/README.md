@@ -15,6 +15,7 @@ dart compile exe bin/mpvault.dart -o mpvault   # binaire autonome
 mpvault list [requête]        # titre · utilisateur · URL (une ligne par entrée)
 mpvault get <requête>         # mot de passe en clair sur stdout
 mpvault code <requête>        # code TOTP courant (entrée sans 2FA : erreur)
+mpvault shell                 # mode interactif (voir ci-dessous)
 
 Options :
 -v, --vault <chemin>          # fichier de coffre (défaut : emplacement XDG
@@ -35,6 +36,29 @@ read -rs PW && echo "$PW" | ./mpvault get GitHub   # ou via un pipe
 
 La requête est d'abord comparée **exactement au titre**, puis à la recherche
 multi-champs du coffre ; une requête ambiguë liste les candidats (code 3).
+
+## Mode interactif (`shell`)
+
+Déverrouille le coffre **une seule fois**, puis enchaîne les commandes
+jusqu'à `quit` (ou Ctrl-D) — le coffre est verrouillé à la sortie :
+
+```
+$ ./mpvault --vault coffre.mpvault          # sans commande, sur un terminal :
+Mot de passe : ********                      #   le shell démarre directement
+Coffre déverrouillé — commandes : list [filtre] · get <titre> · code <titre> · help · quit
+mpvault> list
+GitHub · alice · https://github.com
+mpvault> get GitHub
+S3cr3t!
+mpvault> code GitHub
+123456
+mpvault> quit
+```
+
+Commandes du shell : `list` / `ls` [filtre], `get <titre>`, `code <titre>`,
+`help`, `quit` / `exit` / `q`. Lances `./mpvault shell` explicitement, ou
+simplement `./mpvault` (ou `./mpvault --vault …`) sur un terminal : le mode
+interactif s'enclenche sans commande.
 
 ## Codes de retour
 

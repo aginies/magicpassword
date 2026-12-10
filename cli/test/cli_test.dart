@@ -143,6 +143,108 @@ void main() {
     });
   });
 
+  group('shell (mode interactif)', () {
+    /// Exécute `shell` avec une séquence de lignes injectées (null = EOF).
+    Future<({int code, List<String> out, List<String> err})> runShellWith(
+      List<String?> lines, {
+      String pw = password,
+      DateTime? now,
+    }) async {
+      final out = <String>[];
+      final err = <String>[];
+      final queue = List.of(lines);
+      final code = await runCli(
+        vaultArgs('shell'),
+        readPassword: () async => pw,
+        readLine: () async => queue.isEmpty ? null : queue.removeAt(0),
+        out: out.add,
+        err: err.add,
+        prompt: err.add,
+        now: now == null ? null : () => now,
+      );
+      return (code: code, out: out, err: err);
+    }
+
+    test('unlock once, then list + get + code', () async {
+      final fixed = DateTime.utc(2026, 12, 1, 12, 0, 0);
+      final r = await runShellWith(
+        ['list', 'get GitHub', 'code GitHub', 'quit'],
+        now: fixed,
+      );
+      expect(r.code, 0);
+      final text = r.out.join('\n');
+      expect(text, contains('Coffre déverrouillé'));
+      expect(text, contains('GitHub · alice · https://github.com'));
+      expect(text, contains('S3cr3t!'));
+      expect(r.out.last, matches(RegExp(r'^\d{6}$')));
+    });
+
+    test('password asked exactly once for the whole session', () async {
+      var asks = 0;
+      final out = <String>[];
+      final err = <String>[];
+      final queue = <String?>['list', 'get Fresh', 'quit'];
+      final code = await runCli(
+        vaultArgs('shell'),
+        readPassword: () async {
+          asks++;
+          return password;
+        },
+        readLine: () async => queue.isEmpty ? null : queue.removeAt(0),
+        out: out.add,
+        err: err.add,
+        prompt: err.add,
+      );
+      expect(code, 0);
+      expect(asks, 1);
+      expect(out.join('\n'), contains('pw'));
+    });
+
+    test('filter works: ls <query>', () async {
+      final r = await runShellWith(['ls Git', 'quit']);
+      final text = r.out.join('\n');
+      expect(text, contains('GitHub'));
+      expect(text, isNot(contains('Fresh')));
+    });
+
+    test('empty query on get → error, session continues', () async {
+      final r = await runShellWith(['get', 'quit']);
+      expect(r.code, 0);
+      expect(r.err.join('\n'), contains('requête manquante'));
+    });
+
+    test('unknown command → hint, session continues', () async {
+      final r = await runShellWith(['bof', 'help', 'quit']);
+      expect(r.code, 0);
+      expect(r.err.join('\n'), contains('commande inconnue'));
+      expect(r.out.join('\n'), contains('Commandes :'));
+    });
+
+    test('blank lines ignored', () async {
+      final r = await runShellWith(['', '  ', 'list', 'quit']);
+      expect(r.code, 0);
+      expect(r.out.join('\n'), contains('GitHub'));
+    });
+
+    test('EOF exits cleanly (auto-lock via withVault)', () async {
+      final r = await runShellWith(['list', null]);
+      expect(r.code, 0);
+      expect(r.out.join('\n'), contains('GitHub'));
+    });
+
+    test('wrong password → no shell, exit 1', () async {
+      final r = await runShellWith(['list'], pw: 'bad');
+      expect(r.code, 1);
+      expect(r.err.join('\n'), contains('incorrect'));
+    });
+
+    test('prompt shown on stderr before each read', () async {
+      final r = await runShellWith(['quit']);
+      // invite initiale + invite de commande au moins
+      expect('mpvault> '.allMatches(r.err.join('')).length, greaterThanOrEqualTo(1));
+    });
+  });
+
   group('vault handling', () {
     test('wrong password → exit 1', () async {
       final r = await run(vaultArgs('list'), pw: 'nope');

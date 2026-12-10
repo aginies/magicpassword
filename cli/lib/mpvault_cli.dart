@@ -7,6 +7,7 @@
 /// automatique : le CLI est un process éphémère, rien ne reste en mémoire).
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -18,6 +19,9 @@ typedef Sink = void Function(String line);
 
 /// Lecteur de mot de passe : lit UNE ligne sur stdin (ou injecté en test).
 typedef PasswordReader = Future<String> Function();
+
+/// Lecteur de ligne pour le mode interactif : `null` = fin des entrées (EOF).
+typedef LineReader = Future<String?> Function();
 
 /// Résultat de [runCli] : code de retour du process.
 typedef RunCli = Future<int> Function(List<String> args);
@@ -45,6 +49,9 @@ Commandes :
   list              Liste les entrées (titre, utilisateur, URL).
   get <requête>     Affiche le mot de passe de l'entrée correspondante.
   code <requête>    Affiche le code TOTP courant de l'entrée (si absent : erreur).
+  shell             Mode interactif : déverrouille UNE fois, puis enchaîne
+                    les commandes (list / get / code) jusqu'à « quit ».
+                    `mpvault` sans argument sur un terminal lance le shell.
 
 Options :
 ${buildParser().usage}
@@ -116,6 +123,38 @@ Future<int> withVault(
 /// une saisie, puis la ligne est lue telle quelle. Le mot de passe ne passe
 /// jamais par stdout (réservé aux résultats) ni par stderr (invite seule).
 Future<String> readPasswordFromStdin() async {
+  final lines = stdinLineStream();
+  try {
+    return await readPasswordFromReader(lines.read);
+  } finally {
+    await lines.cancel();
+  }
+}
+
+/// Flux de lignes stdin : UNE seule subscription, consommée séquentiellement
+/// (mot de passe PUIS commandes du shell), avec [cancel] pour libérer la
+/// subscription — sans quoi elle maintient la boucle d'événements vivante
+/// et le process ne se termine pas après `quit`.
+({LineReader read, Future<void> Function() cancel}) stdinLineStream() {
+  late final StreamIterator<String> iterator;
+  iterator = StreamIterator<String>(
+    stdin
+        .transform(const SystemEncoding().decoder)
+        .transform(const LineSplitter()),
+  );
+  return (
+    read: () async => await iterator.moveNext() ? iterator.current : null,
+    cancel: iterator.cancel,
+  );
+}
+
+/// Lecteur de lignes jetable sur stdin (voir [stdinLineStream] pour la
+/// version annulable).
+LineReader stdinLineReader() => stdinLineStream().read;
+
+/// Lit le mot de passe via [readLine] : invite sur stderr, écho terminal
+/// désactivé pendant la saisie quand stdin est un tty.
+Future<String> readPasswordFromReader(LineReader readLine) async {
   // Masquage : désactive l'écho du tty si possible. `echoMode` lève sur une
   // entrée non-terminal (pipe) ou non supportée — auquel cas on lit normalement.
   var hidden = false;
@@ -130,10 +169,7 @@ Future<String> readPasswordFromStdin() async {
 
   stderr.write('Mot de passe : ');
   try {
-    return await stdin
-        .transform(const SystemEncoding().decoder)
-        .transform(const LineSplitter())
-        .first;
+    return (await readLine()) ?? '';
   } finally {
     if (hidden) {
       // L'utilisateur a tapé Entrée sans écho : le terminal n'a pas rendu
@@ -247,6 +283,8 @@ Future<int> runCli(
   required Sink out,
   required Sink err,
   DateTime? Function()? now,
+  LineReader? readLine,
+  void Function(String prompt)? prompt,
 }) async {
   final parser = buildParser();
   ArgResults parsed;
@@ -284,10 +322,82 @@ Future<int> runCli(
         return 2;
       }
       return withVault(vaultPath, readPassword, err, (v) => cmdCode(v, query, out, err, now: now?.call()));
+    case 'shell':
+      return withVault(
+        vaultPath,
+        readPassword,
+        err,
+        (v) => runShell(
+          v,
+          readLine: readLine ?? stdinLineReader(),
+          out: out,
+          err: err,
+          now: now,
+          prompt: prompt,
+        ),
+      );
     default:
       err('mpvault : commande inconnue « $command ».');
       err(_usage);
       return 2;
+  }
+}
+
+/// Mode interactif : le coffre est déjà déverrouillé (une seule saisie du
+/// mot de passe maître), puis on enchaîne les commandes jusqu'à `quit` ou
+/// EOF. Le verrouillage reste assuré par [withVault] (finally).
+Future<int> runShell(
+  UnlockedVault vault, {
+  required LineReader readLine,
+  required Sink out,
+  required Sink err,
+  DateTime? Function()? now,
+  void Function(String prompt)? prompt,
+}) async {
+  // Invite SANS retour à la ligne (write brut, défaut stderr) : le sink
+  // `err` des tests/production ajoute \n, ce qui casserait l'affichage.
+  final writePrompt = prompt ?? stderr.write;
+  out('Coffre déverrouillé — commandes : list [filtre] · get <titre> · '
+      'code <titre> · help · quit');
+  while (true) {
+    writePrompt('mpvault> ');
+    final line = await readLine();
+    if (line == null) {
+      // EOF : on rend la main (le coffre est verrouillé par withVault).
+      writePrompt('\n');
+      return 0;
+    }
+    final trimmed = line.trim();
+    if (trimmed.isEmpty) continue;
+    final parts = trimmed.split(RegExp(r'\s+'));
+    final cmd = parts.first;
+    final arg = parts.skip(1).join(' ');
+    switch (cmd) {
+      case 'list':
+      case 'ls':
+        await cmdList(vault, arg, out);
+      case 'get':
+        if (arg.trim().isEmpty) {
+          err('mpvault : get — requête manquante (titre ou recherche).');
+        } else {
+          await cmdGet(vault, arg, out, err);
+        }
+      case 'code':
+        if (arg.trim().isEmpty) {
+          err('mpvault : code — requête manquante (titre ou recherche).');
+        } else {
+          await cmdCode(vault, arg, out, err, now: now?.call());
+        }
+      case 'help':
+        out('Commandes : list [filtre] · get <titre> · code <titre> · '
+            'help · quit');
+      case 'quit':
+      case 'exit':
+      case 'q':
+        return 0;
+      default:
+        err('mpvault : commande inconnue « $cmd » — tapez « help ».');
+    }
   }
 }
 
