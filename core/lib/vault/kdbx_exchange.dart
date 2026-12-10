@@ -184,6 +184,19 @@ Future<KdbxImportFile> _importStandardKdbx(
   Uint8List bytes,
   String password,
 ) async {
+  // Signature KDBX : 03 D9 A2 9A | 67 FB 4B B5, puis version (u16 mineur,
+  // u16 majeur). Needed below to classify KDBX3 decryption failures.
+  final isKdbx3 = bytes.length > 11 &&
+      bytes[0] == 0x03 &&
+      bytes[1] == 0xD9 &&
+      bytes[2] == 0xA2 &&
+      bytes[3] == 0x9A &&
+      bytes[4] == 0x67 &&
+      bytes[5] == 0xFB &&
+      bytes[6] == 0x4B &&
+      bytes[7] == 0xB5 &&
+      (bytes[10] | (bytes[11] << 8)) == 3;
+
   final KdbxFile file;
   try {
     file = await KdbxFormat().read(
@@ -193,7 +206,17 @@ Future<KdbxImportFile> _importStandardKdbx(
   } on KdbxInvalidKeyException catch (e) {
     throw KdbxImportException(wrongPassword: true, message: '$e');
   } on KdbxCorruptedFileException catch (e) {
-    throw KdbxImportException(wrongPassword: false, message: '$e');
+    // KDBX4 : le hash d'en-tête porte sur des octets en CLAIR et le HMAC du
+    // corps valide la clé — une corruption ici est une vraie corruption.
+    // KDBX3 : pas de hash d'en-tête vérifié avant déchiffrement ; un mauvais
+    // mot de passe produit du bruit → échec du hash de blocs, identique à
+    // une corruption. Sur signature KDBX3 valide, le mauvais mot de passe
+    // est de loin la cause la plus probable : on le signale comme tel
+    // (message adouci au cas où le fichier serait réellement illisible).
+    throw KdbxImportException(
+      wrongPassword: isKdbx3,
+      message: isKdbx3 ? 'wrong password or unreadable file: $e' : '$e',
+    );
   } on KdbxUnsupportedException catch (e) {
     throw KdbxImportException(wrongPassword: false, message: '$e');
   } on KdbxException catch (e) {
@@ -210,21 +233,27 @@ Future<KdbxImportFile> _importStandardKdbx(
     );
   }
 
-  final name = file.body.meta.databaseName.get() ?? '';
-  // La corbeille (et ses sous-groupes) est exclue : ce ne sont pas des
-  // entrées vivantes. `file.recycleBin` résout l'UUID des métadonnées.
-  final trash = file.recycleBin;
-  final trashGroups = trash == null
-      ? <KdbxGroup>{}
-      : trash.getAllGroups().toSet();
-  final entries = <KdbxImportEntry>[];
-  for (final group in file.body.rootGroup.getAllGroups()) {
-    if (trashGroups.contains(group)) continue;
-    for (final kdbxEntry in group.entries) {
-      entries.add(snapshotKdbxEntry(kdbxEntry));
+  try {
+    final name = file.body.meta.databaseName.get() ?? '';
+    // La corbeille (et ses sous-groupes) est exclue : ce ne sont pas des
+    // entrées vivantes. `file.recycleBin` résout l'UUID des métadonnées.
+    final trash = file.recycleBin;
+    final trashGroups = trash == null
+        ? <KdbxGroup>{}
+        : trash.getAllGroups().toSet();
+    final entries = <KdbxImportEntry>[];
+    for (final group in file.body.rootGroup.getAllGroups()) {
+      if (trashGroups.contains(group)) continue;
+      for (final kdbxEntry in group.entries) {
+        entries.add(snapshotKdbxEntry(kdbxEntry));
+      }
     }
+    return KdbxImportFile(name: name, entries: entries);
+  } finally {
+    // Les valeurs sont déjà photographiées (copies) : on referme le fichier
+    // pour libérer ses subscriptions de stream.
+    file.dispose();
   }
-  return KdbxImportFile(name: name, entries: entries);
 }
 
 /// Photographie une entrée typée du coffre courant (coffre MPQ1).
@@ -240,8 +269,14 @@ KdbxImportEntry snapshotKdbxEntry(KdbxEntry source) {
     if (value != null && value.isNotEmpty) fields[field] = value;
   }
 
+  // `Favorite` n'est pas un [EntryField] mais est traité à part (flag
+  // `isFavorite`) : exclure sa clé des champs personnalisés, sinon la valeur
+  // brute ('True' de KeePassXC) serait réécrite par EntryDraft.applyTo par-
+  // dessus du flag et laisserait un champ parasite « Favorite=True ».
+  final favoriteKey = KdbxKey('Favorite').key.toLowerCase();
   final standardKeys = <String>{
     for (final field in EntryField.values) field.key.key.toLowerCase(),
+    favoriteKey,
   };
   final custom = <String, String>{};
   for (final entry in source.stringEntries) {
@@ -254,8 +289,12 @@ KdbxImportEntry snapshotKdbxEntry(KdbxEntry source) {
 
   String text(EntryField field) => fields[field] ?? '';
 
+  // KeePass/KeePassXC stockent « True » (majuscule), le coffre MPQ1 « true »
+  // (minuscule) : comparaison insensible à la casse, sinon les favoris
+  // KeePassXC seraient perdus à l'import.
   final favorite =
-      source.getString(KdbxKey('Favorite'))?.getText() == 'true';
+      source.getString(KdbxKey('Favorite'))?.getText()?.toLowerCase() ==
+      'true';
 
   final attachments = <EntryAttachment>[
     for (final binary in source.binaryEntries)

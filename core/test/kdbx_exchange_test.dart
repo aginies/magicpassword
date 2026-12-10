@@ -150,6 +150,39 @@ void main() {
       );
     });
 
+    test("KeePassXC favorite ('True') is detected and not a stray custom field",
+        () async {
+      // KeePass/KeePassXC stockent Favorite='True' (majuscule) ; le coffre
+      // MPQ1 utilise 'true'. Les deux doivent détecter le favori, et la clé
+      // ne doit pas fuir dans customFields (sinon EntryDraft.applyTo
+      // réécrit 'Favorite=True' par-dessus le flag).
+      Future<Uint8List> writeWithFavorite(String favoriteValue) async {
+        final file = KdbxFormat().create(
+          Credentials(ProtectedValue.fromString('kdbx pw')),
+          'Exported',
+        );
+        final root = file.body.rootGroup;
+        final entry = KdbxEntry.create(file, root)
+          ..setString(KdbxKeyCommon.TITLE, PlainValue('Fav'))
+          ..setString(KdbxKey('Favorite'), PlainValue(favoriteValue));
+        root.addEntry(entry);
+        return file.save();
+      }
+
+      for (final value in ['True', 'true']) {
+        final bytes = await writeWithFavorite(value);
+        final imported = await parseKdbxForImport(bytes, 'kdbx pw');
+        final e = imported.entries.single;
+        expect(e.title, 'Fav', reason: 'Favorite=$value');
+        expect(e.isFavorite, isTrue, reason: 'Favorite=$value non détecté');
+        expect(
+          e.customFields.keys.map((k) => k.toLowerCase()),
+          isNot(contains('favorite')),
+          reason: 'Favorite=$value fuit dans customFields',
+        );
+      }
+    });
+
     test('garbage bytes raise a non-password KdbxImportException',
         () async {
       await expectLater(
