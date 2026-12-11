@@ -29,8 +29,14 @@ abstract class VaultStorage {
   Uint8List readBytes(String path);
 
   /// Écrit le coffre (crée le répertoire parent si nécessaire sur disque).
+  ///
+  /// L'écriture est **atomique** (fichier temporaire + renommage) : un crash
+  /// en cours d'écriture ne tronque jamais le coffre existant. Sur disque,
+  /// une sauvegarde locale est ensuite conservée à côté du coffre (best-
+  /// effort — voir `vault_storage_io.dart`).
   Future<void> writeBytes(String path, Uint8List bytes);
 
-  /// Supprime le coffre (no-op s'il est déjà absent).
+  /// Supprime le coffre, et avec lui ses sauvegardes locales (no-op s'il est
+  /// déjà absent).
   Future<void> delete(String path);
 }

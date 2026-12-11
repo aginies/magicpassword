@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
@@ -8,6 +9,88 @@ import 'vault_storage_base.dart';
 
 /// Nom du fichier du coffre.
 const vaultFileName = 'magicpassword.mpvault';
+
+/// Nombre de sauvegardes locales conservées à côté du coffre.
+///
+/// Les utilisateurs sans synchronisation n'ont aucune autre file de
+/// sécurité : le serveur garde un historique append-only, mais un coffre
+/// non synchronisé n'en a pas. Cinq copies tournantes couvrent les derniers
+/// états sans multiplier le disque.
+const vaultBackupCount = 5;
+
+/// Chemin de la sauvegarde [age] (1 = la plus récente) du coffre
+/// [vaultPath].
+///
+/// Le nom est volontairement distinct de [vaultFileName] : la migration
+/// héritée ([moveVaultFile]) ne déplace que le coffre exact, jamais ses
+/// sauvegardes ; et aucun autre code ne « voit » ces fichiers — l'export CSV
+/// est construit en mémoire, `defaultVaultPaths` est une fonction pure des
+/// variables d'environnement, et rien ne liste le répertoire du coffre.
+String vaultBackupPath(String vaultPath, int age) => '$vaultPath.bak-$age';
+
+/// Fait tourner les sauvegardes locales après une écriture réussie de
+/// [vaultPath] : la copie courante devient la plus récente (`.bak-1`),
+/// chaque sauvegarde vieillit d'un cran, et celle qui dépasse
+/// [vaultBackupCount] est supprimée.
+///
+/// Lève si le disque refuse : c'est au caller de décider de l'importance
+/// (l'app l'enveloppe en best-effort — voir [VaultStorage.writeBytes]).
+Future<void> rotateVaultBackups(String vaultPath) async {
+  // 1. La plus ancienne fait place.
+  final oldest = File(vaultBackupPath(vaultPath, vaultBackupCount));
+  if (oldest.existsSync()) oldest.deleteSync();
+  // 2. Chaque sauvegarde vieillit d'un cran (de la plus vieille à la plus
+  //    récente : chaque cible vient d'être libérée par l'itération
+  //    précédente). Un cran manquant au milieu est simplement sauté.
+  for (var age = vaultBackupCount - 1; age >= 1; age--) {
+    final from = File(vaultBackupPath(vaultPath, age));
+    if (from.existsSync()) {
+      from.renameSync(vaultBackupPath(vaultPath, age + 1));
+    }
+  }
+  // 3. L'état courant devient la sauvegarde la plus récente.
+  final bytes = File(vaultPath).readAsBytesSync();
+  await _atomicWriteFile(vaultBackupPath(vaultPath, 1), bytes);
+}
+
+/// Écrit [bytes] dans [path] de façon **atomique** : fichier temporaire dans
+/// le même répertoire, `flush`, resserrement des droits, puis `rename` sur
+/// [path].
+///
+/// Le coffre est un unique blob chiffré : une écriture in-place (`writeAsBytes`)
+/// tronque d'abord la cible, donc un crash ou une coupure de courant en cours
+/// d'écriture l'aurait perdu définitivement. Ici, un crash laisse au pire un
+/// temporaire orphelin — la cible précédente reste intacte.
+///
+/// Le `rename` remplace une cible existante (POSIX : `rename(2)` ; Windows :
+/// `MoveFileEx` avec `MOVEFILE_REPLACE_EXISTING` dans le SDK Dart) — le test
+/// « réécrire ne relâche pas les droits » l'exerce en CI Windows.
+///
+/// Les droits du fichier final sont ceux du temporaire, qui naît sous l'umask
+/// du processus : le resserrement a donc lieu **avant** le `rename`. C'est
+/// aussi ce qui corrige, à la prochaine sauvegarde, un coffre hérité en 0644.
+Future<void> _atomicWriteFile(String path, Uint8List bytes) async {
+  final file = File(path);
+  file.parent.createSync(recursive: true);
+  // Nom unique : le compteur (incrémenté de façon synchrone, avant tout
+  // `await`) sépare les écritures concurrentes du processus ; l'horloge et
+  // l'aléatoire séparent les processus (dart:io n'expose pas le PID).
+  final tmp = File(
+    '$path.tmp-${_IoVaultStorage._tmpSeq++}-${DateTime.now().microsecondsSinceEpoch}-${_IoVaultStorage._random.nextInt(1 << 30)}',
+  );
+  try {
+    await tmp.writeAsBytes(bytes, flush: true);
+    restrictVaultFilePermissions(tmp.path);
+    await tmp.rename(path);
+  } catch (_) {
+    try {
+      tmp.deleteSync();
+    } catch (_) {
+      // Temporaire orphelin : chiffré, nom quasi unique, inoffensif.
+    }
+    rethrow;
+  }
+}
 
 /// Sous-répertoire du coffre dans le dossier de données de l'utilisateur.
 const _appDirName = 'magicpassword';
@@ -142,6 +225,12 @@ class _IoVaultStorage implements VaultStorage {
   String? _dir;
   String? _customPath;
 
+  /// Compteur d'unicité des temporaires dans le processus (avec l'horloge et
+  /// l'aléatoire, deux écritures concurrentes ne partagent jamais un nom).
+  static int _tmpSeq = 0;
+
+  static final Random _random = Random();
+
   @override
   Future<void> init({String? vaultPath}) async {
     // Emplacement imposé (`--vault` / MAGICPASSWORD_VAULT) : on crée le
@@ -227,18 +316,28 @@ class _IoVaultStorage implements VaultStorage {
 
   @override
   Future<void> writeBytes(String path, Uint8List bytes) async {
-    final file = File(path);
-    // Le mode ne se change qu'à la création : les écritures suivantes
-    // conservent celui déjà en place — et inutile de relancer un processus
-    // à chaque enregistrement.
-    final isNew = !file.existsSync();
-    await file.writeAsBytes(bytes, flush: true);
-    if (isNew) restrictVaultFilePermissions(path);
+    await _atomicWriteFile(path, bytes);
+    // Sauvegarde locale best-effort : c'est une protection, pas une
+    // dépendance — un échec (disque presque plein, dossier en lecture
+    // seule) ne doit pas faire échouer l'enregistrement qui vient de
+    // réussir. L'échec est silencieux par design : aucun canal de
+    // journaling ici, et l'utilisateur garde les sauvegardes antérieures.
+    try {
+      await rotateVaultBackups(path);
+    } catch (_) {
+      // Voir ci-dessus.
+    }
   }
 
   @override
   Future<void> delete(String path) async {
     final file = File(path);
     if (file.existsSync()) await file.delete();
+    // Les sauvegardes partent avec le coffre : « supprimer le coffre » doit
+    // vraiment le supprimer, pas le laisser survivre en N copies.
+    for (var age = 1; age <= vaultBackupCount; age++) {
+      final backup = File(vaultBackupPath(path, age));
+      if (backup.existsSync()) backup.deleteSync();
+    }
   }
 }
