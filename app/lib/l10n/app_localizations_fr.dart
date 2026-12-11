@@ -231,9 +231,6 @@ class AppLocalizationsFr extends AppLocalizations {
   }
 
   @override
-  String get encryptionPqc => 'Chiffrement (PQC)';
-
-  @override
   String get kemHybrid => 'KEM hybride';
 
   @override
@@ -259,6 +256,9 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get data => 'Données';
+
+  @override
+  String get importExport => 'Import/Export';
 
   @override
   String get exportData => 'Exporter vers un navigateur (CSV)';
@@ -313,6 +313,14 @@ class AppLocalizationsFr extends AppLocalizations {
       one: '1 passkey ne sera pas exporté',
     );
     return '$_temp0 (la clé privée d\'un passkey *est* l\'identifiant de connexion : les entrées sont exportées, sans leur passkey).';
+  }
+
+  @override
+  String get vaultSize => 'Taille du coffre';
+
+  @override
+  String vaultSizeDetail(String used, String remaining, String limit) {
+    return '$used utilisés — $remaining restants (limite de synchro : $limit).';
   }
 
   @override
@@ -539,6 +547,27 @@ class AppLocalizationsFr extends AppLocalizations {
   @override
   String attachmentRemoveConfirm(String name) {
     return 'Retirer « $name » de cette entrée ? Le fichier n\'est supprimé d\'aucun disque — seulement du coffre.';
+  }
+
+  @override
+  String get attachmentView => 'Afficher l\'image';
+
+  @override
+  String get attachmentViewText => 'Afficher le texte';
+
+  @override
+  String attachmentTooLarge(String name, String size, String limit) {
+    return '« $name » ($size) dépasse la taille maximale par pièce jointe ($limit).';
+  }
+
+  @override
+  String attachmentVaultLimit(String name, String size, String limit) {
+    return 'Ajouter « $name » ($size) ferait dépasser au coffre la limite de synchronisation ($limit). Retirez d\'abord d\'autres pièces jointes.';
+  }
+
+  @override
+  String kdbxImportVaultLimit(String size, String limit) {
+    return 'Import impossible : les pièces jointes du fichier ($size) feraient dépasser au coffre la limite de synchronisation ($limit).';
   }
 
   @override
@@ -1099,6 +1128,21 @@ class AppLocalizationsFr extends AppLocalizations {
   String get licenseValue => 'GPL-3.0';
 
   @override
+  String get aboutLinks => 'Liens';
+
+  @override
+  String get aboutProject => 'Projet';
+
+  @override
+  String get aboutProjectValue => 'GitHub';
+
+  @override
+  String get aboutPrivacy => 'Confidentialité';
+
+  @override
+  String get aboutPrivacyValue => 'Politique';
+
+  @override
   String get syncConnect => 'Se connecter';
 
   @override
@@ -1538,6 +1582,28 @@ class AppLocalizationsFr extends AppLocalizations {
 
   @override
   String get groupErrServer => 'Le serveur a refusé l\'opération.';
+
+  @override
+  String get groupErrOffline =>
+      'Hors ligne — cette action nécessite le serveur.';
+
+  @override
+  String get groupErrNoCache =>
+      'Aucune copie locale de ce groupe : connectez-vous au serveur pour le télécharger.';
+
+  @override
+  String groupOfflineList(String date) {
+    return 'Hors ligne — liste du $date.';
+  }
+
+  @override
+  String groupOfflineReadonly(String date) {
+    return 'Hors ligne — lecture seule (copie locale du $date).';
+  }
+
+  @override
+  String get groupMembersOffline =>
+      'La liste des membres est indisponible hors ligne.';
 
   @override
   String get groupErrWrongKey =>

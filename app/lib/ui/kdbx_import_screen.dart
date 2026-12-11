@@ -164,6 +164,15 @@ class _KdbxImportScreenState extends State<KdbxImportScreen> {
         context,
       ).showSnackBar(SnackBar(content: Text(l10n.importDone(count))));
       if (Navigator.of(context).canPop()) Navigator.of(context).pop(count);
+    } on AttachmentLimitException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = l10n.kdbxImportVaultLimit(
+          humanBytes(e.size),
+          humanBytes(e.limit),
+        );
+      });
     } catch (e) {
       if (!mounted) return;
       setState(() {

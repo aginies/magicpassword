@@ -77,7 +77,7 @@ async function main(): Promise<void> {
     );
   }
 
-  // 2. set-credentials : mot de passe + utilisateur remplacés, le reste non.
+  // 2. set-credentials : mot de passe + utilisateur + titre remplacés, URL non.
   console.log('→ set-credentials...');
   {
     const out = await patchKdbx(innerKdbx, kdfKey, [
@@ -86,10 +86,12 @@ async function main(): Promise<void> {
         uuid: example.uuid,
         password: 'Nouveau-Mot-De-Passe!42',
         username: 'alice+patched@example.com',
+        title: 'Example (renommé)',
       },
     ]);
     const reparsed = await parseKdbx(out, kdfKey);
-    const ex = findEntry(reparsed.entries, 'Example');
+    const ex = findEntry(reparsed.entries, 'Example (renommé)');
+    check(ex?.title === 'Example (renommé)', 'nouveau titre');
     check(ex?.password === 'Nouveau-Mot-De-Passe!42', 'nouveau mot de passe');
     check(
       ex?.username === 'alice+patched@example.com',

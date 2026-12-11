@@ -817,6 +817,8 @@ function openAddForm(): void {
   entryUrlInput.readOnly = false;
   entryTitleInput.classList.remove('readonly');
   entryUrlInput.classList.remove('readonly');
+  entryUrlInput.classList.remove('url-readonly');
+  entryUrlInput.title = '';
   entryForm.hidden = false;
   hidePushStatus();
   entryTitleInput.focus();
@@ -830,12 +832,19 @@ function openEditForm(entry: KdbxEntry): void {
   entryPassInput.value = entry.password;
   entryUrlInput.value = entry.url;
   resetPassVisibility();
-  // v1 : titre et URL en lecture seule — seul l'identifiant et le mot de
-  // passe sont éditables (`set-credentials`).
-  entryTitleInput.readOnly = true;
+  // Titre éditable (simple étiquette, sans effet sur l'autofill). URL en
+  // lecture seule, affichée comme une valeur : c'est la clé de
+  // correspondance de l'autofill, la modifier ici changerait sur quels
+  // sites l'entrée se remplit — réservé à l'app.
+  entryTitleInput.readOnly = false;
+  entryTitleInput.classList.remove('readonly');
   entryUrlInput.readOnly = true;
-  entryTitleInput.classList.add('readonly');
-  entryUrlInput.classList.add('readonly');
+  entryUrlInput.classList.remove('readonly');
+  entryUrlInput.classList.add('url-readonly');
+  entryUrlInput.title = t(
+    'urlReadonlyHint',
+    "L'URL n'est pas modifiable ici — pour la changer, utilisez l'application.",
+  );
   entryForm.hidden = false;
   hidePushStatus();
   entryPassInput.focus();
@@ -888,16 +897,18 @@ entryForm.addEventListener('submit', (e) => {
     return;
   }
   const username = entryUserInput.value.trim();
+  const title = entryTitleInput.value.trim();
   const patch: VaultPatch = editingUuid
     ? {
         op: 'set-credentials',
         uuid: editingUuid,
         password,
         ...(username ? { username } : {}),
+        ...(title ? { title } : {}),
       }
     : {
         op: 'add-login',
-        title: entryTitleInput.value.trim(),
+        title,
         username,
         password,
         url: entryUrlInput.value.trim() || undefined,

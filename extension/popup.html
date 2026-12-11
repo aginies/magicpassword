@@ -259,6 +259,14 @@
       border-radius: 8px; border: 1px solid var(--panel-2);
       background: var(--bg); color: var(--text);
     }
+    /* URL en lecture seule (mode édition) : affichée comme une valeur, pas
+       comme un champ à remplir — c'est la clé de correspondance de l'autofill.
+       Pas de bordure ni de fond : on lit une donnée, pas un input. Le texte
+       reste sélectionnable (copie) et les URLs longues passent à la ligne. */
+    .entry-form input.url-readonly {
+      border: none; background: none; padding: 2px 0;
+      color: var(--text); cursor: text; word-break: break-all;
+    }
     /* Œil afficher/masquer à l'intérieur du champ mot de passe (comme l'app). */
     .pass-wrap { position: relative; }
     .pass-wrap input { padding-right: 34px; }

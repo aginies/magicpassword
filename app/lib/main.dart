@@ -9,6 +9,7 @@ import 'app.dart';
 import 'state/group_controller.dart';
 import 'state/settings.dart';
 import 'state/vault_controller.dart';
+import 'storage/group_cache.dart';
 import 'storage/vault_storage_io.dart' show vaultPathFromArgs;
 import 'sync/breach_api.dart';
 import 'sync/sync_service.dart';
@@ -43,6 +44,10 @@ Future<void> main(List<String> args) async {
   // reste dans le keystore de la plateforme. Elle est aussi déposée sur le
   // serveur **scellée** avec la clé du coffre personnel (`vaultKey`) : les
   // autres appareils du même compte la retrouvent sans rescanner le QR.
+  // Cache local des groupes (lecture hors ligne) : même résolution de
+  // dossier que le coffre personnel, sous-répertoire `groups/`.
+  final groupCache = await GroupCache.defaultDir();
+
   final groups = GroupController(
     clientFactory: sync.openGroupClient,
     selfEmail: () => sync.email,
@@ -51,6 +56,7 @@ Future<void> main(List<String> args) async {
     // `partagé:<groupe>` orphelins du coffre personnel (groupe supprimé ou
     // quitté) : sinon l'entrée continuerait d'afficher un partage fantôme.
     onGroupsSynced: (names) => vault.pruneSharedTags(names),
+    cache: groupCache,
   );
 
   vault.onSaved = sync.pushAfterSave;

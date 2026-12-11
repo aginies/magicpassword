@@ -2,12 +2,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app_version.dart';
 import '../l10n/app_localizations.dart';
+import 'open_url.dart';
 import 'widgets/pqc_info.dart';
 import 'widgets/section_title.dart';
 
-/// Écran « À propos » : identité de l'app + résumé de la couche de
-/// chiffrement post-quantique. Atteignable depuis la barre du bas (à droite,
-/// à côté de Coffre / Réglages).
+/// Écran « À propos » : identité de l'app, résumé de la couche de
+/// chiffrement post-quantique et liens (licence, projet, confidentialité).
+/// Atteignable depuis la barre du bas (à droite, à côté de Coffre / Réglages).
 class AboutScreen extends StatelessWidget {
   const AboutScreen({super.key});
 
@@ -44,7 +45,34 @@ class AboutScreen extends StatelessWidget {
           SectionTitle(l10n.aboutPqc),
           const PqcInfoRows(),
           const SizedBox(height: 16),
-          InfoRow(label: l10n.aboutLicense, value: l10n.licenseValue),
+          // Liens : licence (texte complet sur gnu.org), dépôt du projet et
+          // politique de confidentialité — ouverts dans le navigateur par
+          // défaut (échec → snackbar, pas de crash).
+          SectionTitle(l10n.aboutLinks),
+          InfoRow(
+            label: l10n.aboutLicense,
+            value: l10n.licenseValue,
+            onTap: () => openInBrowser(
+              context,
+              'https://www.gnu.org/licenses/gpl-3.0.en.html',
+            ),
+          ),
+          InfoRow(
+            label: l10n.aboutProject,
+            value: l10n.aboutProjectValue,
+            onTap: () => openInBrowser(
+              context,
+              'https://github.com/aginies/magicpassword',
+            ),
+          ),
+          InfoRow(
+            label: l10n.aboutPrivacy,
+            value: l10n.aboutPrivacyValue,
+            onTap: () => openInBrowser(
+              context,
+              'https://github.com/aginies/magicpassword/blob/master/PRIVACY.md',
+            ),
+          ),
         ],
       ),
     );

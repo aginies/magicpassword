@@ -218,6 +218,135 @@ void main() {
     );
   });
 
+  group('écriture atomique', () {
+    test('aucun fichier temporaire ne subsiste après une écriture', () async {
+      final path = '${tmp.path}/coffre.mpvault';
+      await vaultStorage.writeBytes(path, Uint8List.fromList([1, 2, 3]));
+
+      final leftovers = Directory(tmp.path).listSync().where(
+        (e) => p.basename(e.path).contains('.tmp-'),
+      );
+      expect(leftovers, isEmpty);
+    });
+
+    test('une écriture échouée lève, sans laisser ni cible ni temporaire',
+        () async {
+      // La cible est un répertoire : le `rename` final est impossible sur
+      // toutes les plateformes, donc le chemin d'erreur est exercé de façon
+      // déterministe.
+      final path = '${tmp.path}/coffre.mpvault';
+      Directory(path).createSync();
+
+      await expectLater(
+        vaultStorage.writeBytes(path, Uint8List.fromList([1, 2, 3])),
+        throwsA(isA<FileSystemException>()),
+      );
+
+      // Le répertoire-cible est intact, aucun temporaire ni sauvegarde.
+      expect(Directory(path).existsSync(), isTrue);
+      final leftovers = Directory(tmp.path).listSync().where(
+        (e) =>
+            p.basename(e.path).contains('.tmp-') ||
+            p.basename(e.path).contains('.bak-'),
+      );
+      expect(leftovers, isEmpty);
+    });
+
+    test('le répertoire parent est créé au besoin', () async {
+      final path = '${tmp.path}/a/b/coffre.mpvault';
+      await vaultStorage.writeBytes(path, Uint8List.fromList([9]));
+      expect(vaultStorage.readBytes(path), [9]);
+    });
+  });
+
+  group('sauvegardes locales tournantes', () {
+    test('une sauvegarde est créée à côté du coffre, contenu identique',
+        () async {
+      final path = '${tmp.path}/coffre.mpvault';
+      final bytes = Uint8List.fromList([1, 2, 3, 42]);
+      await vaultStorage.writeBytes(path, bytes);
+
+      final backup = File(vaultBackupPath(path, 1));
+      expect(backup.existsSync(), isTrue);
+      expect(backup.readAsBytesSync(), bytes);
+    });
+
+    test('rotation : N copies conservées, la plus ancienne est écartée',
+        () async {
+      final path = '${tmp.path}/coffre.mpvault';
+      final writes = vaultBackupCount + 2;
+      for (var i = 1; i <= writes; i++) {
+        await vaultStorage.writeBytes(path, Uint8List.fromList([i]));
+      }
+
+      // N copies, et rien au-delà.
+      for (var age = 1; age <= vaultBackupCount; age++) {
+        expect(File(vaultBackupPath(path, age)).existsSync(), isTrue,
+            reason: '.bak-$age');
+      }
+      expect(
+        File(vaultBackupPath(path, vaultBackupCount + 1)).existsSync(),
+        isFalse,
+      );
+
+      // `.bak-1` = l'état courant (juste écrit), `.bak-N` = le plus ancien
+      // conservé. L'état [1] est évincé, [2] aussi.
+      expect(File(vaultBackupPath(path, 1)).readAsBytesSync(), [writes]);
+      expect(
+        File(vaultBackupPath(path, vaultBackupCount)).readAsBytesSync(),
+        [writes - vaultBackupCount + 1],
+      );
+    });
+
+    test('rotation avec un cran manquant : aucune copie n\'est perdue',
+        () async {
+      final path = '${tmp.path}/coffre.mpvault';
+      File(path).writeAsBytesSync(const [5]);
+      File(vaultBackupPath(path, 1)).writeAsBytesSync(const [4]);
+      File(vaultBackupPath(path, 3)).writeAsBytesSync(const [2]);
+
+      await rotateVaultBackups(path);
+
+      // Chaque cran présent a vieilli d'un cran ; `.bak-2` reste vide.
+      expect(File(vaultBackupPath(path, 1)).readAsBytesSync(), [5]);
+      expect(File(vaultBackupPath(path, 2)).readAsBytesSync(), [4]);
+      expect(File(vaultBackupPath(path, 3)).existsSync(), isFalse);
+      expect(File(vaultBackupPath(path, 4)).readAsBytesSync(), [2]);
+    });
+
+    test('supprimer le coffre supprime ses sauvegardes', () async {
+      final path = '${tmp.path}/coffre.mpvault';
+      await vaultStorage.writeBytes(path, Uint8List.fromList([1]));
+      await vaultStorage.writeBytes(path, Uint8List.fromList([1, 2]));
+
+      await vaultStorage.delete(path);
+
+      expect(vaultStorage.exists(path), isFalse);
+      for (var age = 1; age <= vaultBackupCount; age++) {
+        expect(File(vaultBackupPath(path, age)).existsSync(), isFalse,
+            reason: '.bak-$age');
+      }
+    });
+
+    test('la migration ne déplace pas les sauvegardes', () {
+      final from = '${tmp.path}/Documents/magicpassword.mpvault';
+      final to = '${tmp.path}/share/magicpassword/magicpassword.mpvault';
+      Directory(p.dirname(from)).createSync(recursive: true);
+      File(from).writeAsBytesSync(const [1, 2, 3]);
+      // Sauvegarde « héritée » dans l'ancien emplacement.
+      File(vaultBackupPath(from, 1)).writeAsBytesSync(const [0]);
+
+      expect(moveVaultFile(from, to), isTrue);
+      expect(File(to).readAsBytesSync(), [1, 2, 3]);
+
+      // La sauvegarde reste dans l'ancien emplacement : elle appartient à
+      // l'histoire de cet emplacement, et le nouveau démarre sa propre
+      // rotation à la première écriture.
+      expect(File(vaultBackupPath(from, 1)).existsSync(), isTrue);
+      expect(File(vaultBackupPath(to, 1)).existsSync(), isFalse);
+    });
+  });
+
   // Les bits de permission n'existent pas sous Windows : `dart:io` y renvoie
   // une valeur synthétique dérivée de l'attribut « lecture seule », et
   // `restrictVaultFilePermissions()` y est un no-op assumé (les ACL NTFS sont
@@ -278,6 +407,26 @@ void main() {
       expect(modeOf(path), '666');
 
       restrictVaultFilePermissions(path);
+
+      expect(modeOf(path), '600');
+    });
+
+    test('une sauvegarde est en 0600 (propriétaire seul)', () async {
+      final path = '${tmp.path}/coffre.mpvault';
+      await vaultStorage.writeBytes(path, Uint8List.fromList([1]));
+
+      expect(modeOf(vaultBackupPath(path, 1)), '600');
+    });
+
+    test('réécrire resserre un coffre hérité trop large', () async {
+      // Le `rename` atomique remplace la cible : les droits du temporaire
+      // (resserrés avant le renommage) s'appliquent au coffre existant.
+      final path = '${tmp.path}/coffre.mpvault';
+      File(path).writeAsBytesSync(const [1]);
+      chmod(path, '0644');
+      expect(modeOf(path), '644');
+
+      await vaultStorage.writeBytes(path, Uint8List.fromList([1, 2]));
 
       expect(modeOf(path), '600');
     });

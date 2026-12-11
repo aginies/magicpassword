@@ -481,12 +481,6 @@ abstract class AppLocalizations {
   /// **'{m} min'**
   String minutes(int m);
 
-  /// No description provided for @encryptionPqc.
-  ///
-  /// In fr, this message translates to:
-  /// **'Chiffrement (PQC)'**
-  String get encryptionPqc;
-
   /// No description provided for @kemHybrid.
   ///
   /// In fr, this message translates to:
@@ -540,6 +534,12 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Données'**
   String get data;
+
+  /// No description provided for @importExport.
+  ///
+  /// In fr, this message translates to:
+  /// **'Import/Export'**
+  String get importExport;
 
   /// No description provided for @exportData.
   ///
@@ -606,6 +606,18 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'{count, plural, =1{1 passkey ne sera pas exporté} other{{count} passkeys ne seront pas exportés}} (la clé privée d\'un passkey *est* l\'identifiant de connexion : les entrées sont exportées, sans leur passkey).'**
   String exportWithheldPasskey(int count);
+
+  /// No description provided for @vaultSize.
+  ///
+  /// In fr, this message translates to:
+  /// **'Taille du coffre'**
+  String get vaultSize;
+
+  /// No description provided for @vaultSizeDetail.
+  ///
+  /// In fr, this message translates to:
+  /// **'{used} utilisés — {remaining} restants (limite de synchro : {limit}).'**
+  String vaultSizeDetail(String used, String remaining, String limit);
 
   /// No description provided for @importData.
   ///
@@ -852,6 +864,36 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Retirer « {name} » de cette entrée ? Le fichier n\'est supprimé d\'aucun disque — seulement du coffre.'**
   String attachmentRemoveConfirm(String name);
+
+  /// No description provided for @attachmentView.
+  ///
+  /// In fr, this message translates to:
+  /// **'Afficher l\'image'**
+  String get attachmentView;
+
+  /// No description provided for @attachmentViewText.
+  ///
+  /// In fr, this message translates to:
+  /// **'Afficher le texte'**
+  String get attachmentViewText;
+
+  /// Pièce jointe refusée : le fichier dépasse le plafond par fichier (250 Ko).
+  ///
+  /// In fr, this message translates to:
+  /// **'« {name} » ({size}) dépasse la taille maximale par pièce jointe ({limit}).'**
+  String attachmentTooLarge(String name, String size, String limit);
+
+  /// No description provided for @attachmentVaultLimit.
+  ///
+  /// In fr, this message translates to:
+  /// **'Ajouter « {name} » ({size}) ferait dépasser au coffre la limite de synchronisation ({limit}). Retirez d\'abord d\'autres pièces jointes.'**
+  String attachmentVaultLimit(String name, String size, String limit);
+
+  /// No description provided for @kdbxImportVaultLimit.
+  ///
+  /// In fr, this message translates to:
+  /// **'Import impossible : les pièces jointes du fichier ({size}) feraient dépasser au coffre la limite de synchronisation ({limit}).'**
+  String kdbxImportVaultLimit(String size, String limit);
 
   /// No description provided for @exportKdbx.
   ///
@@ -1861,6 +1903,36 @@ abstract class AppLocalizations {
   /// **'GPL-3.0'**
   String get licenseValue;
 
+  /// No description provided for @aboutLinks.
+  ///
+  /// In fr, this message translates to:
+  /// **'Liens'**
+  String get aboutLinks;
+
+  /// No description provided for @aboutProject.
+  ///
+  /// In fr, this message translates to:
+  /// **'Projet'**
+  String get aboutProject;
+
+  /// No description provided for @aboutProjectValue.
+  ///
+  /// In fr, this message translates to:
+  /// **'GitHub'**
+  String get aboutProjectValue;
+
+  /// No description provided for @aboutPrivacy.
+  ///
+  /// In fr, this message translates to:
+  /// **'Confidentialité'**
+  String get aboutPrivacy;
+
+  /// No description provided for @aboutPrivacyValue.
+  ///
+  /// In fr, this message translates to:
+  /// **'Politique'**
+  String get aboutPrivacyValue;
+
   /// No description provided for @syncConnect.
   ///
   /// In fr, this message translates to:
@@ -2652,6 +2724,36 @@ abstract class AppLocalizations {
   /// In fr, this message translates to:
   /// **'Le serveur a refusé l\'opération.'**
   String get groupErrServer;
+
+  /// No description provided for @groupErrOffline.
+  ///
+  /// In fr, this message translates to:
+  /// **'Hors ligne — cette action nécessite le serveur.'**
+  String get groupErrOffline;
+
+  /// No description provided for @groupErrNoCache.
+  ///
+  /// In fr, this message translates to:
+  /// **'Aucune copie locale de ce groupe : connectez-vous au serveur pour le télécharger.'**
+  String get groupErrNoCache;
+
+  /// No description provided for @groupOfflineList.
+  ///
+  /// In fr, this message translates to:
+  /// **'Hors ligne — liste du {date}.'**
+  String groupOfflineList(String date);
+
+  /// No description provided for @groupOfflineReadonly.
+  ///
+  /// In fr, this message translates to:
+  /// **'Hors ligne — lecture seule (copie locale du {date}).'**
+  String groupOfflineReadonly(String date);
+
+  /// No description provided for @groupMembersOffline.
+  ///
+  /// In fr, this message translates to:
+  /// **'La liste des membres est indisponible hors ligne.'**
+  String get groupMembersOffline;
 
   /// No description provided for @groupErrWrongKey.
   ///

@@ -9,6 +9,7 @@ import 'mono_font.dart';
 import '../platform/camera.dart';
 import '../state/group_controller.dart';
 import '../sync/group_client.dart';
+import '../sync/sync_format.dart';
 import 'group_detail_screen.dart';
 import 'failure_text.dart';
 import 'widgets/confirm_dialog.dart';
@@ -195,20 +196,61 @@ class _GroupsScreenState extends State<GroupsScreen> {
           IconButton(
             icon: const Icon(Icons.qr_code_scanner),
             tooltip: l10n.groupJoin,
-            onPressed: _join,
+            // Hors ligne (liste périmée) : rejoindre un groupe exige le
+            // serveur — le bouton est désactivé plutôt que de promettre un
+            // échec.
+            onPressed: groups.listFromCache ? null : _join,
           ),
           IconButton(
             icon: const Icon(Icons.add),
             tooltip: l10n.groupCreate,
-            onPressed: _create,
+            onPressed: groups.listFromCache ? null : _create,
           ),
         ],
       ),
       body: Column(
         children: [
           if (groups.isBusy) const LinearProgressIndicator(minHeight: 2),
+          if (groups.listFromCache && groups.groups.isNotEmpty)
+            _staleBanner(context, groups),
           Expanded(child: _body(context, groups)),
         ],
+      ),
+    );
+  }
+
+  /// Bandeau « liste périmée » : la liste affichée est la copie locale du
+  /// dernier succès de synchro (réseau coupé au dernier rechargement). Un tap
+  /// relance la synchro.
+  Widget _staleBanner(BuildContext context, GroupController groups) {
+    final l10n = AppLocalizations.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final syncedAt = groups.listSyncedAt;
+    final text = l10n.groupOfflineList(
+      syncedAt != null
+          ? formatSyncTime(syncedAt.millisecondsSinceEpoch,
+              Localizations.localeOf(context).toString())
+          : '',
+    );
+    return Material(
+      color: scheme.tertiaryContainer,
+      child: InkWell(
+        onTap: _refresh,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Row(
+            children: [
+              Icon(Icons.cloud_off, size: 20, color: scheme.onTertiaryContainer),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  text,
+                  style: TextStyle(color: scheme.onTertiaryContainer),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

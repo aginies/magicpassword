@@ -68,33 +68,67 @@ class FprintdBackend extends BiometricBackend {
   bool _inFlight = false;
 
   @override
-  Future<BiometricAvailability> availability() async {
-    final client = _clientFactory();
-    try {
-      final path = await client.getDefaultDevice();
-      if (path == null) return BiometricAvailability.unavailable;
-      // `ListEnrolledFingers` ne nécessite pas de `Claim`
-      // (`STATE_ANYTIME`) et lève `NoEnrolledPrints` si vide.
-      final fingers = await client.listEnrolledFingers(path);
-      return fingers.isEmpty
-          ? BiometricAvailability.notEnrolled
-          : BiometricAvailability.ready;
-    } on FprintdException catch (e) {
-      return switch (e.code) {
-        FprintdError.noEnrolledPrints => BiometricAvailability.notEnrolled,
-        _ => BiometricAvailability.unavailable,
-      };
-    } catch (_) {
-      return BiometricAvailability.unavailable;
-    } finally {
+  Future<BiometricAvailability> availability() {
+    return _inGuardedZone(() async {
+      final client = _clientFactory();
       try {
-        await client.close();
-      } catch (_) {}
-    }
+        final path = await client.getDefaultDevice();
+        if (path == null) return BiometricAvailability.unavailable;
+        // `ListEnrolledFingers` ne nécessite pas de `Claim`
+        // (`STATE_ANYTIME`) et lève `NoEnrolledPrints` si vide.
+        final fingers = await client.listEnrolledFingers(path);
+        return fingers.isEmpty
+            ? BiometricAvailability.notEnrolled
+            : BiometricAvailability.ready;
+      } on FprintdException catch (e) {
+        return switch (e.code) {
+          FprintdError.noEnrolledPrints => BiometricAvailability.notEnrolled,
+          _ => BiometricAvailability.unavailable,
+        };
+      } catch (_) {
+        return BiometricAvailability.unavailable;
+      } finally {
+        try {
+          await client.close();
+        } catch (_) {}
+      }
+    });
+  }
+
+  /// Exécute [body] dans une zone qui capture les erreurs asynchrones non
+  /// gérées et les ignore.
+  ///
+  /// Pourquoi : le paquet `dbus` a un défaut de `DBusClient.close()`. La
+  /// fermeture n'attend pas la fin des trois `RemoveMatch` internes — le
+  /// `cancel()` d'un flux broadcast ne patiente pas le `onCancel` du
+  /// contrôleur (le SDK renvoie `null` de `_recordCancel`) — puis ferme le
+  /// socket. Les `RemoveMatch` retardés reprennent ensuite et lèvent
+  /// `DBusClosedException` ; comme personne n'écoute leur future, l'erreur
+  /// devient **non gérée** : elle fait échouer les tests de façon instable
+  /// et serait signalée en production.
+  ///
+  /// En exécutant tout le cycle de vie du client (création → close) dans
+  /// cette zone, l'erreur est capturée par le handler et ignorée. Elle est
+  /// sans conséquence : les correspondances sont de toute façon retirées par
+  /// le serveur D-Bus à la fermeture de la connexion.
+  Future<T> _inGuardedZone<T>(Future<T> Function() body) {
+    return runZonedGuarded(body, (Object e, StackTrace st) {
+      // Erreur asynchrone non gérée (DBusClosedException en retard, …) :
+      // sans conséquence, ignorée.
+    })!;
   }
 
   @override
   Future<BiometricResult> authenticate({
+    void Function(String hint)? onHint,
+    String? reason,
+  }) {
+    return _inGuardedZone(
+      () => _authenticate(onHint: onHint, reason: reason),
+    );
+  }
+
+  Future<BiometricResult> _authenticate({
     void Function(String hint)? onHint,
     String? reason,
   }) async {

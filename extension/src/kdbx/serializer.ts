@@ -62,7 +62,7 @@ import {
  * - `add-login` : ajoute une entrée de type login à la racine du coffre.
  */
 export type VaultPatch =
-  | { op: 'set-credentials'; uuid: string; password?: string; username?: string }
+  | { op: 'set-credentials'; uuid: string; password?: string; username?: string; title?: string }
   | { op: 'add-login'; title: string; username: string; password: string; url?: string };
 
 /** Taille de bloc du HMAC (1 MiB, constante du format KDBX). */
@@ -314,7 +314,11 @@ function setString(
   if (opts.makeProtected) valueEl.setAttribute('Protected', 'True');
 }
 
-/** `set-credentials` : mot de passe / utilisateur d'une entrée existante. */
+/** `set-credentials` : mot de passe / utilisateur / titre d'une entrée existante.
+ *
+ * L'URL est volontairement exclue : c'est la clé de correspondance de
+ * l'autofill, la modifier changerait sur quels sites l'entrée se remplit —
+ * réservé à l'app. */
 function applySetCredentials(
   doc: any,
   patch: Extract<VaultPatch, { op: 'set-credentials' }>,
@@ -333,6 +337,9 @@ function applySetCredentials(
   }
   if (patch.username !== undefined) {
     setString(doc, target, 'UserName', patch.username, {});
+  }
+  if (patch.title !== undefined) {
+    setString(doc, target, 'Title', patch.title, {});
   }
 }
 

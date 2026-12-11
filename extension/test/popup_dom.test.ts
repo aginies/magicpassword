@@ -954,7 +954,7 @@ async function main(): Promise<void> {
       env.document.getElementById('entryFormTitle').textContent === 'Modifier l’entrée',
       env.document.getElementById('entryFormTitle').textContent,
     );
-    check('title prefilled + readonly', el('entryTitleInput').value === 'Bank' && el('entryTitleInput').readOnly === true);
+    check('title prefilled + editable', el('entryTitleInput').value === 'Bank' && el('entryTitleInput').readOnly === false);
     check('url prefilled + readonly', el('entryUrlInput').value === 'https://bank.example/login' && el('entryUrlInput').readOnly === true);
     // linkedom laisse `readOnly` à `undefined` tant qu'on ne l'a pas posé.
     check(
@@ -973,7 +973,8 @@ async function main(): Promise<void> {
     await tick();
     check('eye hides it again', passInput.type === 'password');
 
-    // Modifier identifiant + mot de passe → set-credentials sur l'uuid.
+    // Modifier titre + identifiant + mot de passe → set-credentials sur l'uuid.
+    el('entryTitleInput').value = 'Bank (updated)';
     el('entryUserInput').value = 'newuser';
     el('entryPassInput').value = 'newpass';
     form.dispatchEvent(new env.window.Event('submit', { bubbles: true, cancelable: true }));
@@ -984,7 +985,8 @@ async function main(): Promise<void> {
       patch?.op === 'set-credentials' &&
         patch?.uuid === ENTRY_WEB.uuid &&
         patch?.password === 'newpass' &&
-        patch?.username === 'newuser',
+        patch?.username === 'newuser' &&
+        patch?.title === 'Bank (updated)',
       JSON.stringify(patch),
     );
     check('push status ok (✓)', el('pushMsg').textContent?.includes('✓') === true, el('pushMsg').textContent);

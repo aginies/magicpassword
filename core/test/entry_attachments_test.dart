@@ -83,6 +83,120 @@ void main() {
     vault.lock();
   });
 
+  test('isImage: détection par magic bytes (pas par extension)', () {
+    final jpeg = EntryAttachment(
+      name: 'sans-extension',
+      bytes: Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0, 0, 0]),
+    );
+    final png = EntryAttachment(
+      name: 'x.png',
+      bytes: Uint8List.fromList(
+          [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2]),
+    );
+    final webp = EntryAttachment(
+      name: 'x.webp',
+      bytes: Uint8List.fromList(
+          [0x52, 0x49, 0x46, 0x46, 0x24, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]),
+    );
+    final gif87 = EntryAttachment(
+      name: 'x.gif',
+      bytes: Uint8List.fromList([0x47, 0x49, 0x46, 0x38, 0x37, 0x61]),
+    );
+    final gif89 = EntryAttachment(
+      name: 'x.gif',
+      bytes: Uint8List.fromList([0x47, 0x49, 0x46, 0x38, 0x39, 0x61]),
+    );
+    expect(jpeg.isImage, isTrue);
+    expect(png.isImage, isTrue);
+    expect(webp.isImage, isTrue);
+    expect(gif87.isImage, isTrue);
+    expect(gif89.isImage, isTrue);
+
+    // Pas des images : texte, PDF, BMP, TIFF, octets vides.
+    expect(
+      EntryAttachment(name: 'a.png', bytes: bytes('ceci n’est pas un PNG'))
+          .isImage,
+      isFalse,
+    );
+    expect(
+      EntryAttachment(name: 'a.jpg', bytes: bytes('%PDF-1.4 fake')).isImage,
+      isFalse,
+    );
+    expect(
+      EntryAttachment(
+          name: 'a.bmp',
+          bytes: Uint8List.fromList([0x42, 0x4D, 0x00, 0x00])).isImage,
+      isFalse,
+    );
+    expect(
+      EntryAttachment(
+          name: 'a.tiff',
+          bytes: Uint8List.fromList([0x49, 0x49, 0x2A, 0x00])).isImage,
+      isFalse,
+    );
+    expect(EntryAttachment(name: 'vide', bytes: Uint8List(0)).isImage, isFalse);
+
+    // En-tête tronqué (moins d'octets que la signature) : pas une image.
+    expect(
+      EntryAttachment(name: 't', bytes: Uint8List.fromList([0xFF, 0xD8]))
+          .isImage,
+      isFalse,
+    );
+  });
+
+  test('isText: heuristique UTF-8 + caractères de contrôle', () {
+    // Texte courant : ASCII, UTF-8 accentué, tabulations/retours à la ligne.
+    expect(
+      EntryAttachment(name: 'a.txt', bytes: bytes('hello world')).isText,
+      isTrue,
+    );
+    expect(
+      EntryAttachment(name: 'a.md', bytes: utf8.encode('cafétéria ☕\n')).isText,
+      isTrue,
+    );
+    expect(
+      EntryAttachment(name: 'a.log', bytes: bytes('a\tb\nc\rd')).isText,
+      isTrue,
+    );
+
+    // Pas du texte : binaire (NUL), UTF-16 (zéros alternés), UTF-8 invalide,
+    // fichier vide.
+    expect(
+      EntryAttachment(
+          name: 'b.bin',
+          bytes: Uint8List.fromList([0, 1, 2, 0, 3])).isText,
+      isFalse,
+    );
+    expect(
+      EntryAttachment(
+          name: 'u16.txt',
+          bytes: Uint8List.fromList([0x68, 0, 0x65, 0])).isText,
+      isFalse,
+    );
+    expect(
+      EntryAttachment(
+          name: 'bad.bin',
+          bytes: Uint8List.fromList([0xFF, 0xFE, 0x00, 0x41])).isText,
+      isFalse,
+    );
+    expect(
+      EntryAttachment(name: 'vide', bytes: Uint8List(0)).isText,
+      isFalse,
+    );
+
+    // Seuil à 1 % de caractères de contrôle : 1/100 → refus, 1/101 → accepté.
+    final noise = List<int>.filled(100, 0x41)..[0] = 0x01;
+    expect(
+      EntryAttachment(name: 'noise', bytes: Uint8List.fromList(noise)).isText,
+      isFalse,
+    );
+    final ok = List<int>.filled(101, 0x41)..[0] = 0x01;
+    expect(
+      EntryAttachment(name: 'ok', bytes: Uint8List.fromList(ok)).isText,
+      isTrue,
+    );
+  });
+
   test('a KeePassXC-style imported attachment is preserved and visible',
       () async {
     // Le binaire importé d'un KDBX tiers vit dans l'arbre KDBX ; le wrapper

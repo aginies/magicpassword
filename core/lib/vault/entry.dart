@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:kdbx/kdbx.dart';
@@ -532,12 +533,20 @@ class Entry {
 /// Pièce jointe d'une entrée : nom de fichier + octets.
 ///
 /// Value object jetable (comme [Entry]) : [bytes] est la copie interne du
-/// binaire KDBX — ne pas le modifier sur place.
+/// binaire KDBX — ne pas le modifier sur place. Le décodage d'essai de
+/// [isText] est mémoïsé par instance (un seul passage, au plus 1 Mo
+/// décodés en UI) : c'est ce qui rend la classe non `const`.
 class EntryAttachment {
-  const EntryAttachment({required this.name, required this.bytes});
+  EntryAttachment({required this.name, required this.bytes});
 
   final String name;
   final Uint8List bytes;
+
+  /// Résultat mémoïsé de [isText] : [decodedText] porte le texte décodé
+  /// quand la pièce jointe est du texte lisible ; [_textChecked] distingue
+  /// « calculé, pas du texte » de « non calculé ».
+  String? _decodedText;
+  bool _textChecked = false;
 
   /// Taille lisible (o, Ko, Mo…).
   String get humanSize {
@@ -553,6 +562,89 @@ class EntryAttachment {
         : size.toStringAsFixed(1);
     return '$value ${units[unit]}';
   }
+
+  /// `true` si les octets ressemblent à une image **décodable par Flutter**
+  /// (JPEG, PNG, WebP, GIF) — détection par « magic bytes » en tête de
+  /// fichier, pas par extension : les pièces jointes KDBX portent parfois
+  /// des noms sans extension ou trompeurs.
+  ///
+  /// L'app s'en sert pour afficher une miniature et ouvrir un visionneur
+  /// plein écran ; un format exotique (BMP, TIFF…) ou une image corrompue
+  /// renvoie `false` et reste une pièce jointe classique.
+  bool get isImage {
+    final b = bytes;
+    if (b.length >= 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF) {
+      return true; // JPEG
+    }
+    if (b.length >= 8 &&
+        b[0] == 0x89 &&
+        b[1] == 0x50 &&
+        b[2] == 0x4E &&
+        b[3] == 0x47 &&
+        b[4] == 0x0D &&
+        b[5] == 0x0A &&
+        b[6] == 0x1A &&
+        b[7] == 0x0A) {
+      return true; // PNG
+    }
+    if (b.length >= 12 &&
+        b[0] == 0x52 &&
+        b[1] == 0x49 &&
+        b[2] == 0x46 &&
+        b[3] == 0x46 &&
+        b[8] == 0x57 &&
+        b[9] == 0x45 &&
+        b[10] == 0x42 &&
+        b[11] == 0x50) {
+      return true; // WebP (« RIFF…WEBP »)
+    }
+    if (b.length >= 6 &&
+        b[0] == 0x47 &&
+        b[1] == 0x49 &&
+        b[2] == 0x46 &&
+        b[3] == 0x38 &&
+        (b[4] == 0x37 || b[4] == 0x39) &&
+        b[5] == 0x61) {
+      return true; // GIF87a / GIF89a
+    }
+    return false;
+  }
+
+  /// `true` si les octets ressemblent à du texte lisible en UTF-8 : décodage
+  /// strict sans erreur et proportion de caractères de contrôle (hors
+  /// tabulation et retours à la ligne) inférieure à 1 %.
+  ///
+  /// Heuristique de prévisualisation, pas une garantie d'encodage : un texte
+  /// Latin-1 invalide en UTF-8 ou un UTF-16 (plein de zéros) renvoie `false`
+  /// — conservateur, la pièce jointe reste accessible via « enregistrer sur
+  /// disque ». Le décodage d'essai est **mémoïsé** par instance : les
+  /// rebuilds successifs d'une liste de pièces jointes ne re-décodent pas
+  /// (un texte de plusieurs Mo ramerait l'UI) ; l'écran de détail borne
+  /// par ailleurs la taille prévisualisée.
+  bool get isText {
+    if (!_textChecked) {
+      _textChecked = true;
+      final b = bytes;
+      if (b.isEmpty) return false;
+      try {
+        final s = utf8.decode(b);
+        var control = 0;
+        for (final unit in s.codeUnits) {
+          if (unit == 0x09 || unit == 0x0A || unit == 0x0D) continue;
+          if (unit < 0x20 || unit == 0x7F) control++;
+        }
+        if (control * 100 < s.length) _decodedText = s;
+      } on FormatException {
+        // Pas de l'UTF-8 : pièce jointe classique.
+      }
+    }
+    return _decodedText != null;
+  }
+
+  /// Texte décodé (mémoïsé par [isText]) : `null` si la pièce jointe n'est
+  /// pas du texte UTF-8 lisible. Le visionneur plein écran l'utilise pour ne
+  /// pas re-décoder à chaque rebuild.
+  String? get decodedText => _decodedText;
 
   @override
   String toString() => 'EntryAttachment{$name, $humanSize}';

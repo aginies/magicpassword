@@ -7,6 +7,7 @@ import '../state/failure.dart';
 import '../lock/user_activity.dart';
 import '../state/group_controller.dart';
 import '../sync/group_client.dart';
+import '../sync/sync_format.dart';
 import 'entry_detail_screen.dart';
 import 'failure_text.dart';
 import 'widgets/confirm_dialog.dart';
@@ -92,12 +93,16 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
   }
 
   /// Feuille « membres » : ajout (propriétaire), révocation (qui fait tourner
-  /// la clé et affiche le nouveau QR à retransmettre).
+  /// la clé et affiche le nouveau QR à retransmettre). Hors ligne, la liste
+  /// est inconnue (le détail provient de la copie locale) : un message le
+  /// signale, l'ajout et la révocation sont désactivés.
   Future<void> _showMembers() async {
     final groups = context.read<GroupController>();
     final l10n = AppLocalizations.of(context);
     final detail = groups.activeGroup;
     if (detail == null) return;
+    final offline = groups.openedFromCache;
+    final scheme = Theme.of(context).colorScheme;
 
     await showModalBottomSheet<void>(
       context: context,
@@ -113,24 +118,35 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
                   detail.isOwner ? l10n.groupRoleOwner : l10n.groupRoleMember,
                 ),
               ),
-              for (final member in detail.members)
-                ListTile(
-                  leading: Icon(
-                    member.isOwner ? Icons.workspace_premium : Icons.person,
+              if (offline)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: Text(
+                    l10n.groupMembersOffline,
+                    style: TextStyle(color: scheme.onSurfaceVariant),
                   ),
-                  title: Text(member.email),
-                  subtitle: Text(
-                    member.isOwner ? l10n.groupRoleOwner : l10n.groupRoleMember,
+                )
+              else
+                for (final member in detail.members)
+                  ListTile(
+                    leading: Icon(
+                      member.isOwner ? Icons.workspace_premium : Icons.person,
+                    ),
+                    title: Text(member.email),
+                    subtitle: Text(
+                      member.isOwner
+                          ? l10n.groupRoleOwner
+                          : l10n.groupRoleMember,
+                    ),
+                    trailing: detail.isOwner && member.email != groups.selfEmail
+                        ? IconButton(
+                            icon: const Icon(Icons.person_remove_outlined),
+                            tooltip: l10n.groupRevoke,
+                            onPressed: () => _revoke(sheet, member),
+                          )
+                        : null,
                   ),
-                  trailing: detail.isOwner && member.email != groups.selfEmail
-                      ? IconButton(
-                          icon: const Icon(Icons.person_remove_outlined),
-                          tooltip: l10n.groupRevoke,
-                          onPressed: () => _revoke(sheet, member),
-                        )
-                      : null,
-                ),
-              if (detail.isOwner)
+              if (detail.isOwner && !offline)
                 ListTile(
                   leading: const Icon(Icons.person_add_alt),
                   title: Text(l10n.groupAddMember),
@@ -200,6 +216,14 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
     try {
       await groups.saveGroup();
     } on Failure catch (e) {
+      // Échec (hors ligne, refus serveur…) : on retourne le drapeau, sinon
+      // l'étoile resterait allumée sans que la modification soit persistée.
+      // (Conflit : le coffre a été rechargé avec l'état distant, les
+      // instances d'entrées ont changé — rien à retourner.)
+      if (e.kind != FailureKind.groupConflict) {
+        entry.isFavorite = !entry.isFavorite;
+        if (mounted) setState(() {});
+      }
       messenger.showSnackBar(SnackBar(content: Text(failureText(l10n, e))));
     }
   }
@@ -249,6 +273,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
       body: Column(
         children: [
           if (groups.isBusy) const LinearProgressIndicator(minHeight: 2),
+          if (groups.openedFromCache) _offlineBanner(context, groups),
           // Recherche : inutile (et bruyante) tant que le coffre n'est pas
           // ouvert ou qu'il est vide.
           if (groups.isGroupOpen && groups.entries.isNotEmpty)
@@ -262,6 +287,39 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
             ),
           Expanded(child: _body(context, groups, l10n)),
         ],
+      ),
+    );
+  }
+
+  /// Bandeau « hors ligne, lecture seule » : le coffre ouvert provient de la
+  /// copie locale (ouverture sans réseau). Les modifications locales restent
+  /// en mémoire et partiront à la prochaine sauvegarde en ligne. La date
+  /// affichée est celle de la **copie du blob** (méta du cache), pas celle de
+  /// la synchro de la liste — les deux peuvent différer.
+  Widget _offlineBanner(BuildContext context, GroupController groups) {
+    final l10n = AppLocalizations.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    final cachedAt = groups.openedFromCacheAt;
+    final text = l10n.groupOfflineReadonly(
+      cachedAt != null
+          ? formatSyncTime(cachedAt.millisecondsSinceEpoch,
+              Localizations.localeOf(context).toString())
+          : '',
+    );
+    return Material(
+      color: scheme.tertiaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Row(
+          children: [
+            Icon(Icons.cloud_off, size: 20, color: scheme.onTertiaryContainer),
+            const SizedBox(width: 12),
+            Expanded(
+              child:
+                  Text(text, style: TextStyle(color: scheme.onTertiaryContainer)),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -305,11 +363,31 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
       );
     }
     final scheme = Theme.of(context).colorScheme;
+    // Hors ligne (ouverture depuis la copie locale) : le glisser-déposer
+    // « retirer du groupe » est désactivé — l'écriture exige le serveur.
+    final offline = groups.openedFromCache;
     return ListView.builder(
       padding: const EdgeInsets.symmetric(vertical: 8),
       itemCount: visible.length,
       itemBuilder: (context, i) {
         final entry = visible[i];
+        final tile = EntryTile(
+          entry: entry,
+          // Même écran de détail que dans le coffre personnel : le contenu
+          // d'une entrée partagée se lit comme n'importe quelle autre
+          // (TOTP vivant, force du mot de passe, champs du type…). Seules
+          // les actions diffèrent — d'où le nom du groupe passé en plus.
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => EntryDetailScreen(
+                entry: entry,
+                groupName: widget.groupName,
+              ),
+            ),
+          ),
+          onFavorite: () => _toggleFavorite(entry),
+        );
+        if (offline) return tile;
         // Glisser vers la gauche = retirer du groupe (geste rapide, avec
         // confirmation) ; le même retrait reste accessible depuis la feuille
         // de détail, pour ceux qui ne devinent pas le geste.
@@ -344,22 +422,7 @@ class _GroupDetailScreenState extends State<GroupDetailScreen> {
             await _unshare(entry);
             return false;
           },
-          child: EntryTile(
-            entry: entry,
-            // Même écran de détail que dans le coffre personnel : le contenu
-            // d'une entrée partagée se lit comme n'importe quelle autre
-            // (TOTP vivant, force du mot de passe, champs du type…). Seules
-            // les actions diffèrent — d'où le nom du groupe passé en plus.
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => EntryDetailScreen(
-                  entry: entry,
-                  groupName: widget.groupName,
-                ),
-              ),
-            ),
-            onFavorite: () => _toggleFavorite(entry),
-          ),
+          child: tile,
         );
       },
     );
