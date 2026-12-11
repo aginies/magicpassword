@@ -334,6 +334,10 @@
     "message": "URL",
     "description": "Champ URL d'une entrée."
   },
+  "urlReadonlyHint": {
+    "message": "L'URL n'est pas modifiable ici — pour la changer, utilisez l'application.",
+    "description": "Info-bulle sur l'URL en lecture seule (mode édition)."
+  },
   "save": {
     "message": "Enregistrer",
     "description": "Bouton d'enregistrement (formulaire, bandeau de capture)."

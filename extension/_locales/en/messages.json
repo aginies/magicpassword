@@ -332,6 +332,10 @@
     "message": "URL",
     "description": "Entry URL field."
   },
+  "urlReadonlyHint": {
+    "message": "The URL can't be edited here — to change it, use the app.",
+    "description": "Tooltip on the read-only URL (edit mode)."
+  },
   "save": {
     "message": "Save",
     "description": "Save button (form, capture banner)."

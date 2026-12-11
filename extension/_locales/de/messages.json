@@ -332,6 +332,10 @@
     "message": "URL",
     "description": "Feld „URL“ eines Eintrags."
   },
+  "urlReadonlyHint": {
+    "message": "Die URL kann hier nicht bearbeitet werden — verwenden Sie die App, um sie zu ändern.",
+    "description": "Tooltip auf die schreibgeschützte URL (Bearbeitungsmodus)."
+  },
   "save": {
     "message": "Speichern",
     "description": "Schaltfläche „Speichern“ (Formular, Capture-Banner)."
