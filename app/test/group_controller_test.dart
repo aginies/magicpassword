@@ -443,11 +443,14 @@ void main() {
     await controller.open(id);
     expect(controller.groups, hasLength(1));
 
-    controller.clear();
+    await controller.clear();
 
     expect(controller.isGroupOpen, isFalse);
     expect(controller.groups, isEmpty);
     expect(controller.activeGroup, isNull);
+    // La clé de groupe ne doit pas survivre au départ du compte (le blob de
+    // cache est effacé en même temps : sans la clé, il serait opaque).
+    expect(store.values.containsKey('group.$id.key'), isFalse);
   });
 
   // -------------------------------------------------------------------

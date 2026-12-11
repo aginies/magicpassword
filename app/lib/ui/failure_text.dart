@@ -34,6 +34,8 @@ String failureText(AppLocalizations l10n, Failure failure) {
     FailureKind.groupWrongKey => l10n.groupErrWrongKey,
     FailureKind.groupNetwork => l10n.groupErrNetwork,
     FailureKind.groupServer => l10n.groupErrServer,
+    FailureKind.groupOffline => l10n.groupErrOffline,
+    FailureKind.groupNoCache => l10n.groupErrNoCache,
   };
   if (failure.detail.isEmpty) return message;
   return l10n.vaultErrorWithDetail(message, failure.detail);

@@ -84,6 +84,14 @@ enum FailureKind {
 
   /// Le serveur a refusé l'opération (4xx/5xx, rôle insuffisant).
   groupServer,
+
+  /// Hors ligne : l'opération d'écriture a besoin du serveur (le groupe est
+  /// ouvert depuis la copie locale, ou la liste est une copie périmée).
+  groupOffline,
+
+  /// Aucune copie locale de ce groupe (jamais synchronisé sur cet appareil,
+  /// ou cache vidé) : le téléchargement initial passe par le serveur.
+  groupNoCache,
 }
 
 /// Échec utilisateur : une nature traduisible ([kind]) + un détail technique

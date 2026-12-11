@@ -232,9 +232,6 @@ class AppLocalizationsDe extends AppLocalizations {
   }
 
   @override
-  String get encryptionPqc => 'Verschlüsselung (PQC)';
-
-  @override
   String get kemHybrid => 'Hybrider KEM';
 
   @override
@@ -260,6 +257,9 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get data => 'Daten';
+
+  @override
+  String get importExport => 'Import/Export';
 
   @override
   String get exportData => 'In einen Browser exportieren (CSV)';
@@ -314,6 +314,14 @@ class AppLocalizationsDe extends AppLocalizations {
       one: '1 Passkey wird nicht exportiert',
     );
     return '$_temp0 (der private Schlüssel eines Passkeys *ist* die Anmeldungsangabe: die Einträge werden exportiert, ohne ihr Passkey).';
+  }
+
+  @override
+  String get vaultSize => 'Tresorgroesse';
+
+  @override
+  String vaultSizeDetail(String used, String remaining, String limit) {
+    return '$used belegt — $remaining frei (Sync-Limit: $limit).';
   }
 
   @override
@@ -525,6 +533,27 @@ class AppLocalizationsDe extends AppLocalizations {
   @override
   String attachmentRemoveConfirm(String name) {
     return '„$name“ aus diesem Eintrag entfernen? Die Datei wird nur aus dem Coffer entfernt, nicht von einem Datenträger.';
+  }
+
+  @override
+  String get attachmentView => 'Bild anzeigen';
+
+  @override
+  String get attachmentViewText => 'Text anzeigen';
+
+  @override
+  String attachmentTooLarge(String name, String size, String limit) {
+    return '„$name“ ($size) überschreitet die maximale Größe pro Anhang ($limit).';
+  }
+
+  @override
+  String attachmentVaultLimit(String name, String size, String limit) {
+    return 'Das Hinzufügen von „$name“ ($size) würde die Synchronisierungsgrenze des Tresors ($limit) überschreiten. Entfernen Sie zuerst andere Anhänge.';
+  }
+
+  @override
+  String kdbxImportVaultLimit(String size, String limit) {
+    return 'Import nicht möglich: Die Anhänge der Datei ($size) würden die Synchronisierungsgrenze des Tresors ($limit) überschreiten.';
   }
 
   @override
@@ -1091,6 +1120,21 @@ class AppLocalizationsDe extends AppLocalizations {
   String get licenseValue => 'GPL-3.0';
 
   @override
+  String get aboutLinks => 'Links';
+
+  @override
+  String get aboutProject => 'Projekt';
+
+  @override
+  String get aboutProjectValue => 'GitHub';
+
+  @override
+  String get aboutPrivacy => 'Datenschutz';
+
+  @override
+  String get aboutPrivacyValue => 'Richtlinie';
+
+  @override
   String get syncConnect => 'Verbinden';
 
   @override
@@ -1530,6 +1574,27 @@ class AppLocalizationsDe extends AppLocalizations {
 
   @override
   String get groupErrServer => 'Der Server hat den Vorgang abgelehnt.';
+
+  @override
+  String get groupErrOffline => 'Offline — diese Aktion benötigt den Server.';
+
+  @override
+  String get groupErrNoCache =>
+      'Keine lokale Kopie dieses Gruppens: verbinde dich mit dem Server, um sie herunterzuladen.';
+
+  @override
+  String groupOfflineList(String date) {
+    return 'Offline — Liste vom $date.';
+  }
+
+  @override
+  String groupOfflineReadonly(String date) {
+    return 'Offline — nur Lesen (lokale Kopie vom $date).';
+  }
+
+  @override
+  String get groupMembersOffline =>
+      'Die Mitgliederliste ist offline nicht verfügbar.';
 
   @override
   String get groupErrWrongKey =>

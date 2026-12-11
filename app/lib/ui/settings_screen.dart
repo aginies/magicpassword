@@ -17,7 +17,6 @@ import '../sync/sync_service.dart';
 import '../sync/sync_state.dart';
 import 'csv_export.dart';
 import 'devices_screen.dart';
-import 'groups_screen.dart';
 import 'import_screen.dart';
 import 'kdbx_file.dart';
 import 'kdbx_import_screen.dart';
@@ -28,11 +27,10 @@ import 'failure_text.dart';
 import 'widgets/busy_button.dart';
 import 'widgets/confirm_dialog.dart';
 import 'widgets/dialog_error_text.dart';
-import 'widgets/pqc_info.dart';
 import 'widgets/sync_reconnect_dialog.dart';
 
 /// Écran de réglages : apparence (thème, langue), sécurité (biométrie,
-/// auto-lock), info PQC, données.
+/// auto-lock), synchronisation, données, import/export.
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key, this.biometric});
 
@@ -117,6 +115,30 @@ class _SettingsScreenState extends State<SettingsScreen> {
           size: 22,
         ),
       ),
+      // Changement du mot de passe du compte : juste sous l'adresse (c'est
+      // l'identifiant du compte, pas le mot de passe maître du coffre).
+      // Exige une session active (le serveur vérifie le mot de passe courant).
+      if (sync.isAuthenticated)
+        ListTile(
+          leading: const Icon(Icons.key_outlined),
+          title: Text(l10n.syncChangePassword),
+          subtitle: Text(l10n.syncChangePasswordHint),
+          enabled: !sync.isBusy,
+          onTap: () => _showChangeSyncPasswordDialog(context),
+        ),
+      // Reconnexion par biométrie : mémorise le mot de passe du compte dans le
+      // keystore pour renouveler la session par empreinte / Face ID. Masquée
+      // quand aucun matériel biométrique n'est utilisable (le réglage ne
+      // servirait à rien).
+      if (sync.isConfigured &&
+          _biometricAvailability != BiometricAvailability.unavailable)
+        SwitchListTile(
+          secondary: const Icon(Icons.fingerprint),
+          title: Text(l10n.syncBiometric),
+          subtitle: Text(l10n.syncBiometricHint),
+          value: sync.biometricReconnect,
+          onChanged: (v) => _setSyncBiometric(context, v),
+        ),
       if (lastSync.isNotEmpty)
         ListTile(
           leading: const Icon(Icons.access_time),
@@ -179,25 +201,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
           onTap: () => sync.syncNow(),
         ),
         ListTile(
-          leading: const Icon(Icons.key_outlined),
-          title: Text(l10n.syncChangePassword),
-          subtitle: Text(l10n.syncChangePasswordHint),
-          enabled: !sync.isBusy,
-          onTap: () => _showChangeSyncPasswordDialog(context),
-        ),
-        // Historique du coffre (versions serveur restaurables) : masqué si le
-        // serveur ne connaît pas la route — l'écran le détecte lui-même (404).
-        ListTile(
-          leading: const Icon(Icons.history),
-          title: Text(l10n.vaultHistory),
-          subtitle: Text(l10n.vaultHistoryHint),
-          onTap: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => const VaultHistoryScreen(),
-            ),
-          ),
-        ),
-        ListTile(
           leading: const Icon(Icons.person_remove, color: Colors.red),
           title: Text(l10n.syncDeleteAccount),
           subtitle: Text(l10n.syncDeleteAccountHint),
@@ -211,25 +214,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
           enabled: !sync.isBusy,
           onTap: () => _showReconnectDialog(context),
         ),
-      // Reconnexion par biométrie : mémorise le mot de passe du compte dans le
-      // keystore pour renouveler la session par empreinte / Face ID. Masquée
-      // quand aucun matériel biométrique n'est utilisable (le réglage ne
-      // servirait à rien).
-      if (sync.isConfigured &&
-          _biometricAvailability != BiometricAvailability.unavailable)
-        SwitchListTile(
-          secondary: const Icon(Icons.fingerprint),
-          title: Text(l10n.syncBiometric),
-          subtitle: Text(l10n.syncBiometricHint),
-          value: sync.biometricReconnect,
-          onChanged: (v) => _setSyncBiometric(context, v),
-        ),
       ListTile(
         leading: const Icon(Icons.link_off),
         title: Text(l10n.syncDisconnect),
-        onTap: () {
-          sync.disconnect();
-          context.read<GroupController>().clear();
+        onTap: () async {
+          // La déconnexion serveur reste en fire-and-forget (comme avant) :
+          // un serveur lent ne doit pas retarder l'effacement local.
+          unawaited(sync.disconnect());
+          // Attendu : l'effacement du cache des groupes (et des clés du
+          // keystore) doit être terminé avant tout arrêt du processus.
+          await context.read<GroupController>().clear();
         },
       ),
     ];
@@ -633,10 +627,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     // Suppression réussie : la config est effacée, le UI repasse en « Connecter ».
     if (confirmed == true && context.mounted) {
-      context.read<GroupController>().clear();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n.syncAccountDeleted)),
-      );
+      // Attendu : l'effacement du cache des groupes (et des clés du keystore)
+      // doit être terminé avant tout arrêt du processus.
+      await context.read<GroupController>().clear();
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(l10n.syncAccountDeleted)),
+        );
+      }
     }
   }
 
@@ -977,12 +975,65 @@ class _SettingsScreenState extends State<SettingsScreen> {
             title: l10n.data,
             icon: Icons.storage_outlined,
             children: [
+              // Taille du coffre (blob sauvegardé) vs le plafond de synchro
+              // serveur : jauge + pourcentage + reste, pour savoir combien
+              // de pièces jointes on peut encore ajouter.
+              _VaultSizeRow(vault: vault, l10n: l10n),
+              // Historique du coffre (versions serveur restaurables) : masqué
+              // sans session active ; l'écran détecte lui-même un serveur qui
+              // ne connaît pas la route (404).
+              if (sync.isAuthenticated)
+                ListTile(
+                  leading: const Icon(Icons.history),
+                  title: Text(l10n.vaultHistory),
+                  subtitle: Text(l10n.vaultHistoryHint),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const VaultHistoryScreen(),
+                    ),
+                  ),
+                ),
+              // Corbeille : les entrées supprimées, à restaurer ou supprimer
+              // définitivement (compte identique au badge de l'écran principal).
+              ListTile(
+                leading: const Icon(Icons.delete_outline),
+                title: Text(l10n.trash),
+                subtitle: Text(
+                  vault.trashCount > 0
+                      ? l10n.trashCount(vault.trashCount)
+                      : l10n.trashEmpty,
+                ),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const TrashScreen()),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+
+          // Import / Export : tous les mouvements de données du coffre
+          // (imports CSV/KDBX, exports CSV/KDBX) — section dédiée, la section
+          // Données ne garde que l'état du coffre (taille, historique, corbeille).
+          _SectionCard(
+            title: l10n.importExport,
+            icon: Icons.import_export,
+            children: [
               ListTile(
                 leading: const Icon(Icons.file_upload_outlined),
                 title: Text(l10n.importData),
                 subtitle: Text(l10n.importDataHint),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: _openImport,
+              ),
+              // Import KDBX : export KeePassXC/KeePass ou coffre d'une autre
+              // machine, fusionné sans perte dans un groupe dédié.
+              ListTile(
+                leading: const Icon(Icons.lock_open_outlined),
+                title: Text(l10n.kdbxImportTitle),
+                subtitle: Text(l10n.kdbxImportHint),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: _openKdbxImport,
               ),
               ListTile(
                 leading: const Icon(Icons.file_download_outlined),
@@ -1000,51 +1051,77 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 trailing: const Icon(Icons.chevron_right),
                 onTap: _exportKdbx,
               ),
-              // Import KDBX : export KeePassXC/KeePass ou coffre d'une autre
-              // machine, fusionné sans perte dans un groupe dédié.
-              ListTile(
-                leading: const Icon(Icons.lock_open_outlined),
-                title: Text(l10n.kdbxImportTitle),
-                subtitle: Text(l10n.kdbxImportHint),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: _openKdbxImport,
-              ),
-              // Corbeille : les entrées supprimées, à restaurer ou supprimer
-              // définitivement (compte identique au badge de l'écran principal).
-              ListTile(
-                leading: const Icon(Icons.delete_outline),
-                title: Text(l10n.trash),
-                subtitle: Text(
-                  vault.trashCount > 0
-                      ? l10n.trashCount(vault.trashCount)
-                      : l10n.trashEmpty,
-                ),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(builder: (_) => const TrashScreen()),
-                ),
-              ),
-              // Groupes de partage : coffres KDBX partagés (clé par QR).
-              ListTile(
-                leading: const Icon(Icons.groups_outlined),
-                title: Text(l10n.groupsTitle),
-                subtitle: Text(l10n.groupsHint),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(builder: (_) => const GroupsScreen()),
-                ),
+            ],
+          ),
+          const SizedBox(height: 16),
+        ],
+      ),
+    );
+  }
+}
+
+/// Taille du coffre (dernier blob sauvegardé) face au plafond de synchro
+/// serveur ([maxVaultBlobBytes]) : jauge, pourcentage, utilisé/restant.
+///
+/// Couleur de la jauge : verte < 75 %, orange de 75 à 90 % — le budget
+/// d'ajout de pièces jointes ([vaultAttachmentBudget]) est atteint à 90 %, au-delà
+/// les ajouts sont refusés —, rouge au-delà : au plafond, le push est refusé
+/// (413) et le coffre devient insynchronisable.
+class _VaultSizeRow extends StatelessWidget {
+  const _VaultSizeRow({required this.vault, required this.l10n});
+
+  final VaultController vault;
+  final AppLocalizations l10n;
+
+  @override
+  Widget build(BuildContext context) {
+    final used = vault.lastSavedSize;
+    final limit = maxVaultBlobBytes;
+    final fraction = used / limit;
+    final percent = (fraction * 100).round();
+    final remaining = limit > used ? limit - used : 0;
+    final color = fraction >= 0.9
+        ? Colors.red
+        : fraction >= 0.75
+            ? Colors.orange
+            : Colors.green;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.query_stats, size: 20, color: color),
+              const SizedBox(width: 12),
+              Expanded(child: Text(l10n.vaultSize)),
+              Text(
+                '$percent %',
+                style: Theme.of(
+                  context,
+                ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
               ),
             ],
           ),
-          const SizedBox(height: 12),
-
-          // PQC (info) — en dernier, après les données.
-          _SectionCard(
-            title: l10n.encryptionPqc,
-            icon: Icons.science_outlined,
-            children: const [PqcInfoRows()],
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(3),
+            child: LinearProgressIndicator(
+              value: fraction.clamp(0.0, 1.0),
+              minHeight: 6,
+              color: color,
+              backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
+            ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 4),
+          Text(
+            l10n.vaultSizeDetail(
+              humanBytes(used),
+              humanBytes(remaining),
+              humanBytes(limit),
+            ),
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
         ],
       ),
     );

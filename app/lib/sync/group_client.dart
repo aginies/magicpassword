@@ -34,6 +34,15 @@ class ShareGroup {
         role: j['role'] as String,
       );
 
+  /// Encodage symétrique de [fromJson] : le cache local de la liste des
+  /// groupes (`GroupCache`) le serialise tel quel.
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'key_version': keyVersion,
+        'role': role,
+      };
+
   @override
   bool operator ==(Object other) =>
       other is ShareGroup &&

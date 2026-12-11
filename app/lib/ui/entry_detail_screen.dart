@@ -13,6 +13,7 @@ import '../state/vault_controller.dart';
 import 'entry_edit_screen.dart';
 import 'failure_text.dart';
 import 'kdbx_file.dart' show writeBytesFile;
+import 'mono_font.dart';
 import 'open_url.dart';
 import 'share_in_group.dart';
 import 'share_screen.dart';
@@ -103,6 +104,24 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
     final messenger = ScaffoldMessenger.of(context);
     final file = await openFile();
     if (file == null || !mounted) return;
+    // Garde-fou rapide avant lecture : un fichier au-dessus du plafond par
+    // pièce jointe est refusé sans être chargé en mémoire.
+    final length = await file.length();
+    if (!mounted) return;
+    if (length > maxAttachmentBytes) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            l10n.attachmentTooLarge(
+              file.name,
+              humanBytes(length),
+              humanBytes(maxAttachmentBytes),
+            ),
+          ),
+        ),
+      );
+      return;
+    }
     setState(() {});
     try {
       final bytes = await file.readAsBytes();
@@ -110,12 +129,36 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
       final vault = context.read<VaultController>();
       await vault.setAttachment(widget.entry, file.name, bytes);
       if (mounted) setState(() {});
+    } on AttachmentLimitException catch (e) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(content: Text(_attachmentLimitMessage(l10n, e))),
+      );
     } catch (e) {
       if (!mounted) return;
       messenger.showSnackBar(
         SnackBar(content: Text(l10n.attachmentAddError('$e'))),
       );
     }
+  }
+
+  /// Message localisé d'une [AttachmentLimitException].
+  String _attachmentLimitMessage(
+    AppLocalizations l10n,
+    AttachmentLimitException e,
+  ) {
+    return switch (e.kind) {
+      AttachmentLimitKind.perFile => l10n.attachmentTooLarge(
+        e.fileName,
+        humanBytes(e.size),
+        humanBytes(e.limit),
+      ),
+      AttachmentLimitKind.vaultBudget => l10n.attachmentVaultLimit(
+        e.fileName,
+        humanBytes(e.size),
+        humanBytes(e.limit),
+      ),
+    };
   }
 
   /// Supprime une pièce jointe (confirmation, puis sauvegarde du coffre).
@@ -163,6 +206,10 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
         Navigator.of(context).pop();
         return;
       }
+      // Échec (hors ligne, refus serveur…) : on retourne le drapeau, sinon
+      // l'étoile resterait allumée sans que la modification soit persistée.
+      entry.isFavorite = !entry.isFavorite;
+      setState(() {});
       messenger.showSnackBar(SnackBar(content: Text(failureText(l10n, e))));
     }
   }
@@ -777,80 +824,296 @@ class _EntryDetailScreenState extends State<EntryDetailScreen> {
 }
 
 /// Ligne de pièce jointe : icône fichier, nom + taille, actions
+/// Écrit les octets de la pièce jointe sur disque (sélecteur de
+/// l'OS) et signale le résultat par snackbar. Partagé par la ligne de
+/// pièce jointe et le visionneur plein écran.
+Future<void> _saveAttachment(
+  BuildContext context,
+  EntryAttachment attachment,
+) async {
+  final l10n = AppLocalizations.of(context);
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    final path = await writeBytesFile(
+      attachment.bytes,
+      suggestedName: attachment.name,
+    );
+    if (!context.mounted) return;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          path == null
+              ? l10n.attachmentSaveCancelled
+              : l10n.attachmentSaved(path),
+        ),
+      ),
+    );
+  } catch (e) {
+    if (!context.mounted) return;
+    messenger.showSnackBar(
+      SnackBar(content: Text(l10n.attachmentSaveError('$e'))),
+    );
+  }
+}
+
+/// Taille maximale d'une pièce jointe texte prévisualisée en app : au-delà,
+/// la ligne reste classique (un [SelectableText] de plusieurs Mo rame).
+const _maxTextPreviewBytes = 1024 * 1024;
+
 /// « enregistrer sur disque » et « supprimer » (mode groupe : suppression
-/// masquée, [onRemove] null).
+/// masquée, [onRemove] null). Une pièce jointe image (JPEG/PNG/WebP/GIF,
+/// détectée sur les octets) montre une miniature et s'ouvre en visionneur
+/// plein écran au clic ; une pièce jointe texte (UTF-8, taille bornée) s'
+/// ouvre en visionneur texte sélectionnable — les octets ne quittent jamais
+/// l'app.
 class _AttachmentRow extends StatelessWidget {
   const _AttachmentRow({required this.attachment, this.onRemove});
 
   final EntryAttachment attachment;
   final VoidCallback? onRemove;
 
-  Future<void> _save(BuildContext context) async {
-    final l10n = AppLocalizations.of(context);
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      final path = await writeBytesFile(
-        attachment.bytes,
-        suggestedName: attachment.name,
-      );
-      if (!context.mounted) return;
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            path == null
-                ? l10n.attachmentSaveCancelled
-                : l10n.attachmentSaved(path),
-          ),
-        ),
-      );
-    } catch (e) {
-      if (!context.mounted) return;
-      messenger.showSnackBar(
-        SnackBar(content: Text(l10n.attachmentSaveError('$e'))),
-      );
-    }
+  /// `true` si l'app peut afficher la pièce jointe comme image (magic bytes).
+  bool get _isImage => attachment.isImage;
+
+  /// `true` si l'app peut prévisualiser la pièce jointe comme texte : UTF-8
+  /// lisible ([EntryAttachment.isText]) et taille bornée ([_maxTextPreviewBytes]).
+  /// La borne est testée en premier : le décodage d'essai ne court que sur
+  /// les fichiers ≤ 1 Mo.
+  bool get _isText =>
+      !_isImage &&
+      attachment.bytes.length <= _maxTextPreviewBytes &&
+      attachment.isText;
+
+  /// Visionneur image plein écran (dialogue) : zoom/pan, enregistrement,
+  /// fermeture.
+  void _viewImage(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      barrierColor: Colors.black,
+      builder: (context) => _AttachmentImageViewer(attachment: attachment),
+    );
+  }
+
+  /// Visionneur texte plein écran (dialogue) : défilement, sélection/copie,
+  /// enregistrement, fermeture.
+  void _viewText(BuildContext context) {
+    showDialog<void>(
+      context: context,
+      builder: (context) => _AttachmentTextViewer(attachment: attachment),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final l10n = AppLocalizations.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        children: [
+    final row = Row(
+      children: [
+        if (_isImage)
+          _AttachmentThumbnail(bytes: attachment.bytes)
+        else if (_isText)
+          Icon(Icons.description_outlined, size: 18, color: scheme.primary)
+        else
           Icon(Icons.attach_file, size: 18, color: scheme.primary),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  attachment.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                attachment.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              Text(
+                attachment.humanSize,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: scheme.onSurfaceVariant,
                 ),
-                Text(
-                  attachment.humanSize,
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
+              ),
+            ],
+          ),
+        ),
+        IconButton(
+          icon: const Icon(Icons.download_outlined, size: 18),
+          tooltip: l10n.attachmentSave,
+          onPressed: () => _saveAttachment(context, attachment),
+        ),
+        if (onRemove != null)
+          IconButton(
+            icon: const Icon(Icons.delete_outline, size: 18),
+            tooltip: l10n.attachmentRemove,
+            onPressed: onRemove,
+          ),
+      ],
+    );
+    if (!_isImage && !_isText) {
+      return Padding(padding: const EdgeInsets.symmetric(vertical: 4), child: row);
+    }
+    // Pièce jointe prévisualisable : la ligne entière est cliquable (boutons
+    // intacts) et ouvre le visionneur ; le tooltip explique le geste sur les
+    // plateformes où il s'affiche (long-press mobile, survol bureau).
+    return Tooltip(
+      message: _isImage ? l10n.attachmentView : l10n.attachmentViewText,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => _isImage ? _viewImage(context) : _viewText(context),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: row,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Miniature d'une pièce jointe image (décodage en mémoire, `BoxFit.cover`).
+///
+/// [cacheWidth] limite la taille décodée (et donc la mémoire) à celle de
+/// l'affichage ; [errorBuilder] replie sur l'icône trombone si l'octets ne
+/// se décodent pas malgré la détection (image tronquée, format exotique).
+class _AttachmentThumbnail extends StatelessWidget {
+  const _AttachmentThumbnail({required this.bytes});
+
+  final Uint8List bytes;
+
+  @override
+  Widget build(BuildContext context) {
+    const size = 44.0;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(8),
+      child: Image.memory(
+        bytes,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        cacheWidth: (size * 2).round(),
+        errorBuilder: (context, error, stackTrace) {
+          final scheme = Theme.of(context).colorScheme;
+          return Container(
+            width: size,
+            height: size,
+            color: scheme.surfaceContainerHighest,
+            alignment: Alignment.center,
+            child: Icon(Icons.attach_file, size: 18, color: scheme.primary),
+          );
+        },
+      ),
+    );
+  }
+}
+
+/// Visionneur plein écran d'une pièce jointe image.
+///
+/// Les octets restent en mémoire (aucun fichier temporaire, aucune app
+/// externe) : `Image.memory` + [InteractiveViewer] (pincer pour zoomer,
+/// glisser pour déplacer). Fond noir, barre d'actions en haut à droite
+/// (enregistrer, fermer) ; la fermeture est aussi possible par le geste
+/// système / le clic hors zone.
+class _AttachmentImageViewer extends StatelessWidget {
+  const _AttachmentImageViewer({required this.attachment});
+
+  final EntryAttachment attachment;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: Stack(
+        children: [
+          Center(
+            child: InteractiveViewer(
+              minScale: 0.5,
+              maxScale: 8,
+              child: Image.memory(
+                attachment.bytes,
+                fit: BoxFit.contain,
+                gaplessPlayback: true,
+                errorBuilder: (context, error, stackTrace) => const Icon(
+                  Icons.broken_image_outlined,
+                  size: 64,
+                  color: Colors.white54,
                 ),
-              ],
+              ),
             ),
+          ),
+          Positioned(
+            top: 0,
+            right: 0,
+            child: SafeArea(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.download_outlined, color: Colors.white),
+                    tooltip: l10n.attachmentSave,
+                    onPressed: () => _saveAttachment(context, attachment),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close, color: Colors.white),
+                    tooltip: l10n.close,
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Visionneur plein écran d'une pièce jointe texte (UTF-8).
+///
+/// Même principe que le visionneur image : les octets restent en mémoire
+/// (aucun fichier temporaire, aucune app externe). Le texte est
+/// **sélectionnable** (copie possible) en chasse fixe ([MonoFont]), sur fond
+/// thématique — contrairement au visionneur image, il suit le thème clair/
+/// sombre. Seul [EntryAttachment.isText] est garanti vrai ici (vérifié par
+/// la ligne avant l'ouverture) : [EntryAttachment.decodedText] est donc non
+/// nul et déjà décodé (mémoïsé — pas de re-décodage à chaque rebuild).
+class _AttachmentTextViewer extends StatelessWidget {
+  const _AttachmentTextViewer({required this.attachment});
+
+  final EntryAttachment attachment;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final text = attachment.decodedText ?? '';
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(attachment.name, overflow: TextOverflow.ellipsis),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.download_outlined),
+            tooltip: l10n.attachmentSave,
+            onPressed: () => _saveAttachment(context, attachment),
           ),
           IconButton(
-            icon: const Icon(Icons.download_outlined, size: 18),
-            tooltip: l10n.attachmentSave,
-            onPressed: () => _save(context),
+            icon: const Icon(Icons.close),
+            tooltip: l10n.close,
+            onPressed: () => Navigator.of(context).pop(),
           ),
-          if (onRemove != null)
-            IconButton(
-              icon: const Icon(Icons.delete_outline, size: 18),
-              tooltip: l10n.attachmentRemove,
-              onPressed: onRemove,
-            ),
         ],
+      ),
+      body: SafeArea(
+        child: Scrollbar(
+          thumbVisibility: true,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: SelectableText(
+              text,
+              style: MonoFont.style(fontSize: 13, height: 1.4),
+            ),
+          ),
+        ),
       ),
     );
   }

@@ -13,6 +13,79 @@ import 'failure.dart';
 /// n'existe plus) sont nettoyés par [VaultController.pruneSharedTags].
 const String sharedTagPrefix = 'partagé:';
 
+/// Taille maximale d'une pièce jointe individuelle (250 Ko) : une image
+/// compressée ou un petit document, pas une bibliothèque de fichiers.
+/// S'applique à tous les fichiers (le texte inclus) : un fichier texte
+/// énorme alourdirait le coffre autant.
+const int maxAttachmentBytes = 250 * 1024;
+
+/// Plafond du blob de coffre personnel **côté serveur** (`_maxVaultBlobBytes`
+/// du serveur, 16 Mio) : au-delà, chaque push est refusé (413) et le coffre
+/// devient insynchronisable. L'app ne doit jamais produire un blob au-dessus.
+const int maxVaultBlobBytes = 16 * 1024 * 1024;
+
+/// Budget d'ajout de pièces jointes : 90 % du plafond serveur. La marge
+/// (~1,6 Mio) laisse de la place aux entrées ajoutées ensuite (10 000
+/// entrées ≈ 0,7 Mio, voir `core/tool/bench_vault.dart`).
+const int vaultAttachmentBudget = maxVaultBlobBytes * 9 ~/ 10;
+
+/// Taille lisible (o/Ko/Mo/Go) pour les messages d'erreur de limite.
+String humanBytes(int bytes) {
+  const units = <String>['o', 'Ko', 'Mo', 'Go'];
+  var size = bytes.toDouble();
+  var unit = 0;
+  while (size >= 1024 && unit < units.length - 1) {
+    size /= 1024;
+    unit++;
+  }
+  final value = size >= 10 || unit == 0
+      ? size.toStringAsFixed(0)
+      : size.toStringAsFixed(1);
+  return '$value ${units[unit]}';
+}
+
+/// Motif du refus d'une pièce jointe.
+enum AttachmentLimitKind {
+  /// Le fichier dépasse [maxAttachmentBytes].
+  perFile,
+
+  /// Le coffre projeté dépasse le budget de synchronisation.
+  vaultBudget,
+}
+
+/// Refus d'ajout de pièces jointes : le fichier dépasse
+/// [maxAttachmentBytes] ([AttachmentLimitKind.perFile]) ou le coffre projeté
+/// dépasse le budget de synchronisation ([AttachmentLimitKind.vaultBudget]).
+/// L'entrée n'est pas modifiée ; l'UI traduit [kind] en message localisé.
+class AttachmentLimitException implements Exception {
+  const AttachmentLimitException.perFile(this.fileName, this.size, this.limit)
+    : kind = AttachmentLimitKind.perFile;
+
+  const AttachmentLimitException.vaultBudget(
+    this.fileName,
+    this.size,
+    this.limit,
+  ) : kind = AttachmentLimitKind.vaultBudget;
+
+  final AttachmentLimitKind kind;
+
+  /// Nom du fichier en cause (ou `import` pour un import KDBX refusé).
+  final String fileName;
+
+  /// Taille du fichier ([AttachmentLimitKind.perFile]) ou des pièces
+  /// jointes importées au total ([AttachmentLimitKind.vaultBudget] via
+  /// import).
+  final int size;
+
+  /// Plafond violé ([maxAttachmentBytes] ou le budget du coffre).
+  final int limit;
+
+  @override
+  String toString() =>
+      'AttachmentLimitException(${kind.name}: $fileName, $size bytes, '
+      'limit $limit)';
+}
+
 /// Filtre de la liste du coffre.
 enum EntryFilter { all, favorites, weak, reused, breached }
 
@@ -39,15 +112,29 @@ typedef BreachScan = Future<Map<String, int>> Function(
 /// Source de vérité de l'app : un coffre déverrouillé en mémoire
 /// ([UnlockedVault]) + l'état de la liste (recherche, filtre).
 class VaultController extends ChangeNotifier {
-  VaultController({String? vaultPath})
-    : _vaultPath = vaultPath ?? vaultStorage.defaultVaultPath;
+  VaultController({String? vaultPath, int? attachmentBudget})
+    : _vaultPath = vaultPath ?? vaultStorage.defaultVaultPath,
+      _attachmentBudget = attachmentBudget ?? vaultAttachmentBudget;
 
   /// Chemin du fichier du coffre (enveloppe MPQ1).
   final String _vaultPath;
 
+  /// Budget du coffre projeté pour l'ajout de pièces jointes
+  /// ([vaultAttachmentBudget] par défaut ; paramétrable pour les tests).
+  final int _attachmentBudget;
+
   UnlockedVault? _vault;
   Failure? _error;
   bool _busy = false;
+
+  /// Taille du dernier blob sauvegardé (enveloppe MPQ1 — exactement ce que
+  /// le serveur plafonne à [maxVaultBlobBytes]). Mesurée à l'ouverture, au
+  /// rechargement et à chaque écriture ; alimente les garde-fous de
+  /// [setAttachment] et [importKdbxEntries].
+  int _lastSavedSize = 0;
+
+  /// Taille du dernier blob sauvegardé (voir [_lastSavedSize]).
+  int get lastSavedSize => _lastSavedSize;
 
   /// Sauvegarde différée en cours (voir [scheduleSave]).
   Timer? _saveTimer;
@@ -645,6 +732,7 @@ class VaultController extends ChangeNotifier {
         return;
       }
       final bytes = vaultStorage.readBytes(_vaultPath);
+      _lastSavedSize = bytes.length;
       _setStatus('decrypting');
       final vault = await VaultFile.open(bytes, password);
       _vault = vault;
@@ -806,6 +894,7 @@ class VaultController extends ChangeNotifier {
     _setBusy(true);
     try {
       final bytes = vaultStorage.readBytes(_vaultPath);
+      _lastSavedSize = bytes.length;
       final vault = await VaultFile.open(bytes, password);
       _vault?.lock(); // efface la clé KDF de l'ancien coffre
       _vault = vault;
@@ -919,9 +1008,34 @@ class VaultController extends ChangeNotifier {
   }
 
   /// Ajoute ou remplace la pièce jointe [name] sur [entry] et sauvegarde.
+  ///
+  /// Deux garde-fous **avant** toute écriture (le blob serveur est plafonné
+  /// à [maxVaultBlobBytes] : au-delà, le coffre devient insynchronisable) :
+  /// - le fichier ne dépasse pas [maxAttachmentBytes] ;
+  /// - le coffre projeté (dernier blob sauvegardé + croissance nette) reste
+  ///   sous [_attachmentBudget]. Remplacer une pièce jointe du même nom ne
+  ///   compte que la différence de taille.
+  ///
+  /// Lève [AttachmentLimitException] si l'un des deux est violé — l'entrée
+  /// n'est pas modifiée.
   Future<void> setAttachment(Entry entry, String name, Uint8List bytes) async {
-    _invalidateCaches();
     _requireVault();
+    if (bytes.length > maxAttachmentBytes) {
+      throw AttachmentLimitException.perFile(name, bytes.length,
+          maxAttachmentBytes);
+    }
+    var replaced = 0;
+    for (final a in entry.attachments) {
+      if (a.name == name) {
+        replaced = a.bytes.length;
+        break;
+      }
+    }
+    if (_lastSavedSize + (bytes.length - replaced) > _attachmentBudget) {
+      throw AttachmentLimitException.vaultBudget(
+          name, bytes.length, _attachmentBudget);
+    }
+    _invalidateCaches();
     entry.setAttachment(name, bytes);
     await save();
     notifyListeners();
@@ -1099,6 +1213,21 @@ class VaultController extends ChangeNotifier {
   }) async {
     final vault = _requireVault();
     if (entries.isEmpty) return 0;
+    // Garde-fou **avant** toute écriture : les pièces jointes importées sont
+    // des ajouts purs (entrées neuves) — si le coffre projeté dépasse le
+    // budget, l'import est refusé en bloc plutôt qu'échoué à moitié (coffre
+    // partiellement importé et insynchronisable).
+    var importedBytes = 0;
+    for (final imported in entries) {
+      for (final attachment in imported.attachments) {
+        importedBytes += attachment.bytes.length;
+      }
+    }
+    if (importedBytes > 0 &&
+        _lastSavedSize + importedBytes > _attachmentBudget) {
+      throw AttachmentLimitException.vaultBudget(
+          'import', importedBytes, _attachmentBudget);
+    }
     _invalidateCaches();
 
     var group = vault.rootGroup;
@@ -1293,6 +1422,7 @@ class VaultController extends ChangeNotifier {
 
   Future<Uint8List> _writeVault(UnlockedVault vault) async {
     final bytes = await vault.save();
+    _lastSavedSize = bytes.length;
     await vaultStorage.writeBytes(_vaultPath, bytes);
     return bytes;
   }

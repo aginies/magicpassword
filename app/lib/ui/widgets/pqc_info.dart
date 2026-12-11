@@ -6,16 +6,21 @@ import '../../l10n/app_localizations.dart';
 ///
 /// La valeur est dans un [Flexible] alignée à droite : une valeur longue
 /// (ex. le résumé KEM) se retourne au lieu de déborder.
+///
+/// [onTap] optionnel : la ligne devient cliquable (icône « ouvrir » à
+/// droite) — utilisé par l'écran À propos pour les liens (licence, projet,
+/// confidentialité).
 class InfoRow extends StatelessWidget {
-  const InfoRow({super.key, required this.label, required this.value});
+  const InfoRow({super.key, required this.label, required this.value, this.onTap});
 
   final String label;
   final String value;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Padding(
+    final row = Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -36,16 +41,22 @@ class InfoRow extends StatelessWidget {
               style: Theme.of(context).textTheme.bodyMedium,
             ),
           ),
+          if (onTap != null) ...[
+            const SizedBox(width: 8),
+            Icon(Icons.open_in_new, size: 16, color: scheme.onSurfaceVariant),
+          ],
         ],
       ),
     );
+    if (onTap == null) return row;
+    return InkWell(onTap: onTap, child: row);
   }
 }
 
 /// Les 4 lignes d'info PQC (KEM hybride, au repos, KDF, format).
 ///
-/// Partagées entre l'écran Réglages (dans une carte) et l'écran À propos
-/// (sous un titre) : une seule source pour ces libellés.
+/// Affichées sur l'écran À propos (la section PQC des réglages a été
+/// retirée — l'À propos est la seule source de ces libellés).
 class PqcInfoRows extends StatelessWidget {
   const PqcInfoRows({super.key});
 

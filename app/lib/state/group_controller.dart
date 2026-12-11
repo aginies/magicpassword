@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:magicpassword_core/magicpassword_core.dart';
 
+import '../storage/group_cache.dart';
 import '../sync/group_client.dart';
 import '../sync/sync_client.dart';
 import '../sync/sync_credentials.dart';
@@ -43,6 +44,7 @@ class GroupController extends ChangeNotifier {
     SecretStore? store,
     this._config = groupVaultConfig,
     this._onGroupsSynced,
+    this._cache,
   }) : _store = store ?? const KeystoreSecretStore();
 
   /// Paramètres KDF des coffres de groupe.
@@ -75,6 +77,10 @@ class GroupController extends ChangeNotifier {
   /// ou quitté) — voir `VaultController.pruneSharedTags`.
   final Future<void> Function(Set<String> groupNames)? _onGroupsSynced;
 
+  /// Cache local des groupes (lecture hors ligne), `null` dans les tests qui
+  /// n'en veulent pas (comportement d'origine, sans disque).
+  final GroupCache? _cache;
+
   /// Sceaux déjà déposés pendant la session (`'<groupId>:v<version>'`) : une
   /// ouverture de groupe ne repousse pas le même blob à chaque fois.
   final Set<String> _publishedSeals = {};
@@ -100,6 +106,21 @@ class GroupController extends ChangeNotifier {
   GroupClient? _client;
   bool _busy = false;
 
+  /// `true` quand la liste affichée est la copie locale du dernier succès de
+  /// synchro (le rechargement a échoué : réseau coupé, session expirée…).
+  bool _listFromCache = false;
+
+  /// Horodatage de la synchro qui a produit la copie locale de la liste.
+  DateTime? _listSyncedAt;
+
+  /// `true` quand le coffre ouvert provient de la copie locale (ouverture
+  /// hors ligne) : lecture seule, les écritures exigent le serveur.
+  bool _openedFromCache = false;
+
+  /// Horodatage de la copie locale du coffre ouvert (voir
+  /// [openedFromCacheAt]) : vient de la méta du cache.
+  DateTime? _openedFromCacheAt;
+
   /// `true` après [dispose] : une notification reportée à la fin de la frame
   /// ne doit pas être émise sur un contrôleur détruit.
   bool _disposed = false;
@@ -112,6 +133,24 @@ class GroupController extends ChangeNotifier {
 
   /// `true` quand le coffre du groupe est déverrouillé en mémoire.
   bool get isGroupOpen => _active != null && _vault != null;
+
+  /// `true` quand la liste affichée est la **copie locale** du dernier succès
+  /// de synchro (le rechargement a échoué) : l'écran la signale avec un
+  /// bandeau « périmée » plutôt que de la présenter comme à jour.
+  bool get listFromCache => _listFromCache;
+
+  /// Horodatage de la synchro qui a produit la copie locale de la liste,
+  /// `null` quand la liste vient du serveur (ou qu'il n'y a pas de copie).
+  DateTime? get listSyncedAt => _listSyncedAt;
+
+  /// `true` quand le coffre ouvert provient de la **copie locale**
+  /// (ouverture hors ligne) : l'écran l'affiche en bandeau « lecture seule ».
+  bool get openedFromCache => _openedFromCache;
+
+  /// Horodatage de la **copie locale** du coffre ouvert (méta du cache) : le
+  /// bandeau « lecture seule » l'affiche. `null` sans méta (écriture
+  /// partielle) ou pour une méta antérieure à ce champ.
+  DateTime? get openedFromCacheAt => _openedFromCacheAt;
 
   /// Opération en cours (l'UI affiche un indicateur).
   bool get isBusy => _busy;
@@ -159,21 +198,56 @@ class GroupController extends ChangeNotifier {
 
   /// Recharge la liste des groupes depuis le serveur, puis redépose les
   /// sceaux de clé de cet appareil ([_resealKnown]).
+  ///
+  /// Hors ligne (réseau coupé, session expirée, serveur en panne), la liste
+  /// retombe sur la **copie locale** du dernier succès ([GroupCache]) : l'écran
+  /// l'affiche avec un bandeau « périmée » au lieu du panneau d'erreur. Sans
+  /// copie locale, l'échec d'origine remonte tel quel. Le rappel
+  /// [_onGroupsSynced] (purge des tags orphelins) ne s'exécute **pas** sur le
+  /// chemin de repli : une liste périmée n'est pas autorité, et la direction
+  /// sûre est de ne pas purger des tags qu'un groupe supprimé porterait encore.
   Future<void> refresh() async {
-    final client = _requireClient();
-    await _run(() async {
-      await _syncGroups(client);
-      await _resealKnown(client);
-    });
+    final client = _clientOrNull();
+    if (client == null) throw Failure(FailureKind.groupNotConnected);
+    try {
+      await _run(() async {
+        await _syncGroups(client);
+        await _resealKnown(client);
+      });
+      _listFromCache = false;
+      _listSyncedAt = null;
+      _notify();
+      return;
+    } on Failure {
+      final cached = await _cache?.loadList();
+      if (cached != null && cached.groups.isNotEmpty) {
+        _groups = cached.groups;
+        _listFromCache = true;
+        _listSyncedAt = DateTime.fromMillisecondsSinceEpoch(cached.syncedAt);
+        _notify();
+        return;
+      }
+      rethrow;
+    }
   }
 
   /// Recharge [_groups] depuis le serveur puis prévient [_onGroupsSynced]
-  /// (purge des tags `partagé:` orphelins côté coffre personnel).
+  /// (purge des tags `partagé:` orphelins côté coffre personnel). Le cache
+  /// local est rafraîchi en même temps : c'est lui qui rendra la liste lisible
+  /// hors ligne au prochain échec réseau — et les fichiers des groupes
+  /// disparus de la liste sont purgés (aucun blob orphelin).
   Future<void> _syncGroups(GroupClient client) async {
     _groups = await client.list();
     await _onGroupsSynced?.call(
       _groups.map((g) => g.name).toSet(),
     );
+    // Best effort : un cache injoignable (stockage plein, droits…) ne doit
+    // pas faire échouer l'opération en ligne elle-même.
+    final cache = _cache;
+    if (cache != null) {
+      await cache.saveList(_groups);
+      await cache.prune(_groups.map((g) => g.id).toSet());
+    }
   }
 
   /// Redépose le sceau de chaque groupe dont cet appareil possède une clé à
@@ -205,34 +279,54 @@ class GroupController extends ChangeNotifier {
   /// existe quand même côté serveur : la clé est conservée localement et le
   /// premier [saveGroup] poussera le blob.
   Future<int> createGroup(String name) async {
-    final client = _requireClient();
+    final client = _clientOrNull();
+    if (client == null) throw Failure(FailureKind.groupOffline);
     late int groupId;
-    await _run(() async {
-      groupId = await client.create(name);
-      final code = GroupKeyCode.generate(groupId);
-      final vault = await VaultFile.create(code.vaultPassword, name: name, config: _config);
-      // Le créateur est propriétaire de la clé qu'il vient de générer : elle
-      // est mémorisée tout de suite (aucun QR à scanner pour son propre
-      // groupe), puis écrite dans le keystore avant le push — un échec réseau
-      // ne doit pas perdre K_g (le groupe existerait alors sans personne pour
-      // le déchiffrer).
-      _sessionKeys[groupId] = code;
-      await _store.write(_storageKey(groupId), code.encode());
-      await _publishSeal(client, code);
-      final blob = await vault.save();
-      final meta = VaultMeta(
-        blob: blob,
-        version: 1,
-        timestamp: DateTime.now().millisecondsSinceEpoch,
-        checksum: vaultChecksum(blob),
-      );
-      try {
-        await client.pushVault(groupId, meta);
-      } on SyncException {
-        // Push initial manqué : le blob partira au prochain saveGroup.
-      }
-      await _syncGroups(client);
-    });
+    try {
+      await _run(() async {
+        groupId = await client.create(name);
+        final code = GroupKeyCode.generate(groupId);
+        final vault = await VaultFile.create(code.vaultPassword, name: name, config: _config);
+        // Le créateur est propriétaire de la clé qu'il vient de générer : elle
+        // est mémorisée tout de suite (aucun QR à scanner pour son propre
+        // groupe), puis écrite dans le keystore avant le push — un échec réseau
+        // ne doit pas perdre K_g (le groupe existerait alors sans personne pour
+        // le déchiffrer).
+        _sessionKeys[groupId] = code;
+        await _store.write(_storageKey(groupId), code.encode());
+        await _publishSeal(client, code);
+        final blob = await vault.save();
+        var meta = VaultMeta(
+          blob: blob,
+          version: 1,
+          timestamp: DateTime.now().millisecondsSinceEpoch,
+          checksum: vaultChecksum(blob),
+        );
+        try {
+          final result = await client.pushVault(groupId, meta);
+          meta = VaultMeta(
+            blob: meta.blob,
+            version: result.version,
+            timestamp: result.timestamp,
+            checksum: result.checksum,
+          );
+        } on SyncException {
+          // Push initial manqué : le blob partira au prochain saveGroup.
+        }
+        // Le blob est mémorisé même si le push a échoué : le groupe reste
+        // ouvrable hors ligne, et le prochain saveGroup repoussera le blob.
+        await _cache?.saveBlob(
+          groupId,
+          meta.blob,
+          meta.version,
+          meta.timestamp,
+          meta.checksum,
+        );
+        await _syncGroups(client);
+      });
+    } on Failure catch (e) {
+      throw _offlineIfDown(e);
+    }
     return groupId;
   }
 
@@ -248,28 +342,33 @@ class GroupController extends ChangeNotifier {
     } on FormatException catch (e) {
       throw Failure(FailureKind.groupInvalidCode, e.message);
     }
-    final client = _requireClient();
+    final client = _clientOrNull();
+    if (client == null) throw Failure(FailureKind.groupOffline);
     late int groupId;
-    await _run(() async {
-      // Vérifie l'appartenance avant de conserver la clé : un code scanné trop
-      // tôt (le propriétaire n'a pas encore ajouté le compte) ne laisse pas de
-      // secret orphelin dans le keystore.
-      try {
-        await client.detail(code.groupId);
-      } on SyncAuthException {
-        rethrow;
-      } on SyncException catch (e) {
-        if (e.status == 403 || e.status == 404) {
-          throw Failure(FailureKind.groupNotMember, e.message);
+    try {
+      await _run(() async {
+        // Vérifie l'appartenance avant de conserver la clé : un code scanné trop
+        // tôt (le propriétaire n'a pas encore ajouté le compte) ne laisse pas de
+        // secret orphelin dans le keystore.
+        try {
+          await client.detail(code.groupId);
+        } on SyncAuthException {
+          rethrow;
+        } on SyncException catch (e) {
+          if (e.status == 403 || e.status == 404) {
+            throw Failure(FailureKind.groupNotMember, e.message);
+          }
+          rethrow;
         }
-        rethrow;
-      }
-      await _store.write(_storageKey(code.groupId), code.encode());
-      _sessionKeys[code.groupId] = code;
-      await _publishSeal(client, code);
-      groupId = code.groupId;
-      await _syncGroups(client);
-    });
+        await _store.write(_storageKey(code.groupId), code.encode());
+        _sessionKeys[code.groupId] = code;
+        await _publishSeal(client, code);
+        groupId = code.groupId;
+        await _syncGroups(client);
+      });
+    } on Failure catch (e) {
+      throw _offlineIfDown(e);
+    }
     return groupId;
   }
 
@@ -302,34 +401,117 @@ class GroupController extends ChangeNotifier {
   /// L'état du blob est interrogé **avant** de le télécharger : rouvrir le
   /// groupe déjà ouvert (et inchangé côté serveur) ne re-télécharge rien — le
   /// coffre déchiffré est déjà en mémoire.
+  ///
+  /// Hors ligne, l'ouverture retombe sur la **copie locale**
+  /// ([_openFromCache]) : lecture seule, le bandeau de l'écran le signale. Les
+  /// pannes de **clé** (absente, périmée, erronée) ne tombent jamais sur le
+  /// cache : une copie locale ne peut pas les réparer.
   Future<void> open(int groupId) async {
-    final client = _requireClient();
-    await _run(() async {
-      final detail = await client.detail(groupId);
-      final code = await _resolveCode(client, groupId, detail);
-      final remote = await client.pullVaultMeta(groupId);
-      if (remote == null) throw Failure(FailureKind.groupNoBlob);
-      // Même groupe, même version serveur, coffre encore en mémoire : rien à
-      // re-télécharger ni à re-déchiffrer.
-      if (_vault != null &&
-          _active?.id == groupId &&
-          _base?.timestamp == remote.timestamp) {
-        _active = detail;
-        _key = code;
+    final client = _clientOrNull();
+    if (client != null) {
+      try {
+        await _run(() async {
+          final detail = await client.detail(groupId);
+          final code = await _resolveCode(client, groupId, detail);
+          final remote = await client.pullVaultMeta(groupId);
+          if (remote == null) throw Failure(FailureKind.groupNoBlob);
+          // Même groupe, même version serveur, coffre encore en mémoire : rien
+          // à re-télécharger ni à re-déchiffrer.
+          if (_vault != null &&
+              _active?.id == groupId &&
+              _base?.timestamp == remote.timestamp) {
+            _active = detail;
+            _key = code;
+            _openedFromCache = false;
+            return;
+          }
+          final meta = await client.pullVault(groupId);
+          if (meta == null) throw Failure(FailureKind.groupNoBlob);
+          final vault = await _openBlob(meta.blob, code);
+          _vault?.lock();
+          _active = detail;
+          _key = code;
+          _vault = vault;
+          _base = meta;
+          _openedFromCache = false;
+          await _cacheState(groupId, meta);
+          // Cet appareil a la clé : il la scelle pour les suivants (utile aux
+          // installations antérieures aux sceaux, qui n'ont jamais rien déposé).
+          await _publishSeal(client, code);
+        });
         return;
+      } on Failure catch (e) {
+        // Pannes de clé : le cache ne peut pas les réparer, on les remonte.
+        if (e.kind == FailureKind.groupKeyMissing ||
+            e.kind == FailureKind.groupKeyStale ||
+            e.kind == FailureKind.groupWrongKey) {
+          rethrow;
+        }
+        // Réseau / serveur / session : on tente la copie locale.
       }
-      final meta = await client.pullVault(groupId);
-      if (meta == null) throw Failure(FailureKind.groupNoBlob);
-      final vault = await _openBlob(meta.blob, code);
-      _vault?.lock();
-      _active = detail;
-      _key = code;
-      _vault = vault;
-      _base = meta;
-      // Cet appareil a la clé : il la scelle pour les suivants (utile aux
-      // installations antérieures aux sceaux, qui n'ont jamais rien déposé).
-      await _publishSeal(client, code);
-    });
+    }
+    await _openFromCache(groupId);
+  }
+
+  /// Ouverture hors ligne depuis la copie locale ([GroupCache]) : le coffre
+  /// déjà en mémoire est conservé tel quel (le réseau est mort en cours de
+  /// session), sinon le blob en cache est déchiffré avec la clé du keystore.
+  ///
+  /// Le détail du groupe est reconstruit de la liste (éventuellement périmée)
+  /// : les **membres** y sont inconnus (`const []`), l'écran le signale.
+  /// L'état serveur de base ([_base]) vient de la méta en cache — c'est elle
+  /// qui rend la comparaison « pull d'abord » de la prochaine sauvegarde
+  /// honnête ; sans méta (écriture partielle), [_base] reste `null` et la
+  /// sauvegarde traite le serveur comme plus récent (conflit conservateur,
+  /// jamais d'écrasement aveugle).
+  Future<void> _openFromCache(int groupId) async {
+    // Réseau mort en cours de session : le coffre déchiffré est encore en
+    // mémoire, rien à re-télécharger ni à re-déchiffrer.
+    if (_vault != null && _active?.id == groupId) {
+      _openedFromCache = true;
+      _notify();
+      return;
+    }
+    final cache = _cache;
+    if (cache == null) throw Failure(FailureKind.groupNoCache);
+    final blob = await cache.loadBlob(groupId);
+    if (blob == null) throw Failure(FailureKind.groupNoCache);
+    final code = await storedCode(groupId);
+    if (code == null) throw Failure(FailureKind.groupKeyMissing);
+    final group = _groups.where((g) => g.id == groupId).firstOrNull;
+    // La clé a pu tourner depuis la dernière synchro : sans ce contrôle, la
+    // clé périmée ne donnerait qu'un `wrongKey` incompréhensible au
+    // déchiffrement.
+    if (group != null && code.keyVersion < group.keyVersion) {
+      throw Failure(FailureKind.groupKeyStale,
+          'cached v${group.keyVersion} > local v${code.keyVersion}');
+    }
+    final vault = await _openBlob(blob, code);
+    _vault?.lock();
+    _active = ShareGroupDetail(
+      id: groupId,
+      name: group?.name ?? 'Groupe $groupId',
+      keyVersion: group?.keyVersion ?? code.keyVersion,
+      role: group?.role ?? 'member',
+      members: const [],
+    );
+    _key = code;
+    _vault = vault;
+    final meta = await cache.loadMeta(groupId);
+    _base = meta == null
+        ? null
+        : VaultMeta(
+            blob: blob,
+            version: meta.version,
+            timestamp: meta.timestamp,
+            checksum: meta.checksum,
+          );
+    final cachedAt = meta?.cachedAt;
+    _openedFromCache = true;
+    _openedFromCacheAt = cachedAt != null
+        ? DateTime.fromMillisecondsSinceEpoch(cachedAt)
+        : null;
+    _notify();
   }
 
   /// Ferme le coffre du groupe (la clé reste dans le keystore, le contenu
@@ -340,6 +522,8 @@ class GroupController extends ChangeNotifier {
     _active = null;
     _key = null;
     _base = null;
+    _openedFromCache = false;
+    _openedFromCacheAt = null;
     _notify();
   }
 
@@ -358,12 +542,36 @@ class GroupController extends ChangeNotifier {
   }
 
   /// Réinitialise complètement l'état des groupes de partage (ferme le coffre,
-  /// vide les clés de session, purge la liste des groupes et ferme le client).
-  /// Appelé lors de la déconnexion ou de la suppression du compte de sync.
-  void clear() {
+  /// vide les clés de session, purge la liste des groupes et ferme le client)
+  /// — **et le cache local** : aucun fichier orphelin ne doit survivre au
+  /// départ d'un compte. Les clés de groupe du keystore sont effacées aussi :
+  /// sans elles, un blob de cache resté sur disque (processus tué en plein
+  /// effacement) ne serait plus déchiffrable. Appelé lors de la déconnexion
+  /// ou de la suppression du compte de sync.
+  ///
+  /// Asynchrone (effacement keystore + cache) : les appelants UI l'attendent
+  /// pour que l'effacement soit déterministe avant tout arrêt du processus.
+  Future<void> clear() async {
+    // Les ids connus **avant** le lock (qui vide les clés de session) :
+    // liste courante ∪ clés de session. L'API du keystore ne permet pas de
+    // lister les clés : un id que l'app ne connaît plus ne peut pas être
+    // effacé (cas résiduel, le blob correspondant est purgé par [prune]).
+    final knownIds = {..._groups.map((g) => g.id), ..._sessionKeys.keys};
     lock();
     _groups = const [];
+    _listFromCache = false;
+    _listSyncedAt = null;
+    _openedFromCacheAt = null;
     resetClient();
+    for (final id in knownIds) {
+      try {
+        await _store.delete(_storageKey(id));
+      } catch (_) {
+        // Un échec de suppression ne doit pas bloquer le départ.
+      }
+    }
+    final cache = _cache;
+    if (cache != null) await cache.clear();
     _notify();
   }
 
@@ -372,45 +580,67 @@ class GroupController extends ChangeNotifier {
   /// locale (dernier écrivain gagne, comme le coffre personnel) et
   /// [Failure] (`conflict`) signale que les modifications locales ont
   /// été écartées.
+  /// [_base] vaut `null` quand l'état serveur est inconnu (ouverture hors
+  /// ligne sans méta en cache) : le serveur est alors traité comme plus
+  /// récent — on n'écrase jamais un état qu'on ne connaît pas.
+  ///
+  /// Hors ligne, l'échec de transport est signalé comme
+  /// [FailureKind.groupOffline] (le groupe est ouvert depuis la copie locale) :
+  /// la modification reste **en mémoire** et partira à la prochaine
+  /// sauvegarde en ligne.
   Future<void> saveGroup() async {
-    final client = _requireClient();
+    final client = _clientOrNull();
+    if (client == null) throw Failure(FailureKind.groupOffline);
     final vault = _requireVault();
     final id = _active!.id;
-    await _run(() async {
-      // État du serveur sans le blob : le cas courant (« rien n'a bougé depuis
-      // notre dernière synchro ») ne télécharge pas l'enveloppe du groupe.
-      final remoteMeta = await client.pullVaultMeta(id);
-      if (remoteMeta != null &&
-          _base != null &&
-          remoteMeta.timestamp > _base!.timestamp) {
-        final remote = await client.pullVault(id);
-        if (remote != null) await _adopt(remote);
-        throw Failure(FailureKind.groupConflict,
-            'server ts=${remoteMeta.timestamp} > base ts=${_base!.timestamp}');
-      }
-      final blob = await vault.save();
-      final meta = VaultMeta(
-        blob: blob,
-        version: (_base?.version ?? 0) + 1,
-        timestamp: DateTime.now().millisecondsSinceEpoch,
-        checksum: vaultChecksum(blob),
-      );
-      try {
-        final result = await client.pushVault(id, meta);
-        // Le timestamp est assigné par le serveur : c'est lui qui fait foi
-        // pour la comparaison « pull d'abord » de la prochaine synchro.
-        _base = VaultMeta(
-          blob: meta.blob,
-          version: result.version,
-          timestamp: result.timestamp,
-          checksum: result.checksum,
+    try {
+      await _run(() async {
+        // État du serveur sans le blob : le cas courant (« rien n'a bougé
+        // depuis notre dernière synchro ») ne télécharge pas l'enveloppe du
+        // groupe. `_base == null` (état serveur inconnu) est traité comme
+        // « le serveur est plus récent » : jamais d'écrasement aveugle.
+        final remoteMeta = await client.pullVaultMeta(id);
+        if (remoteMeta != null &&
+            (_base == null || remoteMeta.timestamp > _base!.timestamp)) {
+          final remote = await client.pullVault(id);
+          if (remote != null) {
+            await _adopt(remote);
+            await _cacheState(id, remote);
+          }
+          throw Failure(FailureKind.groupConflict,
+              'server ts=${remoteMeta.timestamp} > base ts=${_base?.timestamp ?? 'inconnu'}');
+        }
+        final blob = await vault.save();
+        final meta = VaultMeta(
+          blob: blob,
+          version: (_base?.version ?? 0) + 1,
+          timestamp: DateTime.now().millisecondsSinceEpoch,
+          checksum: vaultChecksum(blob),
         );
-      } on SyncConflictException catch (e) {
-        final current = await client.pullVault(id);
-        if (current != null) await _adopt(current);
-        throw Failure(FailureKind.groupConflict, e.message);
-      }
-    });
+        try {
+          final result = await client.pushVault(id, meta);
+          // Le timestamp est assigné par le serveur : c'est lui qui fait foi
+          // pour la comparaison « pull d'abord » de la prochaine synchro.
+          _base = VaultMeta(
+            blob: meta.blob,
+            version: result.version,
+            timestamp: result.timestamp,
+            checksum: result.checksum,
+          );
+          _openedFromCache = false;
+          await _cacheState(id, _base!);
+        } on SyncConflictException catch (e) {
+          final current = await client.pullVault(id);
+          if (current != null) {
+            await _adopt(current);
+            await _cacheState(id, current);
+          }
+          throw Failure(FailureKind.groupConflict, e.message);
+        }
+      });
+    } on Failure catch (e) {
+      throw _offlineIfDown(e);
+    }
   }
 
   /// Copie l'entrée personnelle [source] dans le coffre du groupe ouvert
@@ -439,12 +669,17 @@ class GroupController extends ChangeNotifier {
 
   /// Ajoute [email] au groupe ouvert (`owner` uniquement).
   Future<void> addMember(String email) async {
-    final client = _requireClient();
+    final client = _clientOrNull();
+    if (client == null) throw Failure(FailureKind.groupOffline);
     final id = _requireActiveId();
-    await _run(() async {
-      await client.addMember(id, email);
-      _active = await client.detail(id);
-    });
+    try {
+      await _run(() async {
+        await client.addMember(id, email);
+        _active = await client.detail(id);
+      });
+    } on Failure catch (e) {
+      throw _offlineIfDown(e);
+    }
   }
 
   /// Révoque [userId] puis **fait tourner la clé** (plan §7) : sans rotation,
@@ -452,32 +687,45 @@ class GroupController extends ChangeNotifier {
   ///
   /// Renvoie le nouveau code de partage à transmettre aux membres restants.
   Future<GroupKeyCode> removeMember(int userId) async {
-    final client = _requireClient();
+    final client = _clientOrNull();
+    if (client == null) throw Failure(FailureKind.groupOffline);
     final id = _requireActiveId();
     late GroupKeyCode fresh;
-    await _run(() async {
-      await client.removeMember(id, userId);
-      fresh = await _rotate(id, client);
-      _active = await client.detail(id);
-    });
+    try {
+      await _run(() async {
+        await client.removeMember(id, userId);
+        fresh = await _rotate(id, client);
+        _active = await client.detail(id);
+      });
+    } on Failure catch (e) {
+      throw _offlineIfDown(e);
+    }
     return fresh;
   }
 
   /// Quitte le groupe [groupId] (le serveur fait aussi tourner `key_version`)
-  /// et oublie la clé locale.
+  /// et oublie la clé locale — y compris la copie du blob dans le cache local.
   Future<void> leave(int groupId) async {
-    final client = _requireClient();
+    final client = _clientOrNull();
+    if (client == null) throw Failure(FailureKind.groupOffline);
     final email = _selfEmail?.call();
-    await _run(() async {
-      final detail = await client.detail(groupId);
-      final mine = detail.members.where((m) => m.email == email).toList();
-      if (mine.isEmpty) throw Failure(FailureKind.groupNotMember);
-      await client.removeMember(groupId, mine.first.userId);
-      await _store.delete(_storageKey(groupId));
-      _sessionKeys.remove(groupId);
-      if (_active?.id == groupId) closeGroup();
-      await _syncGroups(client);
-    });
+    try {
+      await _run(() async {
+        final detail = await client.detail(groupId);
+        final mine = detail.members.where((m) => m.email == email).toList();
+        if (mine.isEmpty) throw Failure(FailureKind.groupNotMember);
+        await client.removeMember(groupId, mine.first.userId);
+        await _store.delete(_storageKey(groupId));
+        _sessionKeys.remove(groupId);
+        if (_active?.id == groupId) closeGroup();
+        await _syncGroups(client);
+      });
+    } on Failure catch (e) {
+      throw _offlineIfDown(e);
+    }
+    // Le groupe n'existe plus pour cet appareil : son blob local ne doit pas
+    // survivre au départ.
+    await _cache?.deleteGroup(groupId);
   }
 
   /// Nouvelle `K_g` (version serveur courante), ré-encryption du coffre de
@@ -530,6 +778,7 @@ class GroupController extends ChangeNotifier {
       _key = fresh;
       _base = meta;
     }
+    await _cacheState(groupId, meta);
     return fresh;
   }
 
@@ -622,13 +871,42 @@ class GroupController extends ChangeNotifier {
   }
 
   /// Client HTTP des groupes, créé paresseusement (une seule connexion pour
-  /// toute la session) et **recréé** si la session de sync change.
-  GroupClient _requireClient() {
+  /// toute la session) et **recréé** si la session de sync change. `null` quand
+  /// la sync n'est pas configurée (pas d'URL ni de jeton) : l'opération
+  /// demande alors le serveur sans pouvoir le joindre.
+  GroupClient? _clientOrNull() {
     final existing = _client;
     if (existing != null) return existing;
-    final created = _clientFactory();
-    if (created == null) throw Failure(FailureKind.groupNotConnected);
-    return _client = created;
+    return _client = _clientFactory();
+  }
+
+  /// Traduit une panne de transport en [FailureKind.groupOffline] quand le
+  /// contexte est connu hors ligne (groupe ouvert depuis la copie locale, ou
+  /// liste périmée) : le serveur est injoignable, pas en train de refuser.
+  /// Les autres échecs (conflit, rôle, clé…) passent tels quels.
+  Failure _offlineIfDown(Failure e) {
+    final offline = openedFromCache || listFromCache;
+    if (offline &&
+        (e.kind == FailureKind.groupNetwork ||
+            e.kind == FailureKind.groupServer ||
+            e.kind == FailureKind.groupNotConnected)) {
+      return Failure(FailureKind.groupOffline, e.detail);
+    }
+    return e;
+  }
+
+  /// Mémorise l'état serveur courant du groupe dans le cache (best effort :
+  /// une panne disque ne doit pas faire échouer une opération qui a réussi).
+  Future<void> _cacheState(int groupId, VaultMeta meta) async {
+    final cache = _cache;
+    if (cache == null) return;
+    await cache.saveBlob(
+      groupId,
+      meta.blob,
+      meta.version,
+      meta.timestamp,
+      meta.checksum,
+    );
   }
 
   int _requireActiveId() {
