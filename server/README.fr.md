@@ -236,7 +236,10 @@ dart run bin/admin.dart purge --all
 dart run bin/admin.dart list --db /chemin/vers/autre.db
 ```
 
-Sur un hôte sans SDK Dart, compiler l'outil une fois et copier le binaire :
+Sur un hôte sans SDK Dart, utiliser le binaire précompilé — il est dans les
+archives de publication (`magicpassword-sync-<tag>-linux-x64.tar.gz`,
+`magicpassword-sync-<tag>-windows-x64.zip`, sous le nom
+`magicpassword-admin.exe`) — ou le compiler une fois et le copier :
 
 ```sh
 ./build.sh admin            # → server/bin/magicpassword-admin (autonome)

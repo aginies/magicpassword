@@ -424,8 +424,8 @@ La release porte, pour le tag `<V>` — par exemple `v1.0.0` :
 | `magicpassword-<V>-linux-x64.tar.gz` | app de bureau |
 | `magicpassword-<V>-windows-x64.zip` | app de bureau (décompresser, lancer `magicpassword.exe`) |
 | `magicpassword-<V>.apk` | app Android |
-| `magicpassword-sync-<V>-linux-x64.tar.gz` | binaire serveur autonome + unité systemd durcie |
-| `magicpassword-sync-<V>-windows-x64.zip` | exe serveur + `sqlite3.dll` |
+| `magicpassword-sync-<V>-linux-x64.tar.gz` | binaire serveur autonome + `magicpassword-admin` (liste/purge des comptes) + unité systemd durcie |
+| `magicpassword-sync-<V>-windows-x64.zip` | exe serveur + exe admin + `sqlite3.dll` |
 | `magicpassword-mpvault-<V>-linux-x64.tar.gz` | la CLI `mpvault` |
 | `magicpassword-mpvault-<V>-windows-x64.zip` | la CLI `mpvault` |
 | `magicpassword-<V>-chrome.zip` | paquet Chrome Web Store |

@@ -227,7 +227,10 @@ dart run bin/admin.dart purge --all
 dart run bin/admin.dart list --db /path/to/other.db
 ```
 
-On a host without the Dart SDK, build the tool once and copy the binary over:
+On a host without the Dart SDK, use the prebuilt binary — it ships in every
+release archive (`magicpassword-sync-<tag>-linux-x64.tar.gz`,
+`magicpassword-sync-<tag>-windows-x64.zip`, as `magicpassword-admin.exe`) — or
+build it once and copy it over:
 
 ```sh
 ./build.sh admin            # → server/bin/magicpassword-admin (self-contained)

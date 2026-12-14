@@ -5,9 +5,11 @@ name: Dart CI
 # - `core/kdbx` (le fork GPL-3.0 de kdbx.dart, qui a sa propre suite),
 # - `app` (l'application Flutter : analyze + test + build linux/android),
 # - `app-windows` (la même app compilée sur Windows, runner MSVC),
-# - `server` (le serveur de sync REST + SQLite : analyze + test),
-# - `server-windows` (le même serveur compilé sur Windows : analyze + test +
-#   binaire autonome, packagé sur tag),
+# - `server` (le serveur de sync REST + SQLite : analyze + test ; sur tag,
+#   binaires autonomes `magicpassword-sync-server` + outil d'admin
+#   `magicpassword-admin`, packagés ensemble),
+# - `server-windows` (les deux mêmes binaires compilés sur Windows :
+#   analyze + test + paquet zip sur tag),
 # - `cli` (l'interface en ligne de commande `mpvault`, Dart pur : analyze +
 #   test + binaire autonome Linux, packagé sur tag),
 # - `cli-windows` (la même CLI compilée sur Windows : analyze + test + .exe,
@@ -398,6 +400,32 @@ jobs:
         working-directory: server
         run: dart compile exe bin/server.dart -o "${RUNNER_TEMP}/magicpassword-sync-server"
 
+      # Outil d'admin (list / purge des comptes) : même paquetage que le
+      # serveur, pour les hôtes sans SDK Dart. `scripts/db.sh` reste l'option
+      # « sqlite3 seul » en lecture ; les écritures sur les comptes passent ici.
+      - name: Build admin (tag)
+        if: startsWith(github.ref, 'refs/tags/')
+        working-directory: server
+        run: dart compile exe bin/admin.dart -o "${RUNNER_TEMP}/magicpassword-admin"
+
+      # Smoke test : `list` ouvre la base (schéma créé si absent) et un compte
+      # introuvable doit sortir en 1 — jamais en 0, pour ne pas tromper un
+      # script d'exploitation qui teste le code de retour.
+      - name: Smoke test admin (tag)
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          set -eu
+          db="${RUNNER_TEMP}/admin-smoke.db"
+          "${RUNNER_TEMP}/magicpassword-admin" list --db "$db"
+          set +e
+          "${RUNNER_TEMP}/magicpassword-admin" purge --email nobody@example.invalid --db "$db" >/dev/null 2>&1
+          code=$?
+          set -e
+          if [ "$code" -ne 1 ]; then
+            echo "::error::magicpassword-admin a rendu $code au lieu de 1 sur un compte introuvable."
+            exit 1
+          fi
+
       - name: Package server (tag)
         if: startsWith(github.ref, 'refs/tags/')
         run: |
@@ -405,6 +433,8 @@ jobs:
           dir="${RUNNER_TEMP}/magicpassword-sync-${GITHUB_REF_NAME}"
           mkdir -p "$dir"
           cp "${RUNNER_TEMP}/magicpassword-sync-server" "$dir/"
+          cp "${RUNNER_TEMP}/magicpassword-admin" "$dir/"
+          chmod 755 "$dir/magicpassword-sync-server" "$dir/magicpassword-admin"
           cp server/systemd/magicpassword-sync.service "$dir/"
           tar -C "${RUNNER_TEMP}" -czf "$dir-linux-x64.tar.gz" "$(basename "$dir")"
 
@@ -444,9 +474,9 @@ jobs:
         run: dart test
 
       # ── Artefacts de publication (tag uniquement) ────────────────────────
-      # Binaire `magicpassword-sync-server.exe` + `sqlite3.dll` + aide-mémoire,
-      # dans une archive zip (pas de tar.gz : la cible Windows dé zippe
-      # nativement).
+      # Binaires `magicpassword-sync-server.exe` + `magicpassword-admin.exe`
+      # + `sqlite3.dll` + aide-mémoire, dans une archive zip (pas de tar.gz :
+      # la cible Windows dé zippe nativement).
       #
       # `package:sqlite3` charge la bibliothèque native par nom
       # (`DynamicLibrary.open('sqlite3.dll')`, voir load_library.dart) : sans
@@ -496,6 +526,35 @@ jobs:
             Stop-Process -Id $proc.Id -Force
           }
 
+      # Outil d'admin (list / purge des comptes), même DLL SQLite à côté de
+      # l'exécutable : `list` ouvre la base, ce qui prouve au passage que le
+      # chargement natif fonctionne pour ce binaire aussi.
+      - name: Build admin exe (tag)
+        if: startsWith(github.ref, 'refs/tags/')
+        working-directory: server
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          dart compile exe bin/admin.dart -o "${env:RUNNER_TEMP}\magicpassword-admin.exe"
+          # `list` ouvre la base : c'est ce qui charge sqlite3.dll (d'où le DLL
+          # en tête de PATH, comme pour le smoke test du serveur).
+          $env:PATH = "$env:RUNNER_TEMP;$env:PATH"
+          $db = "$env:RUNNER_TEMP\admin-smoke.db"
+          & "${env:RUNNER_TEMP}\magicpassword-admin.exe" list --db $db
+          if ($LASTEXITCODE -ne 0) { throw "magicpassword-admin.exe list → $LASTEXITCODE" }
+          # Un compte introuvable doit sortir en 1, jamais en 0. Passer par
+          # Start-Process : avec $ErrorActionPreference = 'Stop', la redirection
+          # du stderr natif (2>&1) peut lever avant la lecture du code de sortie.
+          $p = Start-Process -FilePath "${env:RUNNER_TEMP}\magicpassword-admin.exe" `
+            -ArgumentList 'purge', '--email', 'nobody@example.invalid', '--db', $db `
+            -NoNewWindow -Wait -PassThru `
+            -RedirectStandardOutput "$env:RUNNER_TEMP\admin-out.txt" `
+            -RedirectStandardError "$env:RUNNER_TEMP\admin-err.txt"
+          if ($p.ExitCode -ne 1) {
+            Get-Content "$env:RUNNER_TEMP\admin-err.txt"
+            throw "magicpassword-admin.exe purge (compte introuvable) → $($p.ExitCode) au lieu de 1"
+          }
+
       - name: Package server windows (tag)
         if: startsWith(github.ref, 'refs/tags/')
         shell: pwsh
@@ -503,6 +562,7 @@ jobs:
           $dir = Join-Path $env:RUNNER_TEMP "magicpassword-sync-$env:GITHUB_REF_NAME"
           New-Item -ItemType Directory -Path $dir | Out-Null
           Copy-Item "${env:RUNNER_TEMP}\magicpassword-sync-server.exe" $dir
+          Copy-Item "${env:RUNNER_TEMP}\magicpassword-admin.exe" $dir
           Copy-Item "${env:RUNNER_TEMP}\sqlite3.dll" $dir
           @'
           MagicPassword — serveur de synchronisation (Windows)
@@ -511,9 +571,13 @@ jobs:
           Port :        --port N (ou variable d'environnement PORT, défaut 8888)
           Base SQLite : --db C:\chemin\vers\serveur.db (ou DB_PATH)
 
-          Contenu :     magicpassword-sync-server.exe + sqlite3.dll (bibliothèque
-                        native SQLite, à garder dans le même répertoire que
-                        l'exécutable).
+          Admin :       magicpassword-admin.exe list --db C:\chemin\vers\serveur.db
+                        (purge --email <e-mail> | --stale <jours> | --all ;
+                        mêmes --db / DB_PATH que le serveur)
+
+          Contenu :     magicpassword-sync-server.exe + magicpassword-admin.exe
+                        + sqlite3.dll (bibliothèque native SQLite, à garder dans
+                        le même répertoire que les exécutables).
 
           Note Windows : extraire l'archive puis lancer l'exécutable.
           En cas d'erreur de DLL, installer le redistribuable

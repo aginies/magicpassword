@@ -412,8 +412,8 @@ The release carries, for the tag `<V>` — e.g. `v1.0.0`:
 | `magicpassword-<V>-linux-x64.tar.gz` | desktop app |
 | `magicpassword-<V>-windows-x64.zip` | desktop app (unzip, run `magicpassword.exe`) |
 | `magicpassword-<V>.apk` | Android app |
-| `magicpassword-sync-<V>-linux-x64.tar.gz` | static server binary + hardened systemd unit |
-| `magicpassword-sync-<V>-windows-x64.zip` | server exe + `sqlite3.dll` |
+| `magicpassword-sync-<V>-linux-x64.tar.gz` | static server binary + `magicpassword-admin` (account list/purge) + hardened systemd unit |
+| `magicpassword-sync-<V>-windows-x64.zip` | server exe + admin exe + `sqlite3.dll` |
 | `magicpassword-mpvault-<V>-linux-x64.tar.gz` | the `mpvault` CLI |
 | `magicpassword-mpvault-<V>-windows-x64.zip` | the `mpvault` CLI |
 | `magicpassword-<V>-chrome.zip` | Chrome Web Store package |
