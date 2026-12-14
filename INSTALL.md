@@ -46,6 +46,11 @@ The same settings can be passed on the command line — `--db PATH`, `--port N`,
 `--stale-days N` (see `--help`) — and take precedence over environment
 variables.
 
+The account maintenance tool compiles from the same package:
+`./build.sh admin` → `server/bin/magicpassword-admin` (list accounts, purge by
+email / by age / all). Handy on a host without the Dart SDK — see
+[server/README.md](server/README.md#account-cleanup).
+
 > **Production**: the server only speaks plain HTTP — put it behind a **TLS**
 > reverse proxy (Caddy, nginx, …). The vault blob is additionally encrypted
 > end-to-end (PQC); the server never sees the content.

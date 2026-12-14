@@ -37,6 +37,8 @@ cli/pubspec.lock
 
 # Binaire compilé du serveur de sync (build.sh server / all)
 /server/bin/magicpassword-sync-server
+# Binaire compilé de l'outil d'admin (build.sh admin / all)
+/server/bin/magicpassword-admin
 
 # Binaire compilé du CLI mpvault (build.sh cli / all)
 /cli/bin/mpvault

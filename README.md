@@ -341,10 +341,11 @@ phone (adb) and launch the server and the application:
 
 ```sh
 ./build.sh                 # build linux + android
-./build.sh all             # everything: app (2 platforms) + server + extension + cli
-./build.sh linux           # a single target (linux | android | android-aab | server |
+./build.sh all             # everything: app (2 platforms) + server + admin + extension + cli
+./build.sh linux           # a single target (linux | android | android-aab | server | admin |
                            #   cli | extension | chrome | firefox | extension-source | deploy)
 ./build.sh cli             # mpvault → cli/bin/mpvault (standalone, no Dart SDK at runtime)
+./build.sh admin           # server admin tool → server/bin/magicpassword-admin (accounts: list, purge)
 ./build.sh extension       # extension: dist/firefox/ + dist/chrome/ + Chrome .zip + Firefox .xpi + sources
 ./build.sh chrome          # Chrome package only  → dist-artifacts/…-chrome.zip
 ./build.sh firefox         # Firefox package only → dist-artifacts/…-firefox.xpi

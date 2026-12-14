@@ -46,6 +46,11 @@ Les mêmes réglages peuvent être passés en ligne de commande — `--db PATH`,
 `--port N`, `--stale-days N` (voir `--help`) — et ils surchargent les
 variables d'environnement.
 
+L'outil de maintenance des comptes se compile depuis le même paquet :
+`./build.sh admin` → `server/bin/magicpassword-admin` (lister les comptes,
+purger par e-mail / par ancienneté / tout). Pratique sur un hôte sans SDK
+Dart — voir [server/README.fr.md](server/README.fr.md#nettoyage-des-comptes).
+
 > **Production** : le serveur n'écoute que du HTTP en clair — le placer
 > derrière un reverse proxy **TLS** (Caddy, nginx, …). Le blob du coffre est
 > de plus chiffré de bout en bout (PQC) ; le serveur ne voit jamais le
