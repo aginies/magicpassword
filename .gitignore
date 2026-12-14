@@ -35,6 +35,12 @@ cli/pubspec.lock
 # Artefacts de test kdbx (régénérés à chaque `dart test`)
 /core/kdbx/*.kdbx
 
+# Base SQLite locale (serveur ou outil d'admin lancé depuis la racine du dépôt :
+# sans --db ni DB_PATH, le défaut est résolu depuis le répertoire courant)
+/magicpassword_server.db
+/magicpassword_server.db-shm
+/magicpassword_server.db-wal
+
 # Binaire compilé du serveur de sync (build.sh server / all)
 /server/bin/magicpassword-sync-server
 # Binaire compilé de l'outil d'admin (build.sh admin / all)
