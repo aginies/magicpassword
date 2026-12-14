@@ -227,6 +227,20 @@ dart run bin/admin.dart purge --all
 dart run bin/admin.dart list --db /path/to/other.db
 ```
 
+On a host without the Dart SDK, use the prebuilt binary — it ships in every
+release archive (`magicpassword-sync-<tag>-linux-x64.tar.gz`,
+`magicpassword-sync-<tag>-windows-x64.zip`, as `magicpassword-admin.exe`) — or
+build it once and copy it over:
+
+```sh
+./build.sh admin            # → server/bin/magicpassword-admin (self-contained)
+magicpassword-admin list --db /var/lib/magicpassword/magicpassword_server.db
+```
+
+Same sub-commands and same options. Without `--db` (or `DB_PATH`) it opens
+`magicpassword_server.db` **in the current directory**, so pass `--db` unless
+you run it from the server's data directory.
+
 ## Direct database access
 
 For low-level inspection there is a shell wrapper around `sqlite3` (no Dart

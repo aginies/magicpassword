@@ -18,7 +18,11 @@ import 'package:magicpassword_server/server.dart';
 /// si les appareils d'un utilisateur poussent bien leurs données.
 ///
 /// `--db PATH` (ou la variable `DB_PATH`) indique la base à traiter
-/// (défaut `magicpassword_server.db`).
+/// (défaut `magicpassword_server.db`, résolu depuis le répertoire courant).
+///
+/// Sans SDK Dart sur l'hôte, cet outil se compile en binaire autonome :
+///   ./build.sh admin      # → server/bin/magicpassword-admin
+/// Les sous-commandes et options sont identiques.
 Future<void> main(List<String> args) async {
   // Parse les arguments : `--db PATH` est global, le reste est positionnel.
   String? dbPath;
@@ -114,6 +118,8 @@ void _list(Db db) {
   }
   stdout.writeln(
       '\nPour purger :  dart run bin/admin.dart purge --email <e-mail>');
+  stdout.writeln(
+      '              (binaire compilé : magicpassword-admin purge --email <e-mail>)');
 }
 
 void _purgeEmail(Db db, String email) {

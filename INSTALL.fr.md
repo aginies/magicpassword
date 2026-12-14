@@ -46,6 +46,14 @@ Les mêmes réglages peuvent être passés en ligne de commande — `--db PATH`,
 `--port N`, `--stale-days N` (voir `--help`) — et ils surchargent les
 variables d'environnement.
 
+L'outil de maintenance des comptes se compile depuis le même paquet :
+`./build.sh admin` → `server/bin/magicpassword-admin` (lister les comptes,
+purger par e-mail / par ancienneté / tout). Pratique sur un hôte sans SDK
+Dart — voir [server/README.fr.md](server/README.fr.md#nettoyage-des-comptes).
+Il est aussi dans les archives de publication
+(`magicpassword-sync-<tag>-linux-x64.tar.gz`,
+`magicpassword-sync-<tag>-windows-x64.zip`).
+
 > **Production** : le serveur n'écoute que du HTTP en clair — le placer
 > derrière un reverse proxy **TLS** (Caddy, nginx, …). Le blob du coffre est
 > de plus chiffré de bout en bout (PQC) ; le serveur ne voit jamais le
@@ -148,7 +156,9 @@ Une build Windows est publiée à chaque Release GitHub :
 lancer `magicpassword-sync-server.exe` — garder `sqlite3.dll` (embarqué dans le
 même zip) à côté de l'exécutable : `package:sqlite3` le charge par nom au
 démarrage. Les options sont les mêmes que sur Linux (`--port`, `--db`,
-`--stale-days`, `--help`).
+`--stale-days`, `--help`). Le zip contient aussi `magicpassword-admin.exe`
+(liste / purge des comptes, mêmes `--db` et `DB_PATH`), qui utilise la même
+`sqlite3.dll`.
 
 Pour en faire un service, envelopper l'exécutable console avec [NSSM] ou WinSW.
 Pour la construire soi-même sur une machine Windows :

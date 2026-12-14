@@ -352,10 +352,11 @@ sur smartphone (adb) et lancer le serveur et l'application :
 
 ```sh
 ./build.sh                 # build linux + android
-./build.sh all             # tout : app (2 plateformes) + serveur + extension + cli
-./build.sh linux           # une seule cible (linux | android | android-aab | server |
+./build.sh all             # tout : app (2 plateformes) + serveur + admin + extension + cli
+./build.sh linux           # une seule cible (linux | android | android-aab | server | admin |
                            #   cli | extension | chrome | firefox | extension-source | deploy)
 ./build.sh cli             # mpvault → cli/bin/mpvault (autonome, sans SDK Dart à l'exécution)
+./build.sh admin           # outil d'admin du serveur → server/bin/magicpassword-admin (comptes : list, purge)
 ./build.sh extension       # extension : dist/firefox/ + dist/chrome/ + .zip Chrome + .xpi Firefox + sources
 ./build.sh chrome          # paquet Chrome seul  → dist-artifacts/…-chrome.zip
 ./build.sh firefox         # paquet Firefox seul → dist-artifacts/…-firefox.xpi
@@ -423,8 +424,8 @@ La release porte, pour le tag `<V>` — par exemple `v1.0.0` :
 | `magicpassword-<V>-linux-x64.tar.gz` | app de bureau |
 | `magicpassword-<V>-windows-x64.zip` | app de bureau (décompresser, lancer `magicpassword.exe`) |
 | `magicpassword-<V>.apk` | app Android |
-| `magicpassword-sync-<V>-linux-x64.tar.gz` | binaire serveur autonome + unité systemd durcie |
-| `magicpassword-sync-<V>-windows-x64.zip` | exe serveur + `sqlite3.dll` |
+| `magicpassword-sync-<V>-linux-x64.tar.gz` | binaire serveur autonome + `magicpassword-admin` (liste/purge des comptes) + unité systemd durcie |
+| `magicpassword-sync-<V>-windows-x64.zip` | exe serveur + exe admin + `sqlite3.dll` |
 | `magicpassword-mpvault-<V>-linux-x64.tar.gz` | la CLI `mpvault` |
 | `magicpassword-mpvault-<V>-windows-x64.zip` | la CLI `mpvault` |
 | `magicpassword-<V>-chrome.zip` | paquet Chrome Web Store |

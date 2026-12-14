@@ -46,6 +46,13 @@ The same settings can be passed on the command line — `--db PATH`, `--port N`,
 `--stale-days N` (see `--help`) — and take precedence over environment
 variables.
 
+The account maintenance tool compiles from the same package:
+`./build.sh admin` → `server/bin/magicpassword-admin` (list accounts, purge by
+email / by age / all). Handy on a host without the Dart SDK — see
+[server/README.md](server/README.md#account-cleanup). It also ships in the
+release archives (`magicpassword-sync-<tag>-linux-x64.tar.gz`,
+`magicpassword-sync-<tag>-windows-x64.zip`).
+
 > **Production**: the server only speaks plain HTTP — put it behind a **TLS**
 > reverse proxy (Caddy, nginx, …). The vault blob is additionally encrypted
 > end-to-end (PQC); the server never sees the content.
@@ -144,7 +151,9 @@ A Windows build ships with every GitHub Release:
 `magicpassword-sync-<tag>-windows-x64.zip`. Unzip it anywhere and run
 `magicpassword-sync-server.exe` — keep `sqlite3.dll` (bundled in the same zip)
 next to the executable: `package:sqlite3` loads it by name at startup. Options
-are the same as on Linux (`--port`, `--db`, `--stale-days`, `--help`).
+are the same as on Linux (`--port`, `--db`, `--stale-days`, `--help`). The zip
+also carries `magicpassword-admin.exe` (account list / purge, same `--db` and
+`DB_PATH`), which uses the very same `sqlite3.dll`.
 
 To run it as a service, wrap the console executable with [NSSM] or WinSW. To
 build it yourself on a Windows machine: `dart compile exe bin/server.dart -o

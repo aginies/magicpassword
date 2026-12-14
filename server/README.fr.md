@@ -236,6 +236,20 @@ dart run bin/admin.dart purge --all
 dart run bin/admin.dart list --db /chemin/vers/autre.db
 ```
 
+Sur un hôte sans SDK Dart, utiliser le binaire précompilé — il est dans les
+archives de publication (`magicpassword-sync-<tag>-linux-x64.tar.gz`,
+`magicpassword-sync-<tag>-windows-x64.zip`, sous le nom
+`magicpassword-admin.exe`) — ou le compiler une fois et le copier :
+
+```sh
+./build.sh admin            # → server/bin/magicpassword-admin (autonome)
+magicpassword-admin list --db /var/lib/magicpassword/magicpassword_server.db
+```
+
+Mêmes sous-commandes, mêmes options. Sans `--db` (ni `DB_PATH`), il ouvre
+`magicpassword_server.db` **dans le répertoire courant** : passer `--db` sauf à
+le lancer depuis le répertoire de données du serveur.
+
 ## Accès direct à la base
 
 Pour l'inspection bas niveau, un wrapper shell autour de `sqlite3` (aucun build

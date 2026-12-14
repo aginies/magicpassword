@@ -4,17 +4,19 @@
 #
 # Builds: Flutter app (linux, android), sync server (standalone binary),
 # browser extension (dist/firefox + dist/chrome, Chrome/Firefox store packages,
-# and a source archive), mpvault CLI (standalone binary).
+# and a source archive), mpvault CLI (standalone binary), server admin tool
+# (standalone binary).
 # Phone deployment: release APK installed over adb (`deploy`).
 # Runner: sync server (port 8888) and the Flutter app (`run`).
 #
 # Usage:
 #   ./build.sh                  # the app on both platforms
-#   ./build.sh all              # EVERYTHING: app + server + extension + cli
+#   ./build.sh all              # EVERYTHING: app + server + admin + extension + cli
 #   ./build.sh linux            # one target: linux | android | android-debug |
-#                               #   android-aab | server | cli | extension | chrome |
-#                               #   firefox | extension-source | deploy
+#                               #   android-aab | server | admin | cli | extension |
+#                               #   chrome | firefox | extension-source | deploy
 #   ./build.sh android-aab      # release AAB (Play Store) only
+#   ./build.sh admin            # server admin tool → server/bin/magicpassword-admin
 #   ./build.sh android-debug    # release APK signed with the debug key —
 #                               #   local test install, NOT distributable
 #   ./build.sh linux android    # several targets
@@ -166,7 +168,7 @@ if [ "${1:-}" = "needed" ]; then
   fi
 
   # --- Sync server / CLI ------------------------------------------------------
-  n_sec "server + cli — standalone binaries"
+  n_sec "server + admin + cli — standalone binaries"
   n_note "nothing beyond dart: 'dart compile exe' bundles the runtime"
 
   # --- Browser extension ----------------------------------------------------
@@ -249,18 +251,18 @@ if [ "${#targets[@]}" -eq 0 ]; then
   targets=(linux android)
 fi
 
-# "all" = app (2 platforms) + server + extension + cli.
+# "all" = app (2 platforms) + server + admin + extension + cli.
 if printf '%s\n' "${targets[@]}" | grep -qx 'all'; then
-  targets=(linux android server extension cli)
+  targets=(linux android server admin extension cli)
 fi
 
 # Target validation.
 for t in "${targets[@]}"; do
   case "${t}" in
-    linux|android|android-debug|android-aab|server|cli|extension|chrome|firefox|extension-source|deploy)
+    linux|android|android-debug|android-aab|server|admin|cli|extension|chrome|firefox|extension-source|deploy)
       : ;;
     *)
-      echo "error: unknown target \"$t\" (values: linux android android-debug android-aab server cli extension chrome firefox extension-source deploy all)" >&2
+      echo "error: unknown target \"$t\" (values: linux android android-debug android-aab server admin cli extension chrome firefox extension-source deploy all)" >&2
       exit 2
       ;;
   esac
@@ -552,6 +554,25 @@ build_server() {
   fi
 }
 
+# Server admin tool (account listing / purge) — same runtime, no Flutter.
+build_admin() {
+  require dart "dart not found (required for the server admin tool)"
+  log "ADMIN build (magicpassword-admin, standalone binary)"
+  (
+    cd "${SERVER_DIR}"
+    dart pub get >/dev/null
+    dart compile exe bin/admin.dart -o bin/magicpassword-admin
+  )
+  local out="bin/magicpassword-admin"
+  if [ -x "${SERVER_DIR}/${out}" ]; then
+    ok "admin → ${SERVER_DIR}/${out}"
+    built[admin]="${SERVER_DIR}/${out}"
+  else
+    fail "admin build: binary not found"
+    return 1
+  fi
+}
+
 build_cli() {
   require dart "dart not found (required for the CLI)"
   log "CLI build (mpvault, standalone binary)"
@@ -690,6 +711,7 @@ for t in "${targets[@]}"; do
     android-aab)      build_android_aab       || status=1 ;;
     deploy)           build_deploy            || status=1 ;;
     server)           build_server            || status=1 ;;
+    admin)            build_admin             || status=1 ;;
     cli)              build_cli               || status=1 ;;
     extension)        build_extension         || status=1 ;;
     chrome)           build_extension_chrome  || status=1 ;;
