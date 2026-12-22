@@ -760,6 +760,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get generate => 'Generate';
 
   @override
+  String get generateOverwriteTitle => 'Replace the password?';
+
+  @override
+  String get generateOverwriteMessage =>
+      'The current password will be replaced by a generated one.';
+
+  @override
   String chars(int length) {
     return '$length chars';
   }

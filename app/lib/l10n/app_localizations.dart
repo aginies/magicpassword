@@ -1291,6 +1291,18 @@ abstract class AppLocalizations {
   /// **'Générer'**
   String get generate;
 
+  /// No description provided for @generateOverwriteTitle.
+  ///
+  /// In fr, this message translates to:
+  /// **'Remplacer le mot de passe ?'**
+  String get generateOverwriteTitle;
+
+  /// No description provided for @generateOverwriteMessage.
+  ///
+  /// In fr, this message translates to:
+  /// **'Le mot de passe actuel sera remplacé par un mot de passe généré.'**
+  String get generateOverwriteMessage;
+
   /// No description provided for @chars.
   ///
   /// In fr, this message translates to:
