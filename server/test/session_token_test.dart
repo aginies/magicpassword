@@ -158,4 +158,29 @@ void main() {
     expect(db.userIdForToken(second), isNotNull);
     expect(db.userIdForToken(first), isNull);
   });
+
+  test('TTL de session par défaut : 4 jours', () async {
+    final db = Db.open(dbPath);
+    addTearDown(db.close);
+    // Sans argument sessionTtl : le défaut du constructeur s'applique.
+    final server = SyncServer(db);
+
+    final response = await server.handler(Request(
+      'POST',
+      Uri.parse('http://localhost/api/register'),
+      headers: {'content-type': 'application/json'},
+      body: jsonEncode({'email': 'a@b.com', 'password': 'secret123'}),
+    ));
+    final body =
+        jsonDecode(await response.readAsString()) as Map<String, dynamic>;
+    expect(response.statusCode, 200, reason: body.toString());
+    final token = body['token'] as String;
+    final userId = db.userIdForToken(token)!;
+
+    final session = db.sessionsForUser(userId).single;
+    expect(
+      session.expiresAt - session.createdAt,
+      const Duration(days: 4).inMilliseconds,
+    );
+  });
 }

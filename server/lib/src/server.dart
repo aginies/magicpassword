@@ -218,14 +218,14 @@ class _AsyncSemaphore {
 /// **quand**. Aucun secret n'y figure (ni mot de passe, ni jeton, ni blob).
 /// Passer [log] (4e paramètre) pour rediriger ou capturer (tests).
 class SyncServer {
-  /// [auth] (défaut : [Auth]), [sessionTtl] (défaut 24 h), [log] (défaut :
+  /// [auth] (défaut : [Auth]), [sessionTtl] (défaut 4 jours), [log] (défaut :
   /// stdout), [registrationToken] (défaut : inscription ouverte), [rateLimiter]
   /// (défaut : [RateLimiter]) et [maxConcurrentAuth] (défaut 4) sont les
   /// réglages habituels. [trustProxy] active la lecture de `X-Forwarded-For`
   /// (voir la doc de classe) : à ne faire que derrière un proxy de confiance.
   SyncServer(this._db,
       [Auth? auth,
-      Duration sessionTtl = const Duration(hours: 24),
+      Duration sessionTtl = const Duration(days: 4),
       void Function(String line)? log,
       String registrationToken = '',
       RateLimiter? rateLimiter,
