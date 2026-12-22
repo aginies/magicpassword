@@ -237,18 +237,37 @@ function makeStatefulStream(
   };
 }
 
+/** Taille maximale après décompression (garde-fou « gzip bomb ») : un coffre
+ * authentifié n'en approche jamais légitimement ; au-delà, on refuse plutôt
+ * que d'épuiser la mémoire du service worker. */
+const MAX_INFLATED_BYTES = 64 * 1024 * 1024;
+
 /** Décompression gzip via DecompressionStream (natif). */
 export async function gzipDecompress(data: Uint8Array): Promise<Uint8Array> {
   const ds = new DecompressionStream('gzip');
   const writer = ds.writable.getWriter();
-  writer.write(data as BufferSource);
-  writer.close();
+  // Une erreur d'écriture remonte de toute façon par `reader.read()` ; ces
+  // catch évitent une rejection non gérée quand le flux est annulé en cours
+  // d'écriture (gzip bomb ci-dessous).
+  writer.write(data as BufferSource).catch(() => {});
+  writer.close().catch(() => {});
   const reader = ds.readable.getReader();
   const chunks: Uint8Array[] = [];
+  let total = 0;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    if (value) chunks.push(value);
+    if (value) {
+      total += value.length;
+      if (total > MAX_INFLATED_BYTES) {
+        // Annulation sans attente : selon les moteurs, `cancel()` rejette
+        // quand le flux est déjà en erreur (AbortError sous Node) — le but
+        // est seulement d'arrêter la pompe, l'erreur utile est le KdbxError.
+        void reader.cancel().catch(() => {});
+        throw new KdbxError('decompressed vault too large (> 64 MiB)');
+      }
+      chunks.push(value);
+    }
   }
   return concat(...chunks);
 }

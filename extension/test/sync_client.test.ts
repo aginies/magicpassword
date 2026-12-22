@@ -176,6 +176,26 @@ async function main(): Promise<void> {
     check('network down → SyncNetworkError', threw instanceof SyncNetworkError, String(threw));
   }
 
+  // ── corps coupé en cours de lecture → SyncNetworkError aussi ───────────
+  // (la connexion tombe APRÈS les en-têtes : `res.text()` rejette — cela
+  // doit rester une erreur réseau, seule à autoriser le repli hors-ligne)
+  {
+    const broken = {
+      status: 200,
+      ok: true,
+      text: () => Promise.reject(new Error('connection reset mid-body')),
+    } as unknown as Response;
+    const m = mockFetch(() => broken);
+    const client = new SyncClient('https://vault.example.com', { fetch: m.fn });
+    let threw: unknown = null;
+    try {
+      await client.pull('tok');
+    } catch (e) {
+      threw = e;
+    }
+    check('body read failure → SyncNetworkError', threw instanceof SyncNetworkError, String(threw));
+  }
+
   // ── server URL: https mandatory (http localhost tolerated) ─────────────
   console.log('server URL:');
   {

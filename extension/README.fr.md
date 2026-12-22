@@ -385,6 +385,17 @@ version de Node. `icons/` sont des *entrées* du build, donc inclus.
   correspondant à l'URL de sa propre frame ; le coffre complet ne transite que
   sur action explicite, et le raccourci de remplissage n'envoie le mot de passe
   qu'à une seule frame validée — jamais diffusé aux iframes tierces.
+- Remplir une entrée d'un **autre site** (liste « Afficher toutes les
+  entrées ») exige une seconde confirmation explicite dans le panneau
+  (« Remplir quand même ») : un clic unique — éventuellement détourné par une
+  page qui superpose ses propres éléments (UI redressing) — ne peut jamais
+  envoyer les identifiants d'un site sur une autre origine.
+- **Limite connue — recherche du panneau in-page** : les résultats sont
+  rendus dans un shadow root fermé que la page ne peut pas lire, mais
+  `keydown` est un événement *composed* : un listener de la page en phase de
+  *capture* au niveau du document peut observer la requête tapée dans la
+  recherche du panneau. Sur une page non fiable, préférer le popup / la
+  fenêtre dédiée pour une recherche dans tout le coffre.
 - Les mots de passe / codes TOTP copiés sont effacés du presse-papiers après
   45 s.
 - Coffre en ligne (sync lecture/écriture — les push sont des blobs chiffrés

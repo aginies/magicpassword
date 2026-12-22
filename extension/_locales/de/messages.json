@@ -344,6 +344,18 @@
     "message": "Abbrechen",
     "description": "Schaltfläche zum Abbrechen des Formulars."
   },
+  "fillMismatch": {
+    "message": "Dieser Eintrag gehört zu $ENTRY_HOST$, nicht zu $PAGE_HOST$. Trotzdem ausfüllen?",
+    "description": "Bestätigung vor dem Ausfüllen eines Eintrags, der zu einer anderen Website gehört.",
+    "placeholders": {
+      "entry_host": { "content": "$1", "example": "bank.example" },
+      "page_host": { "content": "$2", "example": "andere.example" }
+    }
+  },
+  "fillAnyway": {
+    "message": "Trotzdem ausfüllen",
+    "description": "Schaltfläche zur Bestätigung des Ausfüllens eines fremden Eintrags."
+  },
   "saving": {
     "message": "Wird gespeichert…",
     "description": "Zustand der Schaltfläche während des Übertragens."

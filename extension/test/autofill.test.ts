@@ -289,6 +289,27 @@ const wiring: Array<[boolean, string, string]> = [
     'background.ts does not record NOTE_USED → the shortcut has no target',
   ],
   [
+    /case 'NOTE_USED'[\s\S]{0,600}typeof msg\.url !== 'string'/.test(background),
+    'background: NOTE_USED fields validated (type + bounds)',
+    'background.ts stores NOTE_USED unvalidated → a page can write arbitrary data to storage.local',
+  ],
+  [
+    /case 'set-credentials'[\s\S]{0,1200}patch\.title === undefined/.test(background),
+    'background: set-credentials validates the optional title too',
+    'background.ts lets an unvalidated title through to the KDBX serializer',
+  ],
+  [
+    /type === 'CLEAR_CLIPBOARD'[\s\S]{0,80}return undefined/.test(background),
+    'background: the router leaves CLEAR_CLIPBOARD to the offscreen document',
+    'background.ts answers CLEAR_CLIPBOARD → its response races the offscreen document',
+  ],
+  [
+    /confirmCrossSiteFill/.test(content) &&
+      /matchesUrl\(entry\.url, PAGE_URL\)\) fillForm/.test(content),
+    'content: a cross-site fill requires explicit confirmation',
+    'content.ts fills another site entry on a single click → UI-redressing risk',
+  ],
+  [
     !/pageUrl/.test(background),
     'background: does not provide the tab URL (each frame compares its own)',
     'GET_ENTRIES returns the tab URL → an iframe can match against another site',

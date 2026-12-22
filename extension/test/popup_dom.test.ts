@@ -1048,6 +1048,45 @@ async function main(): Promise<void> {
     check('form empty on reopen', el('entryTitleInput').value === '' && el('entryPassInput').value === '');
   }
 
+  // ── 13bis. Nouvelle entrée sans titre : titre par défaut ─────────────────
+  // Le background refuse les titres vides (`add-login`) : le popup doit
+  // retomber sur l'hôte de l'URL, puis sur l'identifiant.
+  console.log('new entry without title:');
+  {
+    const env = makeEnv({ view: 'popup', entries: [], open: true, vaultSource: 'online' });
+    env.run();
+    await tick();
+    const el = (id: string) => env.document.getElementById(id) as HTMLInputElement & HTMLElement;
+    const form = env.document.getElementById('entryForm');
+    el('addEntryBtn').dispatchEvent(new env.window.Event('click', { bubbles: true }));
+    await tick();
+    // Titre vide + URL → l'hôte de l'URL devient le titre.
+    el('entryPassInput').value = 'p@ss';
+    el('entryUserInput').value = 'u@example.com';
+    el('entryUrlInput').value = 'https://x.example/login';
+    form.dispatchEvent(new env.window.Event('submit', { bubbles: true, cancelable: true }));
+    await tick();
+    const patch = env.patches[0]?.[0] as Record<string, unknown> | undefined;
+    check(
+      'empty title → URL host as default',
+      patch?.op === 'add-login' && patch?.title === 'x.example',
+      JSON.stringify(patch),
+    );
+    // Titre vide + pas d'URL → l'identifiant devient le titre.
+    el('addEntryBtn').dispatchEvent(new env.window.Event('click', { bubbles: true }));
+    await tick();
+    el('entryPassInput').value = 'p@ss';
+    el('entryUserInput').value = 'solo@example.com';
+    form.dispatchEvent(new env.window.Event('submit', { bubbles: true, cancelable: true }));
+    await tick();
+    const patch2 = env.patches[1]?.[0] as Record<string, unknown> | undefined;
+    check(
+      'empty title + no URL → username as default',
+      patch2?.op === 'add-login' && patch2?.title === 'solo@example.com',
+      JSON.stringify(patch2),
+    );
+  }
+
   // ── 14. Bandeau de capture d'un login tapé sur une page ─────────────────
   console.log('capture banner:');
   {

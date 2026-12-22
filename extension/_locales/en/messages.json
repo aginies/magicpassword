@@ -344,6 +344,18 @@
     "message": "Cancel",
     "description": "Form cancel button."
   },
+  "fillMismatch": {
+    "message": "This entry belongs to $ENTRY_HOST$, not $PAGE_HOST$. Fill anyway?",
+    "description": "Confirmation before filling an entry that belongs to another site.",
+    "placeholders": {
+      "entry_host": { "content": "$1", "example": "bank.example" },
+      "page_host": { "content": "$2", "example": "other.example" }
+    }
+  },
+  "fillAnyway": {
+    "message": "Fill anyway",
+    "description": "Button confirming the fill of another site's entry."
+  },
   "saving": {
     "message": "Saving…",
     "description": "Button state while pushing."

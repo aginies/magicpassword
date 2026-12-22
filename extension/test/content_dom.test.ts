@@ -563,6 +563,53 @@ async function main(): Promise<void> {
     );
   }
 
+  // ── 2bis. Cross-site fill: a second explicit confirmation is required ────
+  // Clicking an entry of ANOTHER site ("show all" list) must not fill on a
+  // single click (UI redressing): a confirmation banner appears, Cancel
+  // fills nothing, "Fill anyway" fills.
+  console.log('cross-site fill confirmation:');
+  {
+    const env = makeEnv({
+      html: LOGIN_HTML,
+      pageUrl: 'https://site-inconnu.test/',
+      entries: [ENTRY], // entry for bank.example
+      autofill: false,
+    });
+    env.run();
+    await tick();
+    const pass = env.document.querySelector('input[type=password]');
+    const shadow = env.shadowRoots[0];
+    click(env, shadow.querySelector('.badge'));
+    await tick();
+    const panel = shadow.querySelector('.panel');
+    click(env, panel.querySelector('.more'));
+    await tick();
+    click(env, panel.querySelector('.item'));
+    await tick();
+    const confirmBox = panel.querySelector('.confirm-fill');
+    check('confirmation shown for a cross-site entry', !!confirmBox);
+    check(
+      'nothing filled before confirmation',
+      pass.value === '',
+      `value=${JSON.stringify(pass.value)}`,
+    );
+    // Cancel → nothing filled, banner dismissed.
+    click(env, confirmBox.querySelector('.cancel'));
+    await tick();
+    check('cancel dismisses the confirmation', !panel.querySelector('.confirm-fill'));
+    check('cancel fills nothing', pass.value === '', `value=${JSON.stringify(pass.value)}`);
+    // Click again → confirmation → "Fill anyway" → filled.
+    click(env, panel.querySelector('.item'));
+    await tick();
+    click(env, panel.querySelector('.confirm-fill .danger'));
+    await tick();
+    check(
+      'explicit confirmation fills',
+      pass.value === 's3cr3t!',
+      `value=${JSON.stringify(pass.value)}`,
+    );
+  }
+
   // ── 3. Autofill disabled (default) ────────────────────────────────────────
   console.log('autofill disabled (default):');
   {

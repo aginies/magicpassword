@@ -68,7 +68,7 @@ import { t } from './i18n.js';
 import { filterEntries } from './search.js';
 import { otpFromEntry, totpCodeAt, totpSecondsLeft } from './totp.js';
 import browser from './browser.js';
-import { matchesUrl } from './url_match.js';
+import { matchesUrl, parseUrl } from './url_match.js';
 import { sha256 } from './crypto/hash.js';
 
 /** Réglage utilisateur : remplissage automatique (désactivé par défaut). */
@@ -649,6 +649,22 @@ style.textContent = `
   .otp .count { font-size: 11px; font-weight: 500; color: #047857; }
   .gen { background: #eff6ff; color: #1e40af; }
   .gen:hover { background: #dbeafe; }
+  /* Confirmation « remplir une entrée d'un autre site » : couvre le panneau
+     (opaque) jusqu'au choix explicite — Annuler ou Remplir quand même. */
+  .confirm-fill {
+    position: absolute; inset: 0; background: #fff; padding: 16px;
+    display: flex; flex-direction: column; gap: 12px; font-size: 13px;
+  }
+  .confirm-fill p { margin: 0; line-height: 1.5; }
+  .confirm-fill .actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: auto; }
+  .confirm-fill button {
+    border: none; border-radius: 8px; padding: 8px 12px;
+    font-size: 13px; font-weight: 600; cursor: pointer;
+  }
+  .confirm-fill .danger { background: #b91c1c; color: #fff; }
+  .confirm-fill .danger:hover { background: #991b1b; }
+  .confirm-fill .cancel { background: #e2e8f0; color: #0f172a; }
+  .confirm-fill .cancel:hover { background: #cbd5e1; }
 `;
 shadow.appendChild(style);
 
@@ -896,8 +912,55 @@ function makeItem(entry: KdbxEntry): HTMLElement {
     fav.title = t('favorite', 'Favori');
     item.appendChild(fav);
   }
-  item.addEventListener('click', () => fillForm(entry));
+  item.addEventListener('click', () => {
+    // Une entrée qui correspond à cette frame se remplit directement ; une
+    // entrée d'un AUTRE site (liste « Afficher toutes les entrées ») exige une
+    // confirmation explicite : un clic unique — éventuellement détourné par
+    // une page qui superpose ses propres éléments (UI redressing) — ne doit
+    // jamais envoyer les identifiants d'un site sur un autre.
+    if (matchesUrl(entry.url, PAGE_URL)) fillForm(entry);
+    else confirmCrossSiteFill(entry);
+  });
   return item;
+}
+
+/**
+ * Confirmation avant de remplir une entrée d'un autre site : un bandeau
+ * opaque couvre le panneau avec le nom des deux sites et deux boutons.
+ * Annuler referme le bandeau (rien n'est rempli) ; « Remplir quand même »
+ * est le second geste explicite qui autorise le remplissage.
+ */
+function confirmCrossSiteFill(entry: KdbxEntry): void {
+  const overlay = document.createElement('div');
+  overlay.className = 'confirm-fill';
+  const entryHost = parseUrl(entry.url)?.hostname || entry.url || '?';
+  const pageHost = parseUrl(PAGE_URL)?.hostname || PAGE_URL || '?';
+  const msg = document.createElement('p');
+  msg.textContent = t(
+    'fillMismatch',
+    `Cette entrée correspond à ${entryHost}, pas à ${pageHost}. Remplir quand même ?`,
+    [entryHost, pageHost],
+  );
+  const actions = document.createElement('div');
+  actions.className = 'actions';
+  const cancel = document.createElement('button');
+  cancel.type = 'button';
+  cancel.className = 'cancel';
+  cancel.textContent = t('cancel', 'Annuler');
+  cancel.addEventListener('click', () => overlay.remove());
+  const confirm = document.createElement('button');
+  confirm.type = 'button';
+  confirm.className = 'danger';
+  confirm.textContent = t('fillAnyway', 'Remplir quand même');
+  confirm.addEventListener('click', () => {
+    overlay.remove();
+    fillForm(entry);
+  });
+  actions.append(cancel, confirm);
+  overlay.append(msg, actions);
+  panel.appendChild(overlay);
+  // Le focus va sur l'action SÛRE (annuler), pas sur le remplissage.
+  cancel.focus();
 }
 
 /**
@@ -1041,8 +1104,14 @@ function renderPanel({ matched, others }: EntryPartition, othersCount: number): 
     }
   });
   search.addEventListener('keydown', (ev: KeyboardEvent) => {
-    // La page ne doit pas voir les frappes : beaucoup de sites écoutent les
-    // touches au niveau du document (« / », Échap, raccourcis de recherche).
+    // Coupe la propagation vers les listeners de la page en phase de bulle
+    // (beaucoup de sites écoutent « / », Échap, leurs raccourcis de recherche).
+    // Limite connue : `keydown` est un événement « composed » — un listener de
+    // la page en phase de CAPTURE au niveau du document le voit quand même
+    // avant qu'il n'atteigne ce champ. Le texte de la recherche peut donc être
+    // observé par la page ; les RÉSULTATS, eux, restent dans le shadow root
+    // fermé (voir README, « Security »). Pour une recherche sensible sur une
+    // page non fiable, préférer le popup / la fenêtre dédiée.
     ev.stopPropagation();
     const shown = shownEntries();
     if (ev.key === 'Escape') {

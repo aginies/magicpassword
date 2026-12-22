@@ -11,8 +11,14 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { openEnvelope } from '../src/crypto/vault_open.js';
-import { KdbxError, parseKdbx, type KdbxEntry } from '../src/kdbx/parser.js';
+import {
+  gzipDecompress,
+  KdbxError,
+  parseKdbx,
+  type KdbxEntry,
+} from '../src/kdbx/parser.js';
 import { patchKdbx, type VaultPatch } from '../src/kdbx/serializer.js';
 
 const PASSWORD = 'test-master-password';
@@ -220,6 +226,30 @@ async function main(): Promise<void> {
     } catch (e) {
       check(e instanceof KdbxError, 'uuid vide rejetée');
     }
+  }
+
+  // ── garde-fou gzip bomb : décompression plafonnée à 64 Mio ─────────────
+  console.log('→ gzip bomb...');
+  {
+    // 70 Mio de zéros → quelques dizaines de Ko compressés : sans plafond,
+    // la décompression épuiserait la mémoire du service worker.
+    const bomb = new Uint8Array(gzipSync(Buffer.alloc(70 * 1024 * 1024)));
+    try {
+      await gzipDecompress(bomb);
+      fail('gzip bomb acceptée (pas de plafond)');
+    } catch (e) {
+      check(
+        e instanceof KdbxError && /too large/.test((e as Error).message),
+        `gzip bomb rejetée : ${(e as Error).message}`,
+      );
+    }
+    // Une décompression légitime passe toujours.
+    const small = new Uint8Array(gzipSync(Buffer.from('hello kdbx')));
+    const out = await gzipDecompress(small);
+    check(
+      Buffer.from(out).toString('utf8') === 'hello kdbx',
+      'décompression légitime inchangée',
+    );
   }
 
   if (failures > 0) {
