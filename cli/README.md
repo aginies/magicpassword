@@ -41,20 +41,22 @@ In this order — the first hit wins:
 | Platform | Default location |
 |---|---|
 | Linux | `$XDG_DATA_HOME/magicpassword/`, else `~/.local/share/magicpassword/` |
-| Windows | `%USERPROFILE%\Documents\`, then a OneDrive-redirected `Documents\`, then `%LOCALAPPDATA%\magicpassword\` |
+| Windows | `%LOCALAPPDATA%\magicpassword\`, then `%USERPROFILE%\Documents\`, then a OneDrive-redirected `Documents\` |
 | macOS | `~/Documents/`, then `~/Library/Application Support/magicpassword/` |
 
 All of them hold `magicpassword.mpvault`. When several exist, the first is used
 and the others are named on stderr rather than hidden.
 
-> **The Windows/macOS entries are a guess, and a disclosed one.** The app
-> resolves its folder through `path_provider`, which on Windows asks the OS for
-> the real *Documents* known folder. A pure-Dart CLI has no access to that API,
-> so it approximates with `%USERPROFILE%\Documents` — which misses when
-> Documents is redirected in a way the `ONEDRIVE` variable does not describe.
-> If `mpvault` reports *vault not found* while the app clearly opens one, set
-> `MAGICPASSWORD_VAULT` (or pass `--vault`). A missing vault exits **2** and
-> prints every path it tried.
+> **Windows/macOS are a guess, and a disclosed one.** On Windows the app now
+> puts the vault in `%LOCALAPPDATA%\magicpassword\` (a pure-Dart CLI reads the
+> same variable, so its first candidate matches the app exactly). The
+> `Documents` entries cover vaults left at the older location: the app resolves
+> that folder through `path_provider`, which on Windows asks the OS for the
+> real *Documents* known folder, but a pure-Dart CLI can only approximate with
+> `%USERPROFILE%\Documents` — which misses when Documents is redirected in a
+> way the `ONEDRIVE` variable does not describe. If `mpvault` reports *vault
+> not found* while the app clearly opens one, set `MAGICPASSWORD_VAULT` (or
+> pass `--vault`). A missing vault exits **2** and prints every path it tried.
 
 The **master password is read from stdin** (never as an argument — it would
 end up in the shell history). On a terminal, the "Master password:" prompt is

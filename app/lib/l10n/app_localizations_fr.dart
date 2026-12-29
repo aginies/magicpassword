@@ -778,6 +778,13 @@ class AppLocalizationsFr extends AppLocalizations {
   String get generate => 'Générer';
 
   @override
+  String get generateOverwriteTitle => 'Remplacer le mot de passe ?';
+
+  @override
+  String get generateOverwriteMessage =>
+      'Le mot de passe actuel sera remplacé par un mot de passe généré.';
+
+  @override
   String chars(int length) {
     return '$length car.';
   }

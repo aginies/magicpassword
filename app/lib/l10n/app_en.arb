@@ -216,6 +216,8 @@
   "gnupgPrivateStored": "stored in the vault (encrypted)",
   "gnupgSameVaultWarning": "The private key and its passphrase are in the same vault: anyone who opens the vault gets both.",
   "generate": "Generate",
+  "generateOverwriteTitle": "Replace the password?",
+  "generateOverwriteMessage": "The current password will be replaced by a generated one.",
   "chars": "{length} chars",
   "genLower": "lowercase",
   "genUpper": "uppercase",

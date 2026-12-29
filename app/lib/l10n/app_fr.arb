@@ -234,6 +234,8 @@
   "gnupgPrivateStored": "stockée dans le coffre (chiffrée)",
   "gnupgSameVaultWarning": "La clé privée et sa passphrase sont dans le même coffre : quiconque ouvre le coffre obtient les deux.",
   "generate": "Générer",
+  "generateOverwriteTitle": "Remplacer le mot de passe ?",
+  "generateOverwriteMessage": "Le mot de passe actuel sera remplacé par un mot de passe généré.",
   "chars": "{length} car.",
   "@chars": { "placeholders": { "length": { "type": "int" } } },
   "genLower": "minuscules",

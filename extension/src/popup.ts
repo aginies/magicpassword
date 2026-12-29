@@ -56,6 +56,7 @@ import { filterEntries } from './search.js';
 import { entryTypeMeta } from './entry_type.js';
 import { generatePassword } from './generate.js';
 import { otpFromEntry, totpCodeAt, totpSecondsLeft } from './totp.js';
+import { parseUrl } from './url_match.js';
 import browser from './browser.js';
 
 // ─── Contexte d'exécution ────────────────────────────────────────────────────
@@ -317,9 +318,9 @@ function makeEntryLi(entry: KdbxEntry): HTMLLIElement {
     makeCopyBtn(entry.password, t('copyPassword', 'Mot de passe'), keyIcon(), true),
   );
 
-  // Crayon d'édition (mode en ligne, entrée ciblable par UUID) : édite
-  // l'identifiant et le mot de passe ; titre et URL restent en lecture
-  // seule (v1 — le serializer ne sait pas les changer).
+  // Crayon d'édition (mode en ligne, entrée ciblable par UUID) : édite le
+  // titre, l'identifiant et le mot de passe ; l'URL reste en lecture seule
+  // (clé de correspondance de l'autofill — sa modification est réservée à l'app).
   if (canWrite && entry.uuid) {
     const editBtn = document.createElement('button');
     editBtn.type = 'button';
@@ -888,6 +889,16 @@ function resetEditState(): void {
   renderCaptureBanner();
 }
 
+/**
+ * Titre par défaut d'une nouvelle entrée dont le titre est laissé vide :
+ * l'hôte de l'URL, à défaut l'identifiant, à défaut un libellé générique.
+ * Le background refuse les titres vides (`add-login`) : on ne lui en envoie
+ * jamais — sans ce repli, créer une entrée sans titre échouait en « bad-patch ».
+ */
+function defaultEntryTitle(url: string, username: string): string {
+  return parseUrl(url)?.hostname || username || t('untitledEntry', '(sans titre)');
+}
+
 entryForm.addEventListener('submit', (e) => {
   e.preventDefault();
   const password = entryPassInput.value;
@@ -908,7 +919,7 @@ entryForm.addEventListener('submit', (e) => {
       }
     : {
         op: 'add-login',
-        title,
+        title: title || defaultEntryTitle(entryUrlInput.value.trim(), username),
         username,
         password,
         url: entryUrlInput.value.trim() || undefined,

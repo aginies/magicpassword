@@ -177,6 +177,7 @@ export class SyncClient {
     token: string | undefined,
   ): Promise<{ status: number; text: string }> {
     let res: Response;
+    let text: string;
     try {
       res = await this.doFetch(this.uri(path), {
         method,
@@ -186,10 +187,13 @@ export class SyncClient {
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
+      // La lecture du corps peut échouer en cours de route (connexion coupée
+      // après les en-têtes) : c'est une erreur RÉSEAU comme une autre — elle
+      // doit passer par SyncNetworkError pour autoriser le repli hors-ligne.
+      text = await res.text();
     } catch (e) {
       throw new SyncNetworkError(`réseau : ${(e as Error).message ?? e}`);
     }
-    const text = await res.text();
     return { status: res.status, text };
   }
 

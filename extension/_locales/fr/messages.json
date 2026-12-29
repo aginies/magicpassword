@@ -346,6 +346,18 @@
     "message": "Annuler",
     "description": "Bouton d'annulation du formulaire."
   },
+  "fillMismatch": {
+    "message": "Cette entrée correspond à $ENTRY_HOST$, pas à $PAGE_HOST$. Remplir quand même ?",
+    "description": "Confirmation avant de remplir une entrée appartenant à un autre site.",
+    "placeholders": {
+      "entry_host": { "content": "$1", "example": "bank.example" },
+      "page_host": { "content": "$2", "example": "autre.example" }
+    }
+  },
+  "fillAnyway": {
+    "message": "Remplir quand même",
+    "description": "Bouton confirmant le remplissage d'une entrée d'un autre site."
+  },
   "saving": {
     "message": "Enregistrement…",
     "description": "État du bouton pendant le push."

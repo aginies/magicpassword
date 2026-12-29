@@ -282,8 +282,10 @@ function isValidPatch(p: unknown): boolean {
   const patch = p as Record<string, unknown>;
   switch (patch.op) {
     case 'set-credentials':
-      // Une cible UUID connue ; mot de passe / utilisateur optionnels mais
-      // bornés si présents (au moins l'un des deux doit être fourni).
+      // Une cible UUID connue ; mot de passe / utilisateur / titre optionnels
+      // mais bornés si présents (au moins mot de passe ou utilisateur doit
+      // être fourni). Le titre est validé comme les autres champs : le
+      // serializer l'écrit tel quel dans le XML KDBX.
       return (
         typeof patch.uuid === 'string' &&
         patch.uuid.length > 0 &&
@@ -292,7 +294,9 @@ function isValidPatch(p: unknown): boolean {
         (patch.password === undefined ||
           (typeof patch.password === 'string' && patch.password.length <= 4096)) &&
         (patch.username === undefined ||
-          (typeof patch.username === 'string' && patch.username.length <= 1024))
+          (typeof patch.username === 'string' && patch.username.length <= 1024)) &&
+        (patch.title === undefined ||
+          (typeof patch.title === 'string' && patch.title.length <= 512))
       );
     case 'add-login':
       return (
@@ -1148,8 +1152,17 @@ browser.commands.onCommand.addListener((command: string): void => {
  * (jamais celle de la page hôte).
  */
 browser.runtime.onMessage.addListener(
-  (rawMsg: unknown, sender: Runtime.MessageSender): Promise<ResponseMsg> =>
-    (async (): Promise<ResponseMsg> => {
+  (
+    rawMsg: unknown,
+    sender: Runtime.MessageSender,
+  ): Promise<ResponseMsg> | undefined => {
+    // CLEAR_CLIPBOARD est adressé au seul document offscreen : le routeur ne
+    // doit pas y répondre, sinon sa réponse « unknown message » (résolue
+    // immédiatement) devancerait celle, asynchrone, du document offscreen.
+    if ((rawMsg as { type?: string } | null)?.type === 'CLEAR_CLIPBOARD') {
+      return undefined;
+    }
+    return (async (): Promise<ResponseMsg> => {
       const msg = rawMsg as RequestMsg;
       // Les opérations sensibles (ouverture, verrouillage, réglages, sync) ne
       // sont acceptées que depuis les pages de l'extension : un content script
@@ -1272,6 +1285,17 @@ browser.runtime.onMessage.addListener(
           }
 
           case 'NOTE_USED': {
+            // Validation comme CAPTURED_LOGIN : une page (frame compromise)
+            // ne doit pas pouvoir écrire des champs non-string ou sans borne
+            // dans storage.local.
+            if (
+              typeof msg.url !== 'string' ||
+              msg.url.length > 2048 ||
+              typeof msg.username !== 'string' ||
+              msg.username.length > 1024
+            ) {
+              return { ok: false, error: 'bad-note' };
+            }
             await browser.storage.local.set({
               [LAST_USED_KEY]: {
                 url: msg.url,
@@ -1481,5 +1505,6 @@ browser.runtime.onMessage.addListener(
         else if (e instanceof SyncError) error = 'sync';
         return { ok: false, error };
       }
-    })(),
+    })();
+  },
 );

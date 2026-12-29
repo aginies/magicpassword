@@ -767,6 +767,13 @@ class AppLocalizationsDe extends AppLocalizations {
   String get generate => 'Generieren';
 
   @override
+  String get generateOverwriteTitle => 'Passwort ersetzen?';
+
+  @override
+  String get generateOverwriteMessage =>
+      'Das aktuelle Passwort wird durch ein generiertes Passwort ersetzt.';
+
+  @override
   String chars(int length) {
     return '$length Zeichen';
   }

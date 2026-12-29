@@ -33,6 +33,7 @@ Options (command line, take precedence over environment variables):
 | `--db PATH`    | `DB_PATH`  | `magicpassword_server.db` | path to the SQLite database |
 | `--port N`     | `PORT`     | `8888`                      | listening port |
 | `--stale-days N` | `STALE_DAYS` | `360`                   | purge accounts inactive for more than N days (`0` disables) |
+| `--session-ttl-days N` | `SESSION_TTL_DAYS` | `4` | session lifetime in days (auth tokens expire after N days) |
 | `--registration-token T` | `REGISTRATION_TOKEN` | *(empty)* | if set, `POST /api/register` requires this token; open registration otherwise |
 | `--trust-proxy` | `TRUST_PROXY` (`1`/`true`/`yes`/`on`) | off | read `X-Forwarded-For` for the client IP (rate limiting); **only** behind a trusted reverse proxy |
 

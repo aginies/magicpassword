@@ -190,7 +190,8 @@ The multi-platform build (linux / android) and the phone deployment
 ## Vault location
 
 By default the vault lives in the app data directory (`~/.local/share/
-magicpassword` under Linux, XDG-aware). To store it somewhere else —
+magicpassword` under Linux, XDG-aware; `%LOCALAPPDATA%\magicpassword` under
+Windows). To store it somewhere else —
 portable drive, dedicated encrypted disk, test instance — pass the path at
 launch, or set the environment variable (same effect, handy for `.desktop`
 launchers):

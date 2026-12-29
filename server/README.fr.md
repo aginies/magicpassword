@@ -35,6 +35,7 @@ Options (lignes de commande, surchargent les variables d'environnement) :
 | `--db PATH`    | `DB_PATH`    | `magicpassword_server.db` | chemin de la base SQLite |
 | `--port N`     | `PORT`       | `8888`                    | port d'écoute |
 | `--stale-days N` | `STALE_DAYS` | `360`                   | purger les comptes inactifs depuis plus de N jours (`0` désactive) |
+| `--session-ttl-days N` | `SESSION_TTL_DAYS` | `4` | durée de vie des sessions en jours (les jetons d'authentification expirent après N jours) |
 | `--registration-token T` | `REGISTRATION_TOKEN` | *(vide)* | si défini, `POST /api/register` exige ce jeton ; sinon inscription ouverte |
 | `--trust-proxy` | `TRUST_PROXY` (`1`/`true`/`yes`/`on`) | désactivé | lit `X-Forwarded-For` pour l'IP cliente (rate limiting) ; **uniquement** derrière un reverse proxy maîtrisé |
 

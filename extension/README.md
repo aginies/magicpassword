@@ -362,6 +362,15 @@ version. `icons/` are build *inputs*, so they are included.
   frame URL; the full vault travels only on explicit user action, and the fill
   shortcut sends the password to a single validated frame — never broadcast to
   third-party iframes.
+- Filling an entry that belongs to **another site** (from “Show all entries”)
+  requires a second, explicit confirmation in the panel (“Fill anyway”): a
+  single click — possibly hijacked by a page overlaying its own elements (UI
+  redressing) — can never send one site's credentials to another origin.
+- **Known limitation — in-page panel search**: results are rendered inside a
+  closed shadow root that the page cannot read, but `keydown` is a *composed*
+  event: a page listener in the *capture* phase at document level can observe
+  the query typed into the panel search. On untrusted pages, prefer the
+  popup / dedicated window for full-vault search.
 - Copied passwords / TOTP codes are cleared from the clipboard after 45 s.
 - Online vault (read/write sync — pushes are encrypted blobs like pulls, the
   server never sees plaintext): **HTTPS enforced** (http only on localhost),

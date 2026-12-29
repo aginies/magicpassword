@@ -7,6 +7,7 @@ import '../lock/user_activity.dart';
 import '../state/vault_controller.dart';
 import 'gnupg_file.dart';
 import 'mono_font.dart';
+import 'widgets/confirm_dialog.dart';
 import 'widgets/entry_type_filter.dart';
 import 'widgets/section_title.dart';
 import 'widgets/strength_meter.dart';
@@ -190,7 +191,20 @@ class _EntryEditScreenState extends State<EntryEditScreen> {
     );
   }
 
-  void _generatePassword() {
+  Future<void> _generatePassword() async {
+    // En édition, générer ÉCRASE le mot de passe existant : on exige une
+    // confirmation pour ne pas effacer un mot de passe existant d'un simple
+    // clic. (Champ vide ou création : rien à perdre, pas de dialogue.)
+    if (_isEditing && _passwordCtrl.text.isNotEmpty) {
+      final l10n = AppLocalizations.of(context);
+      final ok = await confirmDialog(
+        context,
+        title: l10n.generateOverwriteTitle,
+        content: Text(l10n.generateOverwriteMessage),
+        confirmLabel: l10n.generate,
+      );
+      if (!ok || !mounted) return;
+    }
     final gen = PasswordGenerator(
       length: _genLength,
       includeLower: _genLower,

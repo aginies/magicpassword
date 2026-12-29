@@ -12,9 +12,19 @@
 
 import browser from './browser.js';
 
-/** Traduit une clé de `messages.json` (repli : [fallback], puis la clé). */
-export function t(key: string, fallback?: string): string {
-  const msg = browser.i18n.getMessage(key);
+/**
+ * Traduit une clé de `messages.json` (repli : [fallback], puis la clé).
+ *
+ * [substitutions] alimente les placeholders `$NOM$` du message (voir
+ * `placeholders` dans `messages.json`) ; le fallback, lui, doit déjà être
+ * interpolé par l'appelant (il sert quand la clé est absente).
+ */
+export function t(
+  key: string,
+  fallback?: string,
+  substitutions?: string | string[],
+): string {
+  const msg = browser.i18n.getMessage(key, substitutions);
   return msg || fallback || key;
 }
 

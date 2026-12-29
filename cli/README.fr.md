@@ -42,21 +42,24 @@ Dans cet ordre — le premier trouvé gagne :
 | Plateforme | Emplacement par défaut |
 |---|---|
 | Linux | `$XDG_DATA_HOME/magicpassword/`, sinon `~/.local/share/magicpassword/` |
-| Windows | `%USERPROFILE%\Documents\`, puis un `Documents\` redirigé par OneDrive, puis `%LOCALAPPDATA%\magicpassword\` |
+| Windows | `%LOCALAPPDATA%\magicpassword\`, puis `%USERPROFILE%\Documents\`, puis un `Documents\` redirigé par OneDrive |
 | macOS | `~/Documents/`, puis `~/Library/Application Support/magicpassword/` |
 
 Tous contiennent `magicpassword.mpvault`. Quand plusieurs existent, le premier
 est utilisé et les autres sont **nommés sur stderr** au lieu d'être cachés.
 
 > **Les lignes Windows/macOS sont une approximation, et une approximation
-> annoncée.** L'app résout son dossier via `path_provider`, qui demande à
-> l'OS le vrai dossier *Documents* connu du système. Une CLI en Dart pur n'a
-> pas accès à cette API, elle approxime donc avec `%USERPROFILE%\Documents` —
-> ce qui manque quand Documents est redirigé d'une façon que la variable
-> `ONEDRIVE` ne décrit pas. Si `mpvault` répond *coffre introuvable* alors que
-> l'app en ouvre manifestement un, réglé `MAGICPASSWORD_VAULT` (ou passez
-> `--vault`). Un coffre absent sort en **2** et affiche tous les chemins
-> essayés.
+> annoncée.** Sous Windows l'app dépose désormais le coffre dans
+> `%LOCALAPPDATA%\magicpassword\` (une CLI en Dart pur lit la même variable :
+> son premier candidat correspond donc exactement à l'app). Les entrées
+> `Documents` couvrent les coffres restés à l'ancien emplacement : l'app résout
+> ce dossier via `path_provider`, qui demande à l'OS le vrai dossier
+> *Documents* connu du système, mais une CLI en Dart pur ne peut que
+> l'approximer avec `%USERPROFILE%\Documents` — ce qui manque quand Documents
+> est redirigé d'une façon que la variable `ONEDRIVE` ne décrit pas. Si
+> `mpvault` répond *coffre introuvable* alors que l'app en ouvre manifestement
+> un, réglez `MAGICPASSWORD_VAULT` (ou passez `--vault`). Un coffre absent sort
+> en **2** et affiche tous les chemins essayés.
 
 Le **mot de passe maître est lu sur l'entrée standard** (jamais en argument de
 ligne de commande — il finirait dans l'historique du shell). Sur un terminal,

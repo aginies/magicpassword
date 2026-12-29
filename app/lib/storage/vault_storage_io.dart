@@ -146,6 +146,26 @@ String? linuxDataDirFrom(Map<String, String> env) {
   return posix.join(home, '.local', 'share', _appDirName);
 }
 
+/// Dossier de données de l'app sous Windows : `%LOCALAPPDATA%\magicpassword`.
+///
+/// C'est l'équivalent Windows du dossier XDG sous Linux : un dossier
+/// *d'application* (local, hors sync cloud, hors sauvegardes) où un blob
+/// chiffré a sa place. Documents n'en a pas : c'est un dossier *utilisateur*
+/// — synchronisé par OneDrive, sauvegardé, soumis au « Controlled folder
+/// access » de Defender (qui bloque l'écriture des applis non listées) —
+/// précisément ce qui empêchait de créer/écrire le coffre par défaut sous
+/// Windows (« OS Error : Access is denied » / « … is being used by another
+/// process »). Même raison que le départ de `~/Documents` sous Linux.
+///
+/// `%LOCALAPPDATA%` manquant → `null` (l'appelant retombe sur Documents,
+/// comportement historique). Chemins assemblés avec le contexte **Windows**
+/// (testable hors Windows), comme [linuxDataDirFrom] avec POSIX.
+String? windowsDataDirFrom(Map<String, String> env) {
+  final localAppData = env['LOCALAPPDATA']?.trim();
+  if (localAppData == null || localAppData.isEmpty) return null;
+  return p.windows.join(localAppData, _appDirName);
+}
+
 /// Résout l'emplacement du coffre imposé par l'utilisateur : argument
 /// `--vault <chemin>` / `--vault=<chemin>` (prioritaire), sinon la variable
 /// d'environnement `MAGICPASSWORD_VAULT`. `null` si aucun (→ emplacement par
@@ -247,17 +267,25 @@ class _IoVaultStorage implements VaultStorage {
       }
       return;
     }
-    // Sous Linux le coffre vit dans le dossier de données de l'app
-    // (`~/.local/share/magicpassword`), pas dans `~/Documents` : Documents est
-    // un dossier *utilisateur* (cloud, sauvegardes, partage) où un blob
-    // chiffré n'a rien à faire, et path_provider y résolvait
-    // `getApplicationDocumentsDirectory()` — il créait même un `~/Documents`
-    // vide quand il n'existait pas.
+    // Le coffre vit dans le dossier de données de l'**application**, pas
+    // dans Documents : Documents est un dossier *utilisateur* (cloud,
+    // sauvegardes, partage) où un blob chiffré n'a rien à faire. Sous Linux :
+    // `~/.local/share/magicpassword` (XDG). Sous Windows :
+    // `%LOCALAPPDATA%\magicpassword`, hors sync OneDrive et hors « Controlled
+    // folder access » de Defender — deux sources réelles d'« OS Error » à la
+    // création/écriture du coffre par défaut dans Documents.
     //
-    // Ailleurs (Android/iOS/Windows/macOS) on garde le comportement
-    // historique : le répertoire Documents de l'application.
+    // Android/iOS/macOS gardent le comportement historique : le répertoire
+    // Documents de l'application (sandbox de l'OS sur mobile).
+    //
+    // Documents reste candidat de **repli** (profil sans LOCALAPPDATA) et
+    // sert de source à [_migrateLegacyVault] : un coffre resté dans l'ancien
+    // emplacement est déplacé une fois vers le nouveau.
     final candidates = <String>[
-      if (Platform.isLinux) ?linuxDataDirFrom(Platform.environment),
+      if (Platform.isLinux)
+        ?linuxDataDirFrom(Platform.environment)
+      else if (Platform.isWindows)
+        ?windowsDataDirFrom(Platform.environment),
       ?await _documentsDirPath(),
       Directory.current.path,
     ];
@@ -276,8 +304,10 @@ class _IoVaultStorage implements VaultStorage {
     await _migrateLegacyVault();
   }
 
-  /// Ancien emplacement du coffre (<= 0.9.5 sous Linux) : le répertoire
-  /// Documents de l'utilisateur. `null` s'il n'est pas résolvable.
+  /// Ancien emplacement du coffre : le répertoire Documents de l'utilisateur.
+  /// Sous Linux c'est l'emplacement d'avant 0.9.5 ; sous Windows c'est celui
+  /// quitté au profit de `%LOCALAPPDATA%`. `null` s'il n'est pas résolvable.
+  /// Sert aussi de candidat de repli dans [init].
   Future<String?> _documentsDirPath() async {
     try {
       return (await getApplicationDocumentsDirectory()).path;
