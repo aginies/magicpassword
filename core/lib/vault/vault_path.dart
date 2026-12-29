@@ -5,16 +5,22 @@
 /// (et tout embeddeur sans Flutter) retrouve **le même** coffre que l'app
 /// desktop sans dépendre du paquet app.
 ///
-/// ## Hors Linux : une approximation assumée
+/// ## Hors Linux : approximation assumée sur macOS seulement
 ///
 /// Sous Linux l'emplacement est **normalisé** (XDG Base Directory) et unique.
-/// Ailleurs, l'app résout son dossier via `path_provider` →
-/// `getApplicationDocumentsDirectory()` : le coffre y vit donc directement
-/// dans **Documents**, sans sous-répertoire `magicpassword/`.
+/// Sous Windows également : `%LOCALAPPDATA%\magicpassword`, lu directement
+/// depuis l'environnement — le CLI le retrouve donc **exactement** comme l'app
+/// (qui applique la même règle, voir `windowsDataDirFrom` de
+/// `app/lib/storage/vault_storage_io.dart`).
 ///
-/// Un CLI en Dart pur n'a ni `path_provider` ni l'appel Win32 derrière
+/// Sous macOS, l'app résout son dossier via `path_provider` →
+/// `getApplicationDocumentsDirectory()` : le coffre y vit directement dans
+/// `~/Documents`, sans sous-répertoire `magicpassword/`. Un CLI en Dart pur
+/// n'a ni `path_provider` ni l'appel Win32/Cocoa derrière
 /// (`SHGetKnownFolderPath`, GUID `FOLDERID_Documents`) : il ne peut que
-/// *deviner* ce dossier avec `%USERPROFILE%\Documents`. Cette devinette échoue
+/// *deviner*. Sur Windows la devinette ne sert plus qu'aux coffres **hérités**
+/// laissés dans `%USERPROFILE%\Documents` (l'app les migre vers LOCALAPPDATA,
+/// mais un CLI en avance sur la migration doit les retrouver), et elle échoue
 /// quand Documents est **redirigé** — OneDrive, stratégie de domaine,
 /// internationalisation du nom du dossier. D'où :
 ///
@@ -104,10 +110,11 @@ String? _windowsOneDriveDocumentsDirFrom(Map<String, String> env) {
 /// Emplacement « propre » d'une application Windows :
 /// `%LOCALAPPDATA%\magicpassword`.
 ///
-/// C'est l'endroit où un coffre *devrait* vivre (Documents est un dossier
-/// utilisateur — cloud, sauve backups, partage — où un blob chiffré n'a rien à
-/// faire ; l'app Linux a déjà quitté Documents pour cette raison). Proposé en
-/// candidat pour que le CLI retrouve le coffre si l'app migre un jour.
+/// C'est **là où l'app dépose le coffre aujourd'hui** (Documents est un
+/// dossier utilisateur — cloud OneDrive, sauvegardes, partage, « Controlled
+/// folder access » — où un blob chiffré n'a rien à faire et où l'écriture
+/// échoue sous Windows ; l'app Linux a déjà quitté Documents pour la même
+/// raison). Ce candidat est donc **le premier**.
 String? _windowsAppDataDirFrom(Map<String, String> env) {
   final base = _nonEmpty(env['LOCALAPPDATA']);
   if (base == null) return null;
@@ -184,9 +191,9 @@ List<String> defaultVaultPaths(
       add(defaultVaultPath(env));
 
     case VaultPlatform.windows:
-      add(file(_windowsDocumentsDirFrom(env))); // où l'app est aujourd'hui
+      add(file(_windowsAppDataDirFrom(env))); // où l'app dépose aujourd'hui
+      add(file(_windowsDocumentsDirFrom(env))); // historique (coffre hérité)
       add(file(_windowsOneDriveDocumentsDirFrom(env))); // Documents redirigé
-      add(file(_windowsAppDataDirFrom(env))); // emplacement « propre »
 
     case VaultPlatform.macOS:
       add(file(_macOSDocumentsDirFrom(env))); // où l'app est aujourd'hui

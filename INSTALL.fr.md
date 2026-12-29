@@ -254,20 +254,24 @@ répertoire de données de l'app :
 |---|---|
 | Linux | `~/.local/share/magicpassword/magicpassword.mpvault` (`$XDG_DATA_HOME`) |
 | Android | `/storage/emulated/0/Android/data/com.magicpassword.magicpassword/files/magicpassword.mpvault` |
-| Windows | `%USERPROFILE%\Documents\magicpassword.mpvault` |
+| Windows | `%LOCALAPPDATA%\magicpassword\magicpassword.mpvault` |
 | macOS | `~/Documents/magicpassword.mpvault` |
 
-Un coffre resté dans `~/Documents` (0.9.5 et antérieurs) y est déplacé
-automatiquement au démarrage suivant (l'ancien fichier disparaît, le nouveau
-apparaît ; un fichier déjà présent au nouvel emplacement n'est jamais écrasé).
+Un coffre resté à un ancien emplacement y est déplacé automatiquement au
+démarrage suivant : sous Linux (0.9.5 et antérieurs) hors de `~/Documents` vers
+le dossier de données XDG, et sous Windows hors de `Documents` (redirection
+OneDrive comprise) vers `%LOCALAPPDATA%`. L'ancien fichier disparaît, le
+nouveau apparaît ; un fichier déjà présent au nouvel emplacement n'est jamais
+écrasé.
 
-> **Windows et macOS utilisent encore `Documents`.** C'est le comportement
-> historique de l'app là-bas (`path_provider` → le dossier *Documents*),
-> conservé par compatibilité. Linux ne l'a plus : `Documents` est un dossier
-> *utilisateur* — synchronisé vers un cloud, sauvegardé, partagé — où un blob
-> chiffré n'a rien à faire. Pointer `MAGICPASSWORD_VAULT` vers un emplacement
-> que vous contrôlez si cela vous dérange ; l'app et le CLI l'honorent tous
-> deux.
+> **macOS utilise encore `Documents`.** C'est le comportement historique de
+> l'app là-bas (`path_provider` → le dossier *Documents*), conservé par
+> compatibilité. Linux et Windows ne le font plus : `Documents` est un dossier
+> *utilisateur* — synchronisé vers un cloud (OneDrive), sauvegardé, partagé —
+> où un blob chiffré n'a rien à faire ; sous Windows il est en outre soumis à
+> l'*accès contrôlé aux dossiers*, qui bloque l'écriture des applis non
+> listées. Pointez `MAGICPASSWORD_VAULT` vers un emplacement que vous contrôlez
+> si cela vous dérange ; l'app et le CLI l'honorent tous deux.
 
 Sauvegarde : copier ce fichier. Restauration : le remettre en place.
 L'extension navigateur ouvre le même fichier (section 4).

@@ -48,18 +48,24 @@ void main() {
       expect(defaultVaultPaths(const {}, platform: VaultPlatform.linux), isEmpty);
     });
 
-    test('windows: Documents first (where the app puts it today), POSIX-safe', () {
+    test(r'windows: %LOCALAPPDATA%\magicpassword first (where the app puts it now)', () {
       final paths = defaultVaultPaths(
-        {'USERPROFILE': r'C:\Users\alice'},
+        {'LOCALAPPDATA': r'C:\Users\alice\AppData\Local'},
         platform: VaultPlatform.windows,
       );
-      expect(paths.first, r'C:\Users\alice\Documents\magicpassword.mpvault');
-      // The final separator must be Windows', not POSIX.
+      expect(
+        paths,
+        [r'C:\Users\alice\AppData\Local\magicpassword\magicpassword.mpvault'],
+      );
+      // The separator must be Windows', not POSIX.
       expect(paths.every((p) => p.contains(r'\')), isTrue);
-      expect(paths.any((p) => p.contains(r'\magicpassword.mpvault')), isTrue);
+      expect(
+        paths.every((p) => p.endsWith(r'\magicpassword.mpvault')),
+        isTrue,
+      );
     });
 
-    test('windows: OneDrive-redirected Documents and %LOCALAPPDATA%', () {
+    test('windows: OneDrive-redirected Documents and %USERPROFILE% after', () {
       final paths = defaultVaultPaths(
         {
           'USERPROFILE': r'C:\Users\alice',
@@ -69,9 +75,9 @@ void main() {
         platform: VaultPlatform.windows,
       );
       expect(paths, [
+        r'C:\Users\alice\AppData\Local\magicpassword\magicpassword.mpvault',
         r'C:\Users\alice\Documents\magicpassword.mpvault',
         r'D:\OneDrive\Documents\magicpassword.mpvault',
-        r'C:\Users\alice\AppData\Local\magicpassword\magicpassword.mpvault',
       ]);
     });
 

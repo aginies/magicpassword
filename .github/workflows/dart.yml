@@ -697,7 +697,7 @@ jobs:
   # Même CLI, compilée avec la chaîne native Windows : `dart compile exe` n'y
   # croise pas les libc de Linux, donc l'exécutable Windows doit être produit sur
   # un runner Windows. Les tests y tournent aussi — la résolution du coffre y
-  # diffère (`%USERPROFILE%\Documents` plutôt que XDG), et une régression propre
+  # diffère (Windows plutôt que XDG), et une régression propre
   # à Windows passerait sinon inaperçue.
   cli-windows:
     name: cli (Windows) — analyze + test + build
@@ -768,9 +768,9 @@ jobs:
           Emplacement du coffre (dans l'ordre) :
             1. --vault <chemin>
             2. variable d'environnement MAGICPASSWORD_VAULT
-            3. %USERPROFILE%\Documents\magicpassword.mpvault  (là où l'app le
-               dépose aujourd'hui), puis le Documents redirigé par OneDrive,
-               puis %LOCALAPPDATA%\magicpassword\
+            3. %LOCALAPPDATA%\magicpassword\magicpassword.mpvault  (là où l'app le
+               dépose aujourd'hui), puis %USERPROFILE%\Documents\magicpassword.mpvault,
+               puis le Documents redirigé par OneDrive
 
           Le mot de passe est lu sur l'entrée standard (jamais en argument de
           ligne de commande : il finirait dans l'historique du shell).

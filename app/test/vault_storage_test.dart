@@ -82,6 +82,28 @@ void main() {
     });
   });
 
+  group('répertoire du coffre sous Windows (LOCALAPPDATA)', () {
+    test('%LOCALAPPDATA% est respecté, chemin Windows', () {
+      expect(
+        windowsDataDirFrom({'LOCALAPPDATA': r'C:\Users\alice\AppData\Local'}),
+        r'C:\Users\alice\AppData\Local\magicpassword',
+      );
+    });
+
+    test('séparateur final déjà présent : pas de doublon', () {
+      expect(
+        windowsDataDirFrom({'LOCALAPPDATA': r'C:\Users\alice\AppData\Local\'}),
+        r'C:\Users\alice\AppData\Local\magicpassword',
+      );
+    });
+
+    test('sans %LOCALAPPDATA% : pas de répertoire', () {
+      expect(windowsDataDirFrom(const {}), isNull);
+      expect(windowsDataDirFrom({'LOCALAPPDATA': ''}), isNull);
+      expect(windowsDataDirFrom({'LOCALAPPDATA': '  '}), isNull);
+    });
+  });
+
   group('vaultPathFromArgs (--vault / MAGICPASSWORD_VAULT)', () {
     test('argument --vault <chemin>', () {
       expect(

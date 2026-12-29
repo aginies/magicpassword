@@ -244,19 +244,23 @@ directory:
 |---|---|
 | Linux | `~/.local/share/magicpassword/magicpassword.mpvault` (`$XDG_DATA_HOME`) |
 | Android | `/storage/emulated/0/Android/data/com.magicpassword.magicpassword/files/magicpassword.mpvault` |
-| Windows | `%USERPROFILE%\Documents\magicpassword.mpvault` |
+| Windows | `%LOCALAPPDATA%\magicpassword\magicpassword.mpvault` |
 | macOS | `~/Documents/magicpassword.mpvault` |
 
-A vault left in `~/Documents` by 0.9.5 or earlier is moved there automatically
-on the next start (the old file is gone afterwards, the new one appears — an
-existing file at the new location is never overwritten).
+A vault left in an older location is moved there automatically on the next
+start: on Linux (0.9.5 and earlier) out of `~/Documents` into the XDG data
+directory, and on Windows out of `Documents` (OneDrive redirect included) into
+`%LOCALAPPDATA%`. The old file is gone afterwards, the new one appears — an
+existing file at the new location is never overwritten.
 
-> **Windows and macOS still use `Documents`.** That is the app's historical
-> behaviour there (`path_provider` → the *Documents* folder), kept for
-> compatibility. Linux no longer does: `Documents` is a *user* folder — synced
-> to a cloud, backed up, shared — where an encrypted blob has no business.
-> Point `MAGICPASSWORD_VAULT` at a location you control if that bothers you;
-> both the app and the CLI honour it.
+> **macOS still uses `Documents`.** That is the app's historical behaviour
+> there (`path_provider` → the *Documents* folder), kept for compatibility.
+> Linux and Windows no longer do: `Documents` is a *user* folder — synced to a
+> cloud (OneDrive), backed up, shared — where an encrypted blob has no
+> business; under Windows it is also subject to *Controlled folder access*,
+> which blocks writes from apps that are not whitelisted. Point
+> `MAGICPASSWORD_VAULT` at a location you control if that bothers you; both
+> the app and the CLI honour it.
 
 Back it up by copying that file; restore by putting it back. The browser
 extension opens the same file (section 4).

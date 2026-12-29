@@ -205,7 +205,8 @@ chaque push.
 ## Emplacement du coffre
 
 Par défaut, le coffre vit dans le dossier de données de l'app
-(`~/.local/share/magicpassword` sous Linux, conforme XDG). Pour le stocker
+(`~/.local/share/magicpassword` sous Linux, conforme XDG ;
+`%LOCALAPPDATA%\magicpassword` sous Windows). Pour le stocker
 ailleurs — clé portable, disque chiffré dédié, instance de test — imposez le
 chemin au lancement, ou via la variable d'environnement (même effet, pratique
 pour les lanceurs `.desktop`) :
